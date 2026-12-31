@@ -861,5 +861,72 @@
         "why": "add the five-frame photometry sequence pins"
       }
     }
+  },
+  "notebook_m13": {
+    "_comment": "Numbers of the M 13 tutorial notebook run with the real Siril (test_golden_m13_notebook.py, build/linux/run_picture_check.sh). A change detector, kept apart from that file's other checks.",
+    "luminance_stack": {
+      "nb_matched_star_count": {
+        "value": 2413,
+        "tolerance": 0.02,
+        "tolerance_type": "relative",
+        "why": "first pins from the M 13 notebook run (#378)"
+      },
+      "nb_named_star_count": {
+        "value": 3247,
+        "tolerance": 0.02,
+        "tolerance_type": "relative",
+        "why": "first pins from the M 13 notebook run (#378)"
+      },
+      "nb_position_rms_arcsec": {
+        "value": 0.187576957,
+        "tolerance": 0.2,
+        "tolerance_type": "relative",
+        "why": "first pins from the M 13 notebook run (#378)"
+      },
+      "nb_star_width_px": {
+        "value": 2.24102632,
+        "tolerance": 0.02,
+        "tolerance_type": "relative",
+        "why": "first pins from the M 13 notebook run (#378)"
+      },
+      "nb_limiting_magnitude": {
+        "value": 17.6884443,
+        "tolerance": 0.1,
+        "tolerance_type": "absolute",
+        "why": "first pins from the M 13 notebook run (#378)"
+      },
+      "nb_sky_level_adu": {
+        "value": 316.075347,
+        "tolerance": 0.02,
+        "tolerance_type": "relative",
+        "why": "first pins from the M 13 notebook run (#378)"
+      },
+      "nb_light_curve_count": {
+        "value": 101,
+        "tolerance": 0.02,
+        "tolerance_type": "relative",
+        "why": "first pins from the M 13 notebook run (#378)"
+      },
+      "nb_flux_factor": {
+        "value": 1.03932292,
+        "tolerance": 0.01,
+        "tolerance_type": "relative",
+        "why": "first pins from the M 13 notebook run (#378)"
+      }
+    },
+    "spectral_stack": {
+      "nb_spectra_count": {
+        "value": 108,
+        "tolerance": 0.1,
+        "tolerance_type": "relative",
+        "why": "first pins from the M 13 notebook run (#378)"
+      },
+      "nb_typed_spectra_count": {
+        "value": 59,
+        "tolerance": 0.1,
+        "tolerance_type": "relative",
+        "why": "first pins from the M 13 notebook run (#378)"
+      }
+    }
   }
 }

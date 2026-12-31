@@ -1,0 +1,144 @@
+# ==============================================================================
+# Purpose: GitHub Actions workflow that proves Astrometrics and the real Siril
+#          work together on real frames.
+#
+# The unit tests run without Siril, so nothing else on GitHub stacks or plate
+# solves. This job runs the M 13 tutorial notebook on the sample frames with
+# the real Siril and no network, and checks the result
+# (build/linux/run_picture_check.sh, which also runs on your own computer).
+#
+# It runs once a week, by hand, and on a pull request that changes what it
+# watches or carries the label "Extra CI". It is not a required check, so it
+# never blocks a merge.
+# ==============================================================================
+
+name: integration pictures
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+  # No paths filter here: it would also stop the label from starting the job.
+  # The first job below looks at the changed files instead.
+  pull_request:
+    branches: [ main, master ]
+    types: [ opened, reopened, synchronize, labeled ]
+
+# A newer push cancels the older run. Adding some other label gets a group of
+# its own, so it cancels nothing.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled'
+    && github.event.label.name != 'Extra CI' && format('-other-label-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+env:
+  # Siril, pinned: 1.5 drops the `starnet` command the app calls. Both lines
+  # change together; the commit is the Flathub build of that version
+  # (`flatpak remote-info --log flathub org.siril.Siril`).
+  SIRIL_VERSION: '1.4.6'
+  SIRIL_FLATHUB_COMMIT: '5c0acac2331ed7461e770aafdc29b60e88b5a61e0ad542a5b2661d1564f9ad5f'
+
+jobs:
+  changes:
+    name: Decide Whether to Run
+    if: github.event.action != 'labeled' || github.event.label.name == 'Extra CI'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The filter reads the pull request's file list.
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: >-
+        ${{ github.event_name != 'pull_request'
+        || contains(github.event.pull_request.labels.*.name, 'Extra CI')
+        || steps.filter.outputs.watched == 'true' }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Filter Changed Paths
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            watched:
+              - '.github/workflows/integration-pictures.yml'
+              - 'build/linux/run_picture_check.sh'
+              - 'build/linux/execute_notebooks.sh'
+              - 'build/documentation/notebook_library_copy.py'
+              - 'astrometricslib/test/notebook_run/**'
+              - 'astrometricslib/test/golden/{test_golden_m13_notebook.py,conftest.py,measurements.py,golden_values.json}'
+              - 'documentation/notebooks/astrometrics/user_guide/06_full_run_m13.ipynb'
+              - 'documentation/notebooks/astrometrics/sample_data/**'
+              - 'astrometricslib/pipelines/stacking/**/!(*.md)'
+              - 'astrometricslib/_internal/drivers/siril/**/!(*.md)'
+
+  pictures:
+    name: Check Pictures Made With Siril
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    # ubuntu-26.04, as in the test workflows: setup-python-env needs it.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
+        with:
+          lfs: true
+
+      - name: Setup Python Environment
+        uses: ./.github/actions/setup-python-env
+        timeout-minutes: 20
+
+      - name: Install Siril from Flathub
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          # dbus-daemon has dbus-run-session, which the check uses.
+          sudo apt-get install -y flatpak dbus-daemon
+          sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install -y --noninteractive flathub org.siril.Siril
+          sudo flatpak update -y --noninteractive --commit="$SIRIL_FLATHUB_COMMIT" org.siril.Siril
+          flatpak run --command=siril-cli org.siril.Siril --version | grep -F "siril $SIRIL_VERSION"
+
+      # The star file of the plate solver (1.5 GB). The setup script checks
+      # its size and checksum, and downloads it only when it is not there.
+      - name: Restore Siril's Gaia Catalog
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 10
+        with:
+          path: ~/.local/share/astrometrics/siril/siril_cat_healpix8_astro.dat
+          key: siril-gaia-catalog-linux-1.0.0-2fa40c93fe115235d35c5050757f2ef60a326a6f3030f87be1598c016fcb2388 # betterleaks:allow (a public checksum)
+
+      - name: Set Up Siril's Gaia Catalog
+        timeout-minutes: 20
+        run: ./build/linux/setup_siril_catalog.sh
+
+      # Runs the notebook with no network and checks what it made. A failed
+      # cell, a missing stored answer or a skipped check fails the job.
+      - name: Run the Notebook and Check the Pictures
+        timeout-minutes: 30
+        env:
+          PICTURE_CHECK_FOLDER: ${{ runner.temp }}/picture_check
+        run: ./build/linux/run_picture_check.sh
+
+      # Only files made from the repository's sample frames on a throwaway
+      # runner: the run notebook, the test output and the app's own logs.
+      - name: Keep the Logs of a Failed Run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: picture-check-logs
+          path: |
+            ${{ runner.temp }}/picture_check/executed/
+            ${{ runner.temp }}/picture_check/tests.log
+            ${{ runner.temp }}/picture_check/home/.local/state/astrometrics/logs/
+          if-no-files-found: ignore
+          retention-days: 14

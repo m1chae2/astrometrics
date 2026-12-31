@@ -12,6 +12,9 @@
 # Set NOTEBOOK_RUN_WITHOUT_DEFAULT_CONFIGURATION=1 to give the copy no default
 # observatory configuration.
 #
+# Set NOTEBOOK_OUTPUT_FOLDER to write the run notebooks into that folder and
+# leave the committed ones as they are (the picture check does this).
+#
 # Usage: ./build/linux/execute_notebooks.sh [notebook.ipynb ...]
 #   With no argument, executes every notebook under documentation/notebooks/.
 #   With paths, executes just those notebooks, in order, on one copy.
@@ -56,13 +59,19 @@ export ASTROMETRICS_CONFIG_PATH
 unset ASTROMETRICS_CONFIG
 echo "Settings file: ${ASTROMETRICS_CONFIG_PATH}"
 
+WHERE_ARGUMENTS=(--inplace)
+if [ -n "${NOTEBOOK_OUTPUT_FOLDER:-}" ]; then
+    mkdir -p "${NOTEBOOK_OUTPUT_FOLDER}"
+    WHERE_ARGUMENTS=(--output-dir "$(cd "${NOTEBOOK_OUTPUT_FOLDER}" && pwd)")
+fi
+
 echo "Executing ${#NOTEBOOKS[@]} notebook(s)..."
 failed=()
 for nb in "${NOTEBOOKS[@]}"; do
     echo ""
     echo "=== ${nb#"${REPO_ROOT}"/} ==="
     if PYTHONPATH="${REPO_ROOT}" "${JUPYTER}" nbconvert \
-        --to notebook --execute --inplace \
+        --to notebook --execute "${WHERE_ARGUMENTS[@]}" \
         --ExecutePreprocessor.timeout=600 \
         --ExecutePreprocessor.kernel_name=python3 \
         "${nb}"; then

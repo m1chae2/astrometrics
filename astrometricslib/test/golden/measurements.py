@@ -137,6 +137,14 @@ They are written out here so the pinned numbers do not depend on the
 settings file of the machine that runs the test."""
 
 _TOLERANCE_RULES: tuple[tuple[str, str, float], ...] = (
+    # The notebook run (``nb_``) goes through Siril, on machines whose
+    # processors may round differently, so its counts may move a little.
+    (r"^nb_(matched_star|named_star|light_curve)_count$", "relative", 0.02),
+    (r"^nb_(spectra|typed_spectra)_count$", "relative", 0.10),
+    (r"^nb_position_rms_arcsec$", "relative", 0.20),
+    (r"^nb_limiting_magnitude$", "absolute", 0.1),
+    (r"^nb_(star_width_px|sky_level_adu)$", "relative", 0.02),
+    (r"^nb_flux_factor$", "relative", 0.01),
     (r"cv_percent$", "relative", 0.05),
     (
         r"(count|saturated_pixels|longest_trail_px|matched_stars|bands_found|_saturated|zero_order_found|zero_order_extended)$",
@@ -157,7 +165,8 @@ built from noise. Counts must match exactly. Sky levels may move by 0.5 ADU
 move by 0.05 pixel or degree, but the zero order's row and column by 0.5
 pixel, because the extended-target search that finds this cluster places it
 only to within a few pixels. FWHM values, fluxes and the other measured sizes
-may move by 1 percent.
+may move by 1 percent. The numbers of the notebook run (``nb_``) have their
+own, wider rules, listed first.
 """
 
 

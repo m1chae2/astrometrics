@@ -140,6 +140,8 @@ class AutoDownloadService:
         # By target, how often the app has looked again since its last frame.
         self._looks_again: dict[str, int] = {}
         self._last_target: str | None = None
+        # The target of the frame that is being taken.
+        self._frame_target: str | None = None
         self._last_log_sync_start: float | None = None
         self._computer_was_reached = False
         self._idle_timer: TimerLike | None = None
@@ -153,12 +155,20 @@ class AutoDownloadService:
         camera_status : `str` or `None`
             The camera status text.
         target_name : `str` or `None`
-            The current target, which names the folder to sync.
+            The current target, which names the folder to sync. A frame that
+            has ended belongs to the target it was begun on: at the end of
+            the night the target is gone before the last frame is seen to
+            end.
         """
         try:
             with self._lock:
-                if not self._detector.update(camera_status):
+                begun_on = self._frame_target
+                has_ended = self._detector.update(camera_status)
+                if has_ended or begun_on is None or target_name:
+                    self._frame_target = None if self._detector.is_idle else target_name
+                if not has_ended:
                     return
+            target_name = begun_on or target_name
             if not self._is_enabled():
                 return
             if not target_name:

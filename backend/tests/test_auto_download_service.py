@@ -283,6 +283,39 @@ def test_a_file_that_comes_late_is_fetched_by_a_later_look(nothing: int | None) 
     assert len(rig.timers) == 2
 
 
+def test_the_last_frame_of_the_night_belongs_to_the_target_it_was_begun_on() -> None:
+    """The session ends before the frame is seen to end."""
+    rig = Rig()
+    rig.service.on_camera_status("Exposing (3s)", "M 31")
+    rig.service.on_camera_status("Exposing (1s)", None)
+    rig.service.on_camera_status("Idle", None)
+    rig.timers[0].fire()
+
+    assert [target for target, _ in rig.sync.started] == ["M 31"]
+
+
+def test_a_frame_seen_to_end_on_the_next_target_belongs_to_the_one_before() -> None:
+    """The next target can be named before the last frame's end is seen."""
+    rig = Rig()
+    rig.service.on_camera_status("Exposing (3s)", "M 31")
+    rig.service.on_camera_status("Idle", "M 13")
+    rig.timers[0].fire()
+    rig.service.on_camera_status("Exposing (3s)", "M 13")
+    rig.service.on_camera_status("Idle", "M 13")
+    rig.timers[1].fire()
+
+    assert [target for target, _ in rig.sync.started] == ["M 31", "M 13"]
+
+
+def test_a_frame_without_a_target_is_not_given_an_old_one() -> None:
+    """A picture taken by hand after the session starts no download."""
+    rig = Rig()
+    rig.frame("M 31")
+    rig.frame(None)
+
+    assert len(rig.timers) == 1
+
+
 def test_the_app_stops_looking_until_the_next_frame() -> None:
     """A focus picture is never saved, so the looks must come to an end."""
     rig = Rig()

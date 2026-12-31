@@ -83,7 +83,7 @@ METHOD_FUNCTIONS = {
 }
 """The functions that count in modules that hold much else."""
 
-METHOD_DIGEST = (3, "8aa15e4167d5f55d")
+METHOD_DIGEST = (4, "a04986f4017be15b")
 """The method's version, and the digest of the code it stands for."""
 
 

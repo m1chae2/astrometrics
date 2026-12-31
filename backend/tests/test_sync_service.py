@@ -76,6 +76,9 @@ def test_start_sync_runs_the_library_sync_on_a_thread() -> None:
 
     remote.release.set()
     thread_management._syncing["M 42"].join(timeout=5.0)
+    # A finished copy must not count as running: it would block a change of
+    # the observatory source.
+    assert "M 42" not in service.get_all_active_syncs()
     assert remote.synced == ["M 42"]
     assert service.is_syncing("M 42") is False
 

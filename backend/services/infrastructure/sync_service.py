@@ -370,7 +370,9 @@ class SyncService:
         sync_ids : `list` [`str`]
             The ids currently being synced.
         """
-        return list(thread_management._syncing.keys())
+        # A finished copy stays listed until somebody asks about its target.
+        with thread_management.syncing_lock:
+            return [name for name in list(thread_management._syncing) if thread_management.is_syncing(name)]
 
     def is_syncing(self, object_id: str) -> bool:
         """Return whether `object_id` has a sync running.

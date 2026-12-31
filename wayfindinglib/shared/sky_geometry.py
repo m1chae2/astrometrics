@@ -81,7 +81,12 @@ def airmass_from_altitude(altitude_deg: float) -> float | None:
     if altitude_deg <= 0.0:
         return None
     sine = math.sin(math.radians(altitude_deg))
-    return 1.0 / (sine + KASTEN_YOUNG_SCALE * (altitude_deg + KASTEN_YOUNG_OFFSET_DEG) ** KASTEN_YOUNG_POWER)
+    airmass = 1.0 / (
+        sine + KASTEN_YOUNG_SCALE * (altitude_deg + KASTEN_YOUNG_OFFSET_DEG) ** KASTEN_YOUNG_POWER
+    )
+    # The fitted formula gives 0.9997 at the zenith, where the airmass is
+    # 1 by definition.
+    return max(1.0, airmass)
 
 
 def sky_geometry(

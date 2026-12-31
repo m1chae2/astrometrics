@@ -9,6 +9,13 @@
       "interim_block": "",
       "note": "Switches the devices on, which is a command. The AI is read-only."
     },
+    "observatory_equipment_connect_after_start": {
+      "tool_class": "actuate",
+      "category": "observatory-control",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "Starts Ekos and connects the devices, which is a command. The AI is read-only."
+    },
     "observatory_equipment_get_settings": {
       "tool_class": "observe",
       "category": "observatory-status",

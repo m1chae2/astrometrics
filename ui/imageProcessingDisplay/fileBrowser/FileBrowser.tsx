@@ -191,7 +191,7 @@ export const FileBrowserToolbar: React.FC<{
                             <li><code>iso {'>'} 800</code> (ISO greater than 800)</li>
                             <li><code>exp {'>='} 30</code> (Exposure &ge; 30s)</li>
                             <li><code>name includes dark</code></li>
-                            <li><code>status:set-aside</code> (also <code>flagged</code>, <code>included</code>, <code>not-stacked</code>)</li>
+                            <li><code>status:set-aside</code> (also <code>flagged</code>, <code>included</code>, <code>not-stacked</code>, <code>clouded</code>, <code>stretched</code>)</li>
                             <li><code>(iso {'>'} 100 && exp {'>'} 60)</code></li>
                         </ul>
                         <div className="file-browser__help-close-container">

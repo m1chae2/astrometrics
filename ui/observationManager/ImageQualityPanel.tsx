@@ -3,7 +3,8 @@
  * @description The Image Quality panel beside Last Image: four measurements of the picture shown there,
  * each yellow when it is off, and one word on the picture in the panel's head. A picture of spectra has three
  * measurements of its own. A value that is not known, or that belongs to another picture, shows a dash. While
- * a new picture is being measured the head says Processing. The backend measures and judges.
+ * a new picture is being measured the head says Processing; for a picture with nothing to measure, such as a
+ * dark, it says nothing. The backend measures and judges.
  */
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -59,7 +60,7 @@ const VERDICT_WORDS: Record<string, string> = {
     drifting: 'Drifting',
 };
 
-/** How long a new picture may take to be measured. Some never are, such as darks and test pictures. */
+/** How long a new picture may take to be measured. Some never are. */
 const PROCESSING_LIMIT_MS = 60_000;
 
 /**
@@ -109,7 +110,8 @@ export const ImageQualityPanel: React.FC<{ picture: string | null }> = ({ pictur
     const hasValues = [...STAR_ROWS, ...SPECTRUM_ROWS].some((row) => typeof quality?.[row.value] === 'number');
     const isSpectral = hasValues ? !!quality?.is_spectral : wasSpectral;
     if (isSpectral !== wasSpectral) setWasSpectral(isSpectral);
-    const isProcessing = !!picture && !isMissing && !verdictWord && !hasValues && givenUpOn !== picture;
+    const isProcessing = !!picture && !isMissing && !verdictWord && !hasValues && givenUpOn !== picture
+        && quality?.is_measurable !== false;
 
     return (
         <SectionPanel

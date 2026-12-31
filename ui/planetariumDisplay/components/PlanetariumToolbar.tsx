@@ -51,9 +51,9 @@ interface Props {
   onToggleTelescope: (value: boolean) => void;
   /** Moves the view to the telescope. Given only while the telescope is connected. */
   onFindTelescope?: () => void;
-  /** Show mount tracking mechanical risk heatmap overlay. */
-  showTrackingRisk?: boolean;
-  onToggleTrackingRisk?: (value: boolean) => void;
+  /** Mark where the chosen night pointed the telescope. */
+  showSyncMarkers?: boolean;
+  onToggleSyncMarkers?: (value: boolean) => void;
   /** The past nights with alignments or guiding. */
   availableSessions?: import('../../common/types/backendTypes').NightPerformance[];
   /** Currently selected historical session identifier. */
@@ -98,8 +98,8 @@ export const PlanetariumToolbar: React.FC<Props> = ({
   showTelescope,
   onToggleTelescope,
   onFindTelescope,
-  showTrackingRisk = false,
-  onToggleTrackingRisk,
+  showSyncMarkers = false,
+  onToggleSyncMarkers,
   availableSessions = [],
   selectedSessionId = null,
   onSelectSession,
@@ -140,13 +140,14 @@ export const PlanetariumToolbar: React.FC<Props> = ({
     { label: 'Measured Stars', checked: showMyStars, onChange: onToggleMyStars },
     { label: 'Ground Horizon', checked: showEnvironment, onChange: onToggleEnvironment },
     ...(onToggleKeepOutZones ? [{ label: 'Keep-out Zones', checked: showKeepOutZones, onChange: onToggleKeepOutZones }] : []),
-    ...(onToggleTrackingRisk ? [{ label: 'Tracking Risk Heatmap', checked: showTrackingRisk, onChange: onToggleTrackingRisk }] : []),
   ];
 
-  // The rig overlays: where the telescope points, the camera's field of view and the stack pictures.
+  // The rig overlays: where the telescope points and pointed, the camera's field of view and the stack
+  // pictures.
   const rigOverlays = [
     { label: 'Telescope', checked: showTelescope, onChange: onToggleTelescope },
     { label: 'FOV Outline', checked: showFOV, onChange: onToggleFOV },
+    ...(onToggleSyncMarkers ? [{ label: 'Sync Markers', checked: showSyncMarkers, onChange: onToggleSyncMarkers }] : []),
     ...(onToggleImages ? [{ label: 'Images', checked: showImages, onChange: onToggleImages }] : []),
   ];
 

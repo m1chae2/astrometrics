@@ -232,7 +232,9 @@ def _largest_group(frames: list[FrameRecord]) -> tuple[list[FrameRecord], list[s
     left_out = len(frames) - len(group)
     if not left_out:
         return group, []
-    return group, [f"{left_out} frames with another exposure, gain, offset or binning were left out."]
+    counted = "1 frame" if left_out == 1 else f"{left_out} frames"
+    was = "was" if left_out == 1 else "were"
+    return group, [f"{counted} with another exposure, gain, offset or binning {was} left out."]
 
 
 def _choose_files(

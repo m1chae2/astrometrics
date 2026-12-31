@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["NIGHT_RESULTS_VERSION", "fingerprint", "read_or_build"]
 
-NIGHT_RESULTS_VERSION = 1
+NIGHT_RESULTS_VERSION = 2
 """The version of the method behind the kept results.
 
 Add one when a change of the code can change a number, a text or a field of a

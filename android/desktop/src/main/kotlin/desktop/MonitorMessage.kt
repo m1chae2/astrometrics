@@ -12,7 +12,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import org.astrometrics.remote.desktop.wire.JobSummary
+import org.astrometrics.remote.desktop.wire.AppJob
 import org.astrometrics.remote.desktop.wire.SystemAlert
 import org.astrometrics.remote.desktop.wire.TelescopeStatus
 
@@ -204,44 +204,33 @@ internal fun readTelescope(status: TelescopeStatus): DesktopTelescope {
     )
 }
 
-/** The name of the job that is the run of tonight's plan. */
+/** The name the desktop gives the job that is the run of tonight's plan. */
 const val NIGHT_JOB_TYPE = "Observation"
 
-/** The names of the jobs that the Processing screen starts. */
+/** The names the desktop gives the jobs that the Processing screen starts. */
 const val ANALYSIS_JOB_TYPE = "Analysis"
 const val STACKING_JOB_TYPE = "Stacking"
 
-private val JOB_TYPE_NAMES = mapOf(
-    "analysis" to ANALYSIS_JOB_TYPE,
-    "capture" to "Capture",
-    "diagnostics" to "Check",
-    "equipment" to "Equipment update",
-    "observation_run" to NIGHT_JOB_TYPE,
-    "frames" to "Frame changes",
-    "preview" to "Preview picture",
-    "quality" to "Frame measurement",
-    "reindex" to "Library reindex",
-    "stacking" to STACKING_JOB_TYPE,
-    "star" to "Star update",
-    "target" to "Target update",
-)
-
 /** Job "targets" that are not a target. */
-private val PLACEHOLDER_TARGETS = setOf("global", "equipment", "calibration", "frames")
+private val PLACEHOLDER_TARGETS =
+    setOf("global", "equipment", "calibration", "frames", "logs", "suggestions", "deep_catalog")
 
 /**
- * A job as the phone tells of it, or null for a kind without a name here: the phone need not tell of
- * it, as of the pictures being fetched from the telescope's computer.
+ * A job as the phone tells of it, or null for one that the desktop keeps out of its job lists, such
+ * as a test run or a download it started by itself. The desktop decides that, and the job's name.
  */
-internal fun JobSummary.toDesktopJob(): DesktopJob? = DesktopJob(
-    id = id,
-    type = JOB_TYPE_NAMES[jobType] ?: return null,
-    targetName = named(targetId)?.takeUnless { it in PLACEHOLDER_TARGETS },
-    status = status,
-    progressCurrent = progressDone.toInt(),
-    progressTotal = progressTotal.toInt(),
-    message = message.ifBlank { null },
-)
+internal fun AppJob.toDesktopJob(): DesktopJob? {
+    if (!isListed) return null
+    return DesktopJob(
+        id = id,
+        type = label.ifBlank { return null },
+        targetName = named(targetId)?.takeUnless { it in PLACEHOLDER_TARGETS },
+        status = status,
+        progressCurrent = progressDone.toInt(),
+        progressTotal = progressTotal.toInt(),
+        message = message.ifBlank { null },
+    )
+}
 
 /** The alerts of a system_state_update. One without words has nothing to tell. */
 internal fun readAlerts(alerts: List<SystemAlert>): List<DesktopAlert> =

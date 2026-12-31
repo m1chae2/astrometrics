@@ -28,7 +28,7 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
    :class: tip
    - Calibration and master frames: [Siril](https://siril.readthedocs.io/en/stable/preprocessing/calibration.html), and its [stacking command](https://siril.readthedocs.io/en/stable/preprocessing/stacking.html).
    :::
-4. **Screen the frames.** The pipeline compares each frame with the others from the same night. Frames with clouds, trailed stars, a sudden change in sky brightness or a pointing off the field are set aside with a recorded reason, not deleted. You can put a set-aside frame back. Every later stack then uses it, even if it fails one of these checks, and the stack's warnings say which. That can make the stack worse. Only a frame that cannot be read or lined up with the others is still left out.
+4. **Screen the frames.** The pipeline compares each frame with the others from the same night. Frames with clouds, trailed stars, a sudden change in sky brightness or a pointing off the field are set aside with a recorded reason, not deleted. Clouds show as lost starlight: the same stars give much less light than in the clearest frames of that night, after allowing for the light the air takes from a low target. New frames are checked the same way as they arrive, so the verdict on a frame can change once clearer frames follow. You can put a set-aside frame back. Every later stack then uses it, even if it fails one of these checks, and the stack's warnings say which. That can make the stack worse. Only a frame that cannot be read or lined up with the others is still left out.
 
    :::{admonition} In Python
    :class: python-call
@@ -79,6 +79,7 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
 
 - {py:meth}`astrometrics.processing.stacking.run <astrometricslib.StackingPipeline.run>` returns the stack it made, with its file and the number of frames used.
 - {py:meth}`astrometrics.processing.stacking.check_frames(target, planned=plan) <astrometricslib.StackingPipeline.check_frames>` gives the forecast for a {py:class}`PlannedExposures(count=36, exposure_s=300) <astrometricslib.PlannedExposures>`, in its `forecast`.
+- {py:meth}`astrometrics.processing.stacking.predict_signal_to_noise(target, [3600, 14400]) <astrometricslib.StackingPipeline.predict_signal_to_noise>` gives how clear faint stars would be with 1 or 4 hours in total, compared with the stack you have.
 - {py:meth}`astrometrics.processing.stacking.measure_noise_curve(target) <astrometricslib.StackingPipeline.measure_noise_curve>` shows whether more frames still help. It stacks half of the frames, then all of them, and compares how clear faint stars are. Twice the frames can make them at most about 41 percent clearer. It takes a minute or two for 100 frames and leaves your stack as it is.
 - {py:meth}`astrometrics.calibration.match(frames) <astrometricslib.CalibrationCatalog.match>` names the dark, bias and flat files that fit your frames.
 - {py:meth}`astrometrics.processing.stacking.compare(target) <astrometricslib.StackingPipeline.compare>` compares the stack with the one it replaced.

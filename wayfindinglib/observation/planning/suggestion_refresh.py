@@ -1,7 +1,9 @@
 """Purpose: Write the suggested observations of ``wayfinder.planner.suggest``.
 
-Description: One run of `suggest` does four things:
+Description: One run of `suggest` does five things:
 
+* **Darks.** Darks that a past night did not finish move on to tonight
+  (`schedule_records.move_unfinished_darks`), unless a session runs.
 * **New frames.** A night a target was photographed gets an observation when
   it has none, such as a night that Ekos ran
   (`wayfindinglib.shared.observation_reading`).
@@ -47,7 +49,7 @@ from wayfindinglib.observation.planning.planning_context import (
     night_text,
     observation_reader,
 )
-from wayfindinglib.observation.planning.schedule_records import add_checklist_items
+from wayfindinglib.observation.planning.schedule_records import add_checklist_items, move_unfinished_darks
 from wayfindinglib.observation.planning.suggestion_forecast import (
     ClearSpan,
     Outlook,
@@ -131,6 +133,8 @@ def suggest(
     if wanted_night is not None and wanted_night < tonight:
         raise InvalidArgumentError(f"The night {wanted_night} is over.", details={"night": wanted_night})
     with registered_job(job_type=JOB_TYPE, target_id=JOB_SUBJECT) as job:
+        # First, so that it does not wait for the slow part.
+        move_unfinished_darks(context)
         for note in _refresh(context, now, tonight, wanted_night, targets, job.job_id):
             logger.warning(note)
     wanted = None if targets is None else {fold_target_id(target.id) for target in targets}

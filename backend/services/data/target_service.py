@@ -61,6 +61,18 @@ from backend.services.subject_resolver import SubjectResolver
 logger = logging.getLogger(__name__)
 
 
+class LiveFrameChecks(BaseModel):
+    """What the check of each new picture found, until a stack judges it."""
+
+    live_verdicts: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            'By file path, for pictures in no stack yet that have a problem: "clouded", "trailed", '
+            '"out_of_focus" or "drifting".'
+        ),
+    )
+
+
 class ListedStack(BaseModel):
     """One stack of a target, as the file list gives it.
 
@@ -694,7 +706,8 @@ class TargetService:
         kept by the set-aside check, with a ``reason`` giving the numbers),
         ``not_stacked`` (taken after the latest stack file was written, or
         the target has no stack) or ``set_aside`` (moved into an `_excluded`
-        folder).
+        folder). A picture that is not stacked yet and that the check of each
+        new picture found a problem with is named in ``live_verdicts``.
 
         Parameters
         ----------
@@ -706,16 +719,28 @@ class TargetService:
         report : `dict`
             ``frames`` (each with ``path``, ``name``, ``state``, ``kind``,
             ``reason``, ``date``, ``exposure_s``, ``elongation``,
-            ``original_path``, ``restorable`` and ``restore_note``) and
+            ``original_path``, ``restorable`` and ``restore_note``),
             ``stacked_at``, the time of the latest stack file in seconds since
-            1970, or `None`.
+            1970, or `None`, and the fields of `LiveFrameChecks`.
 
         Notes
         -----
         A target that is not in the library raises the library's
         `NotFoundError`.
         """
-        return self.astrometrics.targets.frames.get_statuses(self.subjects.target(target_id)).model_dump()
+        target = self.subjects.target(target_id)
+        report = self.astrometrics.targets.frames.get_statuses(target).model_dump()
+        problems = {
+            frame.path: frame.quality.verdict
+            for frame in target.frames
+            if frame.quality.verdict not in (None, "good")
+        }
+        report["live_verdicts"] = {
+            frame["path"]: problems[frame["path"]]
+            for frame in report["frames"]
+            if frame["state"] == "not_stacked" and frame["path"] in problems
+        }
+        return report
 
     def put_back_frames(self, target_id: str, paths: list[str]) -> RestoredFrames:
         """Move set-aside frames back into a target, where they stay.

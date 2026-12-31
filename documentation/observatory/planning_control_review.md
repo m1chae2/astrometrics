@@ -14,6 +14,8 @@ The reference equipment is a ZWO ASI 533MM Pro camera, a ZWO EFW Mini filter whe
 
 Reading the status never switches a device on. In Safe Mode the app sends nothing to the equipment, so the settings of a device can only be read. Switch devices on and change their settings in the program that runs the telescope, such as Ekos. When telescope commands are allowed, select the device in the Devices panel and turn on CONNECT in its settings.
 
+When the telescope computer has been switched on and telescope commands are allowed, the app opens Ekos and connects the equipment by itself, once. It then connects the camera and mount of PHD2, the guiding program. It waits if the clock of the telescope computer is wrong, and it never undoes a disconnect of yours.
+
 ## Control
 
 ### Telescope command permission
@@ -47,7 +49,7 @@ In the desktop app, these steps are on the Observatory Manager and the Observati
 
 Planning decides what to image and when. A target name is looked up in the library and, when the library does not know it, in the online SIMBAD database. The library computes when the target is high enough in the sky. The library also suggests observations. Each says which exposures to take, why, and how much of the noise one more hour would remove. The most useful come first.
 
-Noise has two parts. Random noise falls as exposure time is added: four times the exposure halves it. The other part is the same in every frame, so more time does not remove it. The library compares the noise of a stack with the noise its frames should give, and the excess is the part that stays. When that part is large, more time barely helps, and the advice is to check the [flats and darks](../basics/images_and_calibration.md#calibration-frames). When it is not known, the forecast is marked as the best case. Only stacks made with the setup in use count. Stars are left out, and so are targets that are too low that night or planned already.
+Noise has two parts. Random noise falls as exposure time is added: four times the exposure halves it. The other part is the same in every frame, so more time does not remove it. The library compares the noise of a stack with the noise its frames should give, and the excess is the part that stays. More time is worth it while one more hour would make faint stars at least 5% clearer. A suggestion asks for that time, at most 3 hours and what fits in the night. When the part that stays is most of the noise and an hour no longer helps, the advice is to check the [flats and darks](../basics/images_and_calibration.md#calibration-frames). When that part is not known, the forecast is marked as the best case. Only stacks made with the setup in use count. Stars are left out, and so are targets that are too low that night or planned already.
 
 A night has one schedule, and a target may be in it more than once.
 

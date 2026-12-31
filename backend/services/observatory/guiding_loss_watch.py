@@ -18,6 +18,10 @@ calibration made on the other side of the pier: the star then drifts away
 although the guider reports no fault. So an error that stays far above what
 the equipment can take counts as lost guiding too.
 
+A camera that drops out takes guiding with it. `GuidingLossWatch.camera_lost`
+then counts that as this loss, at once, so the camera's own words are told the
+way "Guiding lost" is.
+
 The alert's id is made from the time of the last guide reading before the
 loss, so it stays the same for as long as that loss lasts. What was seen is
 kept in memory only: after a restart of the backend, guiding must be seen
@@ -66,10 +70,28 @@ FAR_OFF_MINIMUM_READINGS = 10
 LIMIT_REFRESH_SECONDS = 600.0
 """Seconds the equipment's limit is kept before it is asked for again."""
 
+_LOST_MESSAGE = "Guiding lost. Check the guide star and the guider."
+
 _TAKING_A_PICTURE = re.compile(r"expos|download|reading", re.IGNORECASE)
 
 
-def _newest_reading(history: Any) -> float | None:
+def is_taking_picture(camera_status: Any) -> bool:
+    """Say whether the camera is taking or reading out a picture.
+
+    Parameters
+    ----------
+    camera_status : `str` or `None`
+        What the camera does, such as ``"Exposing (30s)"``.
+
+    Returns
+    -------
+    is_taking : `bool`
+        `False` also when the status is not known.
+    """
+    return _TAKING_A_PICTURE.search(str(camera_status or "")) is not None
+
+
+def newest_reading(history: Any) -> float | None:
     """Give the time of the newest guide reading.
 
     Parameters
@@ -153,9 +175,11 @@ class GuidingLossWatch:
         self._was_guiding = False
         # The newest guide reading that showed guiding running.
         self._last_guided = 0.0
-        # The newest guide reading when the mount was last seen parked. It and
-        # older ones no longer count.
-        self._parked_reading = 0.0
+        # The newest guide reading when guiding was last ended, by a park or by
+        # its camera dropping out. It and older ones no longer count.
+        self._ended_reading = 0.0
+        # When the alert was raised.
+        self._raised_at = 0.0
         # When the run of pictures began, and when the camera was last seen
         # taking one.
         self._run_start: float | None = None
@@ -181,19 +205,17 @@ class GuidingLossWatch:
         now = self._clock()
         since_seen = 0.0 if self._seen is None else now - self._seen
         self._seen = now
-        reading = _newest_reading(status.get("guiding_history"))
+        reading = newest_reading(status.get("guiding_history"))
         guider = status.get("guiding_state")
         if status.get("tracking_status") == "Parked":
-            self._parked_reading = max(self._parked_reading, reading or 0.0)
+            self._ended_reading = max(self._ended_reading, reading or 0.0)
             self._was_guiding = False
             self._ran_away = False
             self._alert = None
             self._unsettled = False
             self._settles_passed = guider == "lost"
         elif (
-            reading is not None
-            and reading > self._parked_reading
-            and now - reading <= READING_MAX_AGE_SECONDS
+            reading is not None and reading > self._ended_reading and now - reading <= READING_MAX_AGE_SECONDS
         ):
             self._was_guiding = True
             self._last_guided = reading
@@ -213,7 +235,7 @@ class GuidingLossWatch:
             if self._run_start is not None:
                 self._run_start += since_seen
                 self._last_picture = now
-        elif not is_other_step and _TAKING_A_PICTURE.search(str(status.get("camera_status") or "")):
+        elif not is_other_step and is_taking_picture(status.get("camera_status")):
             if self._run_start is None:
                 self._run_start = now
             self._last_picture = now
@@ -230,6 +252,7 @@ class GuidingLossWatch:
         far_off_since = None if self._alert is not None else self._far_off_since(status, now)
         if far_off_since is not None and now - self._run_start > UNGUIDED_LIMIT_SECONDS:
             self._ran_away = True
+            self._raised_at = now
             self._alert = SystemAlert(
                 id=f"guiding_far_off:{int(far_off_since)}",
                 kind="guiding_lost",
@@ -244,10 +267,11 @@ class GuidingLossWatch:
         if now - unguided_since <= UNGUIDED_LIMIT_SECONDS:
             return
         self._was_guiding = False
+        self._raised_at = now
         self._alert = SystemAlert(
             id=f"guiding_lost:{int(self._last_guided)}",
             kind="guiding_lost",
-            message="Guiding lost. Check the guide star and the guider.",
+            message=_LOST_MESSAGE,
             since=datetime.fromtimestamp(unguided_since, UTC).isoformat(),
         )
 
@@ -290,10 +314,11 @@ class GuidingLossWatch:
             self._settles_passed = True
             return
         self._unsettled = True
+        self._raised_at = now
         self._alert = SystemAlert(
             id=f"guiding_lost:{int(reading)}",
             kind="guiding_lost",
-            message="Guiding lost. Check the guide star and the guider.",
+            message=_LOST_MESSAGE,
             since=datetime.fromtimestamp(reading, UTC).isoformat(),
         )
 
@@ -331,6 +356,44 @@ class GuidingLossWatch:
         self._refresh_limit(now)
         error, first = usual
         return first if self._limit_arcsec is not None and error > self._limit_arcsec else None
+
+    def camera_lost(self, last_seen_at: float, gone_at: float) -> str | None:
+        """Take the drop of the guiding camera as lost guiding, if it is that.
+
+        It is one when guiding ran as the camera dropped out, or when the loss
+        was raised after the camera was last seen. The camera's alert then
+        stands for this one, under the same id, so it is told once.
+
+        Parameters
+        ----------
+        last_seen_at : `float`
+            When the camera was last seen connected, in Unix seconds.
+        gone_at : `float`
+            When it was first seen gone.
+
+        Returns
+        -------
+        alert_id : `str` or `None`
+            The id of the "Guiding lost" alert, or `None` when no guiding was
+            lost with the camera.
+        """
+        if self._alert is None:
+            if not self._was_guiding or gone_at - self._last_guided > READING_MAX_AGE_SECONDS:
+                return None
+            self._raised_at = self._clock()
+            self._alert = SystemAlert(
+                id=f"guiding_lost:{int(self._last_guided)}",
+                kind="guiding_lost",
+                message=_LOST_MESSAGE,
+                since=datetime.fromtimestamp(self._last_guided, UTC).isoformat(),
+            )
+        elif self._raised_at < last_seen_at:
+            # Raised while the camera was still there: it has another cause.
+            return None
+        # Told now: only guiding that runs again takes it down.
+        self._was_guiding = self._unsettled = self._ran_away = False
+        self._ended_reading = max(self._ended_reading, self._last_guided)
+        return self._alert.id
 
     def alerts(self) -> list[dict[str, str]]:
         """Give the alerts that are raised now.

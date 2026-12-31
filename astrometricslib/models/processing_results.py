@@ -287,8 +287,9 @@ class StackForecast(BaseModel):
     noise_fraction: float | None = None
     # The faintest star afterwards, in magnitudes.
     limiting_magnitude: float | None = None
-    # Whether doubling the exposure would still cut the noise by at least 10%.
-    # None when the part of the noise that stays is not known.
+    # Whether one more hour, after these exposures, still makes faint stars at
+    # least 5% clearer. False is certain. None when the part of the noise that
+    # stays is not known and the hour would help without it.
     more_time_helps: bool | None = None
     # What was assumed, one sentence each.
     notes: list[str] = Field(default_factory=list)

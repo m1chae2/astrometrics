@@ -40,15 +40,19 @@ export async function isProcessing(objectId: string): Promise<boolean> {
 }
 
 /**
- * Requests cancellation of a processing job.
+ * Requests cancellation of a target's processing jobs.
+ * @param objectId The target.
+ * @param jobId Cancel only this job. Left out, every processing job of the target.
  * @return The answer, whose `message` says why a job was not stopped (for example,
  *   it runs in another program), or null if the request failed.
  */
 export async function cancelProcessing(
-    objectId: string
+    objectId: string,
+    jobId?: string
 ): Promise<CancelProcessingResult | null> {
     try {
-        const result = await callBackend('processing:cancel', { target_id: objectId });
+        const result = await callBackend(
+            'processing:cancel', jobId ? { target_id: objectId, job_id: jobId } : { target_id: objectId });
         return result as CancelProcessingResult;
     } catch {
         return null;

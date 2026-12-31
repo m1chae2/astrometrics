@@ -120,6 +120,8 @@ export function useAnalysisJob(
             leaveBusyState();
             return;
         }
+        // The same work has succeeded, so an older failure no longer counts.
+        setAnalysisError(null);
         const target = job.target_id;
         fetchAnalysisResults(target).then((results) => {
             if (selectedTargetRef.current !== target || results?.status !== 'finished') return;

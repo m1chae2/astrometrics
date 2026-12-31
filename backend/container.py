@@ -64,11 +64,13 @@ class Container:
         self.sync_service = None
         self.quality_measurement_service = None
         self.stack_review_service = None
+        self.stacking_gain_service = None
         self.job_history_service = None
         self.library_call_service = None
         self.socket_manager = None
         self.telescope_service = None
         self.auto_download_service = None
+        self.auto_connect_service = None
         self.notification_service = None
         self.handoff_service = None
         self.phone_access_service = None
@@ -379,6 +381,11 @@ class Container:
         from backend.services.processing.stack_review_service import StackReviewService
 
         self.stack_review_service = StackReviewService(astrometrics=self.astrometrics)
+        from backend.services.processing.stacking_gain_service import StackingGainService
+
+        self.stacking_gain_service = StackingGainService(
+            astrometrics=self.astrometrics, data_folder=self.config_service.get_data_path()
+        )
         from backend.services.processing.job_history_service import JobHistoryService
 
         self.job_history_service = JobHistoryService(self.astrometrics)
@@ -475,7 +482,20 @@ class Container:
             astrometrics_service=self.astrometrics_service,
         )
         self.telescope_service.set_session_step(self.target_imaging_executor.current_step)
+        self.telescope_service.set_night_phase(self.target_imaging_executor.night_phase)
         self.telescope_service.set_download_folder(self.target_imaging_executor.dark_folder)
+
+        from backend.services.observatory.auto_connect_service import AutoConnectService
+
+        # A telescope that was just switched on gets its devices connected
+        # once. Nothing is asked while a session runs or is being started.
+        executor = self.target_imaging_executor
+        self.auto_connect_service = AutoConnectService(
+            connect=self.wayfinder.observatory.equipment.connect_after_start,
+            is_busy=lambda: executor.is_running() or executor.is_locked(),
+            on_change=self.astrometrics_service.update_telescope_state,
+        )
+        self.telescope_service.set_connection_notes(self.auto_connect_service.notes)
         filter_watch = WrongFilterWatch(
             lambda target: getattr(self.wayfinder.astrometrics.targets.get(target), "frames", [])
         )

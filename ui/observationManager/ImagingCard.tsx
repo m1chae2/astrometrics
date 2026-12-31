@@ -7,11 +7,14 @@
  * these, Suggested for what the app made. Below are when the target is expected to run, up to two lines of light exposure
  * rows and the pictures taken of those planned. A free row holds the first line of the user's note. An observation that has pictures has no Edit and no
  * Remove, because its plan is fixed. A card is dragged by its top bar; Alt + Left and Right arrow
- * move it too. `DarksCard` is the same card for the dark frames taken after the targets.
+ * move it too. `DarksCard` is the same card for the dark frames taken after the targets; its rows load into
+ * the Image Planner too. An observation that plans only darks has no card of its own.
  */
 import React, { useState } from 'react';
+import { BaseModal } from '../common/components/BaseModal';
 import { Button } from '../common/components/Button';
 import { ConfirmDialog } from '../common/components/ConfirmDialog';
+import { Skeleton } from '../common/components/Skeleton';
 import { ProgressBar } from '../common/components/ProgressBar';
 import { StatusChip } from '../common/components/StatusChip';
 import { Observation } from '../common/types/backendTypes';
@@ -20,7 +23,9 @@ import {
     chipText, exposureLines, hasExposures, lightSeconds, pictureCounts,
     timeRangeText, clockTime, shownRows, MOST_ROWS,
 } from './observationModel';
-import { ExposureRows, exposureRowsClass } from './ExposureRows';
+import { ExposureRows } from './ExposureRows';
+import { ObservationFrames } from './ObservationFrames';
+import { LIVE_PROBLEM_WORDS } from '../common/utils/frameStatus';
 import './queueProgress.css';
 
 interface Props extends React.HTMLAttributes<HTMLDivElement> {
@@ -115,6 +120,8 @@ interface FrameProps extends React.HTMLAttributes<HTMLDivElement> {
     rowsClassName?: string;
     /** The count of pictures with a problem, such as "3 clouded", above the progress line. */
     problemCount?: string | null;
+    /** Opens the pictures, those with a problem first. A click on the count calls it. */
+    onShowProblems?: () => void;
     /** The progress bar and its count, under the exposure lines. */
     progress?: React.ReactNode;
     /** The buttons, at the right of the top bar. */
@@ -129,22 +136,17 @@ interface FrameProps extends React.HTMLAttributes<HTMLDivElement> {
 /** The places for exposure rows in one column of a card. */
 const ROW_PLACES = 3;
 
-/** The words the card writes for each verdict of the live check that is a problem. */
-const VERDICT_WORDS: Record<string, string> = {
-    clouded: 'clouded', trailed: 'trailed', out_of_focus: 'out of focus', drifting: 'drifting',
-};
-
 /**
- * Writes how many of the running observation's pictures have a problem. One kind is named, such as
- * "3 clouded"; several are counted together, as "5 with problems".
+ * Writes how many of the running observation's pictures have a problem, and which, such as
+ * "2 clouded, 1 stretched".
  * @param verdicts Each word of the live check and how many pictures got it.
  * @return The text, or null when no picture has a problem.
  */
 function problemCountText(verdicts: Record<string, number> = {}): string | null {
-    const found = Object.entries(verdicts).filter(([word, count]) => word in VERDICT_WORDS && count > 0);
-    if (found.length === 0) return null;
-    const total = found.reduce((sum, [, count]) => sum + count, 0);
-    return `${total} ${found.length === 1 ? VERDICT_WORDS[found[0][0]] : 'with problems'}`;
+    const found = Object.entries(LIVE_PROBLEM_WORDS)
+        .filter(([code]) => (verdicts[code] ?? 0) > 0)
+        .map(([code, word]) => `${verdicts[code]} ${word.toLowerCase()}`);
+    return found.length === 0 ? null : found.join(', ');
 }
 
 /**
@@ -153,7 +155,7 @@ function problemCountText(verdicts: Record<string, number> = {}): string | null 
  * @return The card element.
  */
 const QueueCard: React.FC<FrameProps> = ({
-    name, chip = null, timeText, rows, rowsClassName = 'queue-card__rows', timeMark = null, progress = null, problemCount = null, controls, children,
+    name, chip = null, timeText, rows, rowsClassName = 'queue-card__rows', timeMark = null, progress = null, problemCount = null, onShowProblems, controls, children,
     mark = null, isDone = false, isPast = false, className = '',
     onPointerDown, onDragStart, ...divProps
 }) => {
@@ -202,7 +204,21 @@ const QueueCard: React.FC<FrameProps> = ({
             <div className="queue-card__plan">
                 <div className={rowsClassName}>{rows}</div>
             </div>
-            {problemCount && <span className="queue-card__problems">{problemCount}</span>}
+            {problemCount && (
+                <Button
+                    variant="ghost"
+                    size="small"
+                    fit
+                    className="queue-card__problems"
+                    onClick={(event) => {
+                        // A click on the count opens the pictures; it does not pick the card.
+                        event.stopPropagation();
+                        onShowProblems?.();
+                    }}
+                >
+                    <span className="queue-card__problems-text">{problemCount}</span>
+                </Button>
+            )}
             <div className="queue-card__progress">{progress}</div>
             {children}
         </div>
@@ -223,15 +239,23 @@ interface DarksProps {
     onRemove: () => void;
     /** True while a session runs or is paused. */
     isLocked?: boolean;
+    /** Loads the plan row behind a line into the Image Planner. Omit when no row can change. */
+    onPickRow?: (line: number) => void;
+    /** The line whose row is loaded into the Image Planner, or null. */
+    pickedLine?: number | null;
+    /** The lines with no row that can change: they stay plain text. */
+    fixedLines?: ReadonlySet<number>;
 }
 
 /**
- * The dark frames taken after the targets, as the last card of the queue. It cannot be moved or edited.
+ * The dark frames taken after the targets, as the last card of the queue. It cannot be moved. A line of it
+ * can be picked, which loads the row into the Image Planner.
  * @param props See {@link DarksProps}.
  * @return The card element.
  */
 export const DarksCard: React.FC<DarksProps> = ({
     lines, taken, asked, state = null, isNotTaken = false, onRemove, isLocked = false,
+    onPickRow, pickedLine = null, fixedLines,
 }) => {
     const [showConfirm, setShowConfirm] = useState(false);
     let chip: CardChip | null = null;
@@ -246,9 +270,12 @@ export const DarksCard: React.FC<DarksProps> = ({
             chip={chip}
             timeText={state === 'waiting' ? 'Cover the telescope, then press Resume' : 'After the targets'}
             rows={(
-                <div className={exposureRowsClass(lines.length)}>
-                    {lines.map((line, index) => <span key={index} className="exposure-rows__row">{line}</span>)}
-                </div>
+                <ExposureRows
+                    lines={lines.map((text, index) => ({ text, index, isFixed: fixedLines?.has(index) }))}
+                    target="Darks"
+                    onPick={isLocked ? undefined : onPickRow}
+                    pickedIndex={pickedLine}
+                />
             )}
             className="imaging-card"
             progress={<ProgressBar value={taken} max={asked} unit="" label="Dark frames taken" />}
@@ -268,7 +295,7 @@ export const DarksCard: React.FC<DarksProps> = ({
             <ConfirmDialog
                 open={showConfirm}
                 title="Remove Darks"
-                message="Take the dark frames out of every observation of tonight?"
+                message="Take the dark frames out of tonight?"
                 confirmLabel="Remove"
                 onConfirm={() => { setShowConfirm(false); onRemove(); }}
                 onCancel={() => setShowConfirm(false)}
@@ -287,6 +314,7 @@ export const ImagingCard: React.FC<Props> = ({
     live = null, isCurrent, queue, ...divProps
 }) => {
     const [showConfirm, setShowConfirm] = useState(false);
+    const [showPictures, setShowPictures] = useState(false);
 
     const isEmpty = !hasExposures(observation);
     const { remaining, expected_start_utc: startsAt, expected_end_utc: endsAt } = observation;
@@ -354,75 +382,91 @@ export const ImagingCard: React.FC<Props> = ({
     const noteLine = lines.length < ROW_PLACES ? observation.notes?.trim().split('\n')[0] : undefined;
 
     return (
-        <QueueCard
-            {...divProps}
-            mark={mark}
-            isDone={observation.status === 'complete'}
-            isPast={observation.status === 'incomplete'}
-            name={observation.target_id}
-            chip={chip}
-            timeText={timeText}
-            timeMark={flipAt && observation.status !== 'complete' ? `Flip ${clockTime(flipAt)}` : null}
-            rows={(
-                <>
-                    <ExposureRows
-                        lines={shownRows(lines)}
-                        target={observation.target_id}
-                        onPick={canChangeRows ? onEditRow : undefined}
-                        pickedIndex={editingIndex}
-                        more={lines.length > MOST_ROWS && (
-                            // Its click reaches the card, which picks it: the planner lists every row.
-                            <Button variant="ghost" size="small" className="exposure-rows__more">
-                                +{lines.length - shownRows(lines).length} more
-                            </Button>
-                        )}
+        <>
+            <QueueCard
+                {...divProps}
+                mark={mark}
+                isDone={observation.status === 'complete'}
+                isPast={observation.status === 'incomplete'}
+                name={observation.target_id}
+                chip={chip}
+                timeText={timeText}
+                timeMark={flipAt && observation.status !== 'complete' ? `Flip ${clockTime(flipAt)}` : null}
+                rows={(
+                    <>
+                        <ExposureRows
+                            lines={shownRows(lines)}
+                            target={observation.target_id}
+                            onPick={canChangeRows ? onEditRow : undefined}
+                            pickedIndex={editingIndex}
+                            more={lines.length > MOST_ROWS && (
+                                // Its click reaches the card, which picks it: the planner lists every row.
+                                <Button variant="ghost" size="small" className="exposure-rows__more">
+                                    +{lines.length - shownRows(lines).length} more
+                                </Button>
+                            )}
+                        />
+                        {noteLine && <span className="queue-card__note">{noteLine}</span>}
+                    </>
+                )}
+                rowsClassName={noteLine ? 'queue-card__rows queue-card__rows--noted' : 'queue-card__rows'}
+                problemCount={problemCountText(observation.frame_verdicts)}
+                onShowProblems={() => setShowPictures(true)}
+                aria-current={isImagingNow || mark ? 'step' : undefined}
+                className={`imaging-card ${isSelected ? 'imaging-card--selected' : ''} ${divProps.className || ''}`}
+                data-selected={isSelected ? 'true' : undefined}
+                onClick={handleCardClick}
+                onKeyDown={handleKeyDown}
+                progress={requested > 0 && (
+                    <ProgressBar
+                        value={captured}
+                        max={requested}
+                        unit=""
+                        label={`Frames captured for ${observation.target_id}`}
                     />
-                    {noteLine && <span className="queue-card__note">{noteLine}</span>}
-                </>
-            )}
-            rowsClassName={noteLine ? 'queue-card__rows queue-card__rows--noted' : 'queue-card__rows'}
-            problemCount={problemCountText(observation.frame_verdicts)}
-            aria-current={isImagingNow || mark ? 'step' : undefined}
-            className={`imaging-card ${isSelected ? 'imaging-card--selected' : ''} ${divProps.className || ''}`}
-            data-selected={isSelected ? 'true' : undefined}
-            onClick={handleCardClick}
-            onKeyDown={handleKeyDown}
-            progress={requested > 0 && (
-                <ProgressBar
-                    value={captured}
-                    max={requested}
-                    unit=""
-                    label={`Frames captured for ${observation.target_id}`}
+                )}
+                controls={(
+                    <>
+                        {!isFixed && (
+                            <>
+                                <Button
+                                    variant="ghost"
+                                    size={hasFailedRemoval ? 'small' : 'square'}
+                                    fit
+                                    className="card-remove-btn"
+                                    disabled={isLocked}
+                                    onClick={handleRemoveClick}
+                                    aria-label={`Remove ${observation.target_id}`}
+                                >
+                                    {hasFailedRemoval ? 'Try again' : <span aria-hidden="true">✕</span>}
+                                </Button>
+                            </>
+                        )}
+                    </>
+                )}
+            >
+                <ConfirmDialog
+                    open={showConfirm}
+                    title="Remove from Tonight"
+                    message={`Take ${observation.target_id} out of tonight's schedule? It goes back to Observations.`}
+                    confirmLabel="Remove"
+                    onConfirm={confirmRemove}
+                    onCancel={() => setShowConfirm(false)}
                 />
-            )}
-            controls={(
-                <>
-                    {!isFixed && (
-                        <>
-                            <Button
-                                variant="ghost"
-                                size={hasFailedRemoval ? 'small' : 'square'}
-                                fit
-                                className="card-remove-btn"
-                                disabled={isLocked}
-                                onClick={handleRemoveClick}
-                                aria-label={`Remove ${observation.target_id}`}
-                            >
-                                {hasFailedRemoval ? 'Try again' : <span aria-hidden="true">✕</span>}
-                            </Button>
-                        </>
-                    )}
-                </>
-            )}
-        >
-            <ConfirmDialog
-                open={showConfirm}
-                title="Remove from Tonight"
-                message={`Take ${observation.target_id} out of tonight's schedule? It goes back to Observations.`}
-                confirmLabel="Remove"
-                onConfirm={confirmRemove}
-                onCancel={() => setShowConfirm(false)}
-            />
-        </QueueCard>
+            </QueueCard>
+            {/* Beside the card, so a click in it neither picks nor drags the card. */}
+            <BaseModal
+                isOpen={showPictures}
+                onClose={() => setShowPictures(false)}
+                title={`Pictures of ${observation.target_id}`}
+            >
+                <ObservationFrames
+                    observation={observation}
+                    problemsFirst
+                    reading={<Skeleton variant="list" count={3} label="Reading the pictures" />}
+                    fallback={<p>These pictures are no longer on this computer.</p>}
+                />
+            </BaseModal>
+        </>
     );
 };

@@ -57,7 +57,7 @@ A phone app can watch and control the telescope from your home network. Create a
 
 With the key, a phone can do what the desktop app can, including deleting pictures and changing settings. It cannot run scripts or change its own key. Keep the key private.
 
-The phone app shows the telescope status and the running jobs. It can move the mount with the arrows, stop it, change tracking, park, unpark, and start or stop an alignment on the target picked on the computer. It also warns you when the mount stops tracking, or the telescope is lost, although nobody asked. Another program, such as Ekos, can turn tracking off without the app knowing why, so that gives a warning too.
+The phone app shows the telescope status and the running jobs, the same ones the desktop lists. It can move the mount with the arrows, stop it, change tracking, park, unpark, and start or stop an alignment on the target picked on the computer. It also warns you when the mount stops tracking, or the telescope is lost, although nobody asked. Another program, such as Ekos, can turn tracking off without the app knowing why, so that gives a warning too.
 
 The connection is not encrypted, so use it only on a network you trust. The app listens on port 5000, and a firewall on the computer may have to allow it. Other computers get nothing from that port without the key. The simulated telescope works with the phone too.
 

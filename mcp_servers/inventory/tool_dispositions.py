@@ -92,6 +92,9 @@ DECISIONS = {
     "observatory_equipment_connect": ToolDecision(
         "drop", "Switches the devices on, which is a command. The AI is read-only."
     ),
+    "observatory_equipment_connect_after_start": ToolDecision(
+        "drop", "Starts Ekos and connects the devices, which is a command. The AI is read-only."
+    ),
     # ---- Withheld: the user decided an AI may not change configuration ----
     "observatory_equipment_update_settings": ToolDecision(
         "withhold", "Writes the pointing limits and the device protocols into the configuration file."
@@ -252,6 +255,12 @@ DECISIONS = {
         "drop",
         "Stacks parts of a target's frames for minutes and needs much disk space, so a person starts it"
         " from a script.",
+    ),
+    "processing_stacking_predict_signal_to_noise": ToolDecision(
+        "drop",
+        "Gives the points of the app's stacking gain chart; an AI reads whether more time helps in the"
+        " target's suggestion.",
+        tool_class="compute",
     ),
     "docs_get": ToolDecision("keep"),
     "ui_run_tests": ToolDecision("keep"),

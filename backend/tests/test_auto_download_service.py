@@ -49,7 +49,7 @@ class FakeSyncService:
         self.log_reply: dict = {"started": True}
         self.log_error: Exception | None = None
 
-    def start_log_sync(self) -> dict:
+    def start_automatic_log_sync(self) -> dict:
         """Count the log sync start, or fail or say busy as a test asks.
 
         Returns
@@ -73,7 +73,9 @@ class FakeSyncService:
         """
         return object_id in self.running
 
-    def start_sync(self, object_id: str, on_finished: Callable[[str, Any], None] | None = None) -> dict:
+    def start_automatic_sync(
+        self, object_id: str, on_finished: Callable[[str, Any], None] | None = None
+    ) -> dict:
         """Record the start and mark the target running.
 
         Returns

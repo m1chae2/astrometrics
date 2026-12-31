@@ -209,6 +209,7 @@ const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'plan:list_observations',
     'target:get_frame_statuses',
     'processing:stack_summary',
+    'processing:stacking_gain',
     'quality:set_aside_frames',
     'quality:choose_blink_pair',
     'observatory:safety_status',

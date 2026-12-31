@@ -36,7 +36,7 @@ The pipeline can also say what more exposure would do for a stack, before you ta
 | `stack_runner.py`, `stack_settings.py` | Run Siril on each group and combine the groups |
 | `stage_progress.py`, `notice_reasons.py`, `metrics.py` | Show progress, word the warnings and declare the measurements |
 | `frame_screening.py`, `stack_prediction.py` | Check the frames and say what a stack would do |
-| `noise_forecast.py` | Says what more exposure would do for a stack |
+| `noise_forecast.py` | Says what more or less exposure would do for a stack, and when more time is worth it |
 | `noise_curve.py` | Measures how much each doubling of the frames helped |
 | `frame_queries.py`, `frame_status.py` | List a target's frames and say what happened to each |
 | `frame_changes.py` | Add and measure frames, and put set-aside frames back |

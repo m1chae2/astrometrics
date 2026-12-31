@@ -170,6 +170,13 @@
       "interim_block": "",
       "note": "Stacks parts of a target's frames for minutes and needs much disk space, so a person starts it from a script."
     },
+    "processing_stacking_predict_signal_to_noise": {
+      "tool_class": "compute",
+      "category": "image-processing",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "Gives the points of the app's stacking gain chart; an AI reads whether more time helps in the target's suggestion."
+    },
     "processing_stacking_record_sensor_noise": {
       "tool_class": "compute",
       "category": "image-processing",

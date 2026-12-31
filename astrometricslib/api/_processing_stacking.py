@@ -2,8 +2,10 @@
 
 Description: `StackingPipeline` is ``Astrometrics.processing.stacking``. It
 stacks a target's frames (`run`), says what a stack would do without stacking
-and what more exposure would do (`check_frames`), measures how much each
-doubling of the frames helped (`measure_noise_curve`), compares a stack with
+and what more exposure would do (`check_frames`), predicts how clear faint
+stars are at other total exposures (`predict_signal_to_noise`), measures how
+much each doubling of the frames helped (`measure_noise_curve`), compares a
+stack with
 the one before (`compare`), and measures and saves a camera's noise
 (`record_sensor_noise`). Each method is a thin wrapper of one owner function,
 which it names. A stacking run makes only the stack; the enhancement pipeline
@@ -12,10 +14,13 @@ which it names. A stacking run makes only the stack; the enhancement pipeline
 
 import copy
 import logging
+import math
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from astrometricslib.api._target_frames import _check_target
+from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.jobs.runner import background_job
 from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
@@ -177,8 +182,8 @@ class StackingPipeline:
             and flagged with their reasons, each group's calibration choice,
             and the checks' warnings. ``forecast`` holds the noise, the
             faintest star and the total exposure after the planned
-            exposures, and whether more time still helps. It is `None`
-            without ``planned``, or with no stack to add to.
+            exposures, and whether one more hour after them still helps. It
+            is `None` without ``planned``, or with no stack to add to.
 
         Notes
         -----
@@ -193,6 +198,64 @@ class StackingPipeline:
             calibration=lambda: pipelines._calibration._calibration_library,
             config=pipelines._config,
             planned=planned,
+        )
+
+    def predict_signal_to_noise(
+        self,
+        target: Target,
+        exposures_s: Sequence[float],
+        *,
+        configuration_id: str | None = None,
+        filter: FilterType | None = None,
+    ) -> list[float] | None:
+        """Predict how clear faint stars are with more or less exposure.
+
+        This is the curve behind `check_frames` with ``planned``: from the
+        finished stack and stored measurements, at once, with no frame read and
+        nothing saved. It uses the sky of the stack's own frames for every
+        exposure. `measure_noise_curve` measures such a curve from the frames.
+
+        Owner:
+            astrometricslib.pipelines.stacking.noise_forecast.predict_signal_to_noise
+
+        Parameters
+        ----------
+        target : `Target`
+            The target.
+        exposures_s : `~collections.abc.Sequence` [`float`]
+            Total exposures, in seconds, each above 0. They may be shorter or
+            longer than the stack's exposure.
+        configuration_id : `str` or `None`, optional
+            The equipment setup of the stack. Left out, the setup of the stack
+            with the most exposure.
+        filter : `FilterType` or `None`, optional
+            The filter of the stack. Left out, the filter of that stack.
+
+        Returns
+        -------
+        ratios : `list` [`float`] or `None`
+            For each exposure, the signal-to-noise ratio of a faint star over
+            its ratio in today's stack: 1 at the stack's own exposure, 2 means
+            twice as clear. When the part of the noise that stays is not known
+            (``stack.quality.noise_over_predicted`` is `None`), these are the
+            best case. `None` when the target has no stack of that setup and
+            filter, or the exposure of the stack is not known.
+
+        Raises
+        ------
+        InvalidArgumentError
+            If an exposure is not above 0.
+        """
+        from astrometricslib.pipelines.stacking.noise_forecast import predict_signal_to_noise
+
+        if any(not (math.isfinite(exposure_s) and exposure_s > 0) for exposure_s in exposures_s):
+            raise InvalidArgumentError("Each exposure must be above 0 seconds.")
+        return predict_signal_to_noise(
+            _check_target(target),
+            exposures_s,
+            self._pipelines._config,
+            configuration_id=configuration_id,
+            filter=filter,
         )
 
     @background_job("diagnostics", grace_period_seconds=20.0)

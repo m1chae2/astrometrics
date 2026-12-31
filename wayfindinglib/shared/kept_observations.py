@@ -4,8 +4,8 @@ Description: Reading an observation reads its frames and works out how the
 equipment did, which adds up over a long history. A change of tonight's plan
 must not read the past again. So each observation is kept with a version of
 what it really depends on: its own record, the other records of its night
-(they share the night's frames), the night's order, what is stored of its
-target, and what every observation shares (the wayfinding records, the
+(they share the night's frames), the night's order and darks, what is stored of
+its target, and what every observation shares (the wayfinding records, the
 equipment, the settings, the calibration library and the clock; see
 `_observation_sources` in the planning context). So a new frame of one target
 reads that target's observations only. What also depends on other targets is
@@ -70,10 +70,11 @@ class KeptObservations:
         if night not in self._nights:
             schedule = records.schedule_for_night(night)
             order = () if schedule is None else tuple(schedule.observation_ids)
+            darks = () if schedule is None else tuple(row.model_dump_json() for row in schedule.calibration)
             others = sorted(
                 item.model_dump_json() for item in records.observations.values() if item.night == night
             )
-            self._nights[night] = (order, tuple(others))
+            self._nights[night] = (order, darks, tuple(others))
         return self._nights[night]
 
     def _every_target(self) -> dict[str, str] | None:

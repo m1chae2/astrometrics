@@ -64,7 +64,6 @@ vi.mock('../hooks/useAlignmentSessionData', () => ({
     activeAlignmentTargets: [], activePolarAlignment: null,
   }),
 }));
-vi.mock('../hooks/useTrackingRiskMap', () => ({ useTrackingRiskMap: () => ({ trackingRisk: null }) }));
 
 /** A background (Hipparcos) G star and a library star with no spectrum, as the sky map gets them. */
 const backgroundStar = {

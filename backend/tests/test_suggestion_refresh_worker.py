@@ -222,6 +222,33 @@ def test_a_finished_refresh_announces_the_counts_and_the_checklist() -> None:
     ]
 
 
+def test_darks_that_moved_onto_tonight_announce_the_plan_alone() -> None:
+    """The screens read the plan again; no suggestion changed."""
+    planning = _Planning()
+
+    def refresh(night: str, *, targets: list[Target] | None = None) -> list:
+        """Make tonight's schedule of the darks left over, as a run does.
+
+        Returns
+        -------
+        result : `list`
+            Nothing suggested.
+        """
+        planning.package = SimpleNamespace(id="night-2", revision=0, checklist=[], calibration=["600 s"])
+        return []
+
+    planning.suggest.side_effect = refresh
+    sockets = _Sockets()
+    worker = _worker(planning, sockets)
+
+    worker.request(["M 81"])
+    assert worker.wait_until_idle()
+
+    assert sockets.events == [
+        ("plan:changed", {"schedule_id": "night-2", "revision": 0, "changed": ["observations_changed"]})
+    ]
+
+
 def test_a_refresh_that_changed_nothing_announces_nothing() -> None:
     """Nothing written sends no event."""
     planning = _Planning()

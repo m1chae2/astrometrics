@@ -7,7 +7,6 @@
 import React, { useEffect, useState } from 'react';
 import { fetchTargetFrameHeader } from '../../common/services/targetService';
 import { StackSummaryPanel } from './StackSummaryPanel';
-import { SuggestionRow } from './SuggestionRow';
 import { Button } from '../../common/components/Button';
 import { PopoverSelect } from '../../common/components/PopoverSelect';
 import type { ListedStack } from '../../common/types/backendTypes';
@@ -228,7 +227,6 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
             {spectralPath ? renderExposure(spectralHeader.exposure, 'spectral-exposure') : null}
             {spectralPath ? renderPlateRows(spectralHeader.geometry, 'spectral') : null}
             {spectralPath ? <StackSummaryPanel targetId={targetId} stackPath={spectralPath} kind="spectral" refreshKey={stackRefreshKey} /> : null}
-            <SuggestionRow targetId={targetId} />
         </div>
     );
 };

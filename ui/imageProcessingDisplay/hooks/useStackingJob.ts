@@ -17,6 +17,7 @@ import { useAstrometrics } from '../../common/context/AstrometricsContext';
 import { useJobLog } from './useJobLog';
 import { useJobEndWatcher } from '../../common/fitsViewer/hooks/useJobEndWatcher';
 import { onJobEnded } from '../../common/services/imaging/followJob';
+import { isListedJob } from '../../common/services/imaging/jobRecords';
 import { announceFinishedStack } from '../utils/announceFinishedStack';
 
 /** One light-frame group: its gain (null when not known), exposure in seconds and frame count. */
@@ -171,8 +172,9 @@ export function useStackingJob(
         } else {
             // A job of another kind (preview, check-stack, analysis) that has just started is
             // followed too, once, so its log shows live without a click.
+            // A job no list shows, such as an automatic download, is not followed either.
             const started = activeJobs.find(
-                (j) => j.target_id === selectedTarget && !followedStartedJobIds.current.has(j.id)
+                (j) => j.target_id === selectedTarget && isListedJob(j) && !followedStartedJobIds.current.has(j.id)
             );
             if (started) setActiveJobId(started.id);
         }
@@ -206,6 +208,8 @@ export function useStackingJob(
         if (!selectedTarget) return undefined;
         return onJobEnded((job) => {
             if (job.target_id !== selectedTarget || job.job_type !== 'stacking') return;
+            // The same work has succeeded, so an older failure no longer counts.
+            if (job.status === 'completed') setProcessingError(null);
             // Only the restacked target's kept reads are read again.
             invalidate('frames', [selectedTarget]);
             void announceFinishedStack(job);

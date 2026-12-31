@@ -8,6 +8,7 @@ for finding a fault. The equipment itself, with its optics and sensor, is
 of `observatory.get_status`.
 """
 
+from collections.abc import Callable
 from typing import Any
 
 from astrometricslib import ObservatoryConfiguration
@@ -33,6 +34,42 @@ class EquipmentControl(ControlChild):
         from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.connect(self._context)
+
+    def connect_after_start(self, *, on_connecting: Callable[[], None] | None = None) -> None:
+        """Connect the devices and PHD2, once for each start of KStars.
+
+        KStars starts by itself on the telescope computer, but Ekos connects
+        its devices only when told to. This opens Ekos, starts it and waits
+        for the devices, then connects PHD2's camera and mount. It only
+        connects: nothing moves, parks or unparks, and no picture is taken.
+
+        Call it as often as you like. It does nothing once the devices were
+        connected in this start of KStars, by this call or by hand, so a
+        disconnect of yours is never undone. It also does nothing without
+        Ekos, in monitor mode, while a night runs or is being started, or
+        when you pressed Start in Ekos yourself.
+
+        Owner:
+            wayfindinglib.observation.execution.ekos_auto_connect.connect_after_start
+
+        Parameters
+        ----------
+        on_connecting : callable, optional
+            Called when a try begins, which can take a minute or more.
+
+        Notes
+        -----
+        A try that fails is made again after a longer pause, a few times in
+        all. Raises `HardwareError`, to be shown as a status, after a failed
+        try and at each later call until the devices are connected. Its
+        ``details`` hold ``part`` (``"devices"``, ``"clock"`` when the
+        telescope computer's clock is wrong, or ``"guider"``), ``missing``
+        and ``gave_up``. Raises `ExternalServiceError` when the telescope
+        computer cannot be reached.
+        """
+        from wayfindinglib.observation.execution import ekos_auto_connect
+
+        ekos_auto_connect.connect_after_start(self._context, on_connecting=on_connecting)
 
     def get_settings(self, configuration: ObservatoryConfiguration | None = None) -> EquipmentSettings:
         """Read how a set of equipment is operated.
@@ -100,8 +137,13 @@ class EquipmentControl(ControlChild):
     ) -> None:
         """Set one raw INDI property element on a device, for diagnosis.
 
+        A Connect of the camera that guides, or of the mount, also gives PHD2
+        its equipment back: this waits for the device, and when PHD2 says its
+        equipment is not connected and both are, has PHD2 connect it. It
+        starts no guiding and moves nothing.
+
         Owner:
-            wayfindinglib.observatory.control.hardware_operations.set_device_property
+            wayfindinglib.observation.execution.ekos_auto_connect.set_device_property
 
         Parameters
         ----------
@@ -121,10 +163,12 @@ class EquipmentControl(ControlChild):
         mount does not use INDI, `NotFoundError` when the device, property or
         element is not there, and `UnsafeMotionError`, with the reason in
         ``details``, when the write is not known to be safe for the telescope.
+        Raises `HardwareError` when the guide camera or the mount connects and
+        PHD2 does not connect to it.
         """
-        from wayfindinglib.observatory.control import hardware_operations
+        from wayfindinglib.observation.execution import ekos_auto_connect
 
-        hardware_operations.set_device_property(self._context, device, name, value, element)
+        ekos_auto_connect.set_device_property(self._context, device, name, value, element)
 
     def _save_commissioning_run(self, run: CommissioningRun) -> None:
         """Save one commissioning drill.

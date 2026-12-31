@@ -30,6 +30,7 @@ __all__ = [
     "filter_name",
     "missing_calibration",
     "read_number",
+    "same_dark",
 ]
 
 CalibrationCover = Any
@@ -140,6 +141,23 @@ def _agrees(row: ExposureRequest, light: ExposureRequest) -> bool:
             (row.binning, light.binning),
         )
     )
+
+
+def same_dark(first: Any, second: Any) -> bool:
+    """Say whether two dark rows are taken as the same dark frames.
+
+    Parameters
+    ----------
+    first, second : `ExposureRequest` or `DarkRow`
+        Two dark rows.
+
+    Returns
+    -------
+    is_same : `bool`
+        Whether the exposures are equal, and gain, offset and binning agree
+        where both rows name them.
+    """
+    return math.isclose(first.exposure_s, second.exposure_s) and _agrees(first, second)
 
 
 def covering_frames(found: Any) -> int:

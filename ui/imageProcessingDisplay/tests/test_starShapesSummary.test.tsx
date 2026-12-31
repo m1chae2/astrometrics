@@ -78,6 +78,17 @@ describe('hover label', () => {
     });
 });
 
+describe('frames that are in no stack yet', () => {
+    /** The timeline says what the Status column beside it says, never "Included". */
+    it('gives them their own lane', () => {
+        const frames = [taken('a.fits', 1000), taken('b.fits', 2000)].map((item) => ({ ...item, state: 'not_stacked' }));
+        const statuses = new Map(frames.map((item) => [item.path, describeFrameStatus(item, null)]));
+        const chart = buildStarShapeChart(frames, null, statuses);
+        expect(chart.lanes).toEqual(['Not stacked yet']);
+        expect(describeFrameCounts(chart.counts)).toBe('2 frames: 2 not stacked yet');
+    });
+});
+
 describe('buildStarShapeChart', () => {
     const frames = report().frames!;
     const build = (selected: string | null = null) => buildStarShapeChart(frames, selected, statusesOf(frames));

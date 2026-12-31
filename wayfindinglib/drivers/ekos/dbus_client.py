@@ -172,6 +172,10 @@ class DBusTransport(Protocol):
         """Read the usual closing tasks of KStars and its task templates."""
         ...
 
+    def read_clock(self) -> float:
+        """Read the time on that computer, in seconds since 1970."""
+        ...
+
 
 class SshTransport:
     """KStars runs on the telescope computer, reached with SSH.
@@ -382,6 +386,24 @@ class SshTransport:
         )
         code, output = self._batch([command])[0]
         return output if code == 0 else ""
+
+    def read_clock(self) -> float:
+        """Read the time on that computer.
+
+        Returns
+        -------
+        time_s : `float`
+            Seconds since 1970, to the whole second below.
+
+        Raises
+        ------
+        ExternalServiceError
+            If it does not say.
+        """
+        code, output = self._batch(["date +%s"])[0]
+        if code != 0 or not output.strip().isdigit():
+            raise ExternalServiceError("The telescope computer did not say its time.", report="status")
+        return float(output.strip())
 
     def read_task_files(self) -> dict[str, str]:
         """Read the usual closing tasks of KStars and its task templates.

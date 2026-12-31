@@ -34,7 +34,6 @@ import { useSkylineMap } from './hooks/useSkylineMap';
 import { withCells } from './utils/keepOutAreas';
 import { useEquipmentConfiguration } from '../common/hooks/useEquipmentConfiguration';
 import { useAlignmentSessionData } from './hooks/useAlignmentSessionData';
-import { useTrackingRiskMap } from './hooks/useTrackingRiskMap';
 import { useSourceMerging } from './hooks/useSourceMerging';
 import { useTargetListFilter } from '../common/starBrowser/useTargetListFilter';
 import { useDrillInColumn } from '../common/starBrowser/useDrillInColumn';
@@ -133,6 +132,7 @@ export const PlanetariumDisplay: React.FC = () => {
     showMyStars, setShowMyStars,
     showConstellations, setShowConstellations,
     showTelescope, setShowTelescope,
+    showSyncMarkers, setShowSyncMarkers,
   } = useOverlayToggles();
 
   // Trees and houses that block part of the sky, as the backend's sky map says. The settings are
@@ -147,8 +147,6 @@ export const PlanetariumDisplay: React.FC = () => {
     skylineMap.map.cells.length > 0 || skylineMap.map.scanning || skylineMap.map.min_altitude_deg > 0
   );
 
-  // Mount tracking risk heatmap toggle state
-  const [showTrackingRisk, setShowTrackingRisk] = useState<boolean>(false);
 
   // The alignments of a past night, or the newest of each target
   const {
@@ -158,7 +156,6 @@ export const PlanetariumDisplay: React.FC = () => {
     activeAlignmentTargets,
     activePolarAlignment,
   } = useAlignmentSessionData(telemetry);
-  const { trackingRisk } = useTrackingRiskMap(showTrackingRisk);
 
   // The Images layer: each target's stack picture laid on the sky. It is its own layer, so it
   // shows in both browse modes while its switch is on.
@@ -763,8 +760,8 @@ export const PlanetariumDisplay: React.FC = () => {
             onFindTelescope={telescopeConnection
               ? () => { setShowTelescope(true); setTelescopeCenterRequestId(prev => prev + 1); }
               : undefined}
-            showTrackingRisk={showTrackingRisk}
-            onToggleTrackingRisk={setShowTrackingRisk}
+            showSyncMarkers={showSyncMarkers}
+            onToggleSyncMarkers={setShowSyncMarkers}
             availableSessions={availableSessions}
             selectedSessionId={selectedSessionId}
             onSelectSession={setSelectedSessionId}
@@ -796,9 +793,8 @@ export const PlanetariumDisplay: React.FC = () => {
           showConstellations={showConstellations}
           constellationLines={constellationLines}
           showTelescope={showTelescope}
-          showTrackingRisk={showTrackingRisk}
+          showSyncMarkers={showSyncMarkers}
           alignmentTargets={activeAlignmentTargets}
-          trackingRisk={trackingRisk}
           polarAlignment={activePolarAlignment}
           selectedSessionId={selectedSessionId}
           simulationDate={isLiveTime ? undefined : currentDate}

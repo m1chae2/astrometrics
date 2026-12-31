@@ -6,6 +6,8 @@ import type { KindLink } from '../../../common/types/backendTypes';
 export interface FrameFilterGroup {
   filterName: string;
   exposures: { duration: number; count: number }[];
+  /** How many frames there are, when their exposure times are not known. */
+  frameCount?: number;
 }
 
 export interface TargetDetailsProps {
@@ -214,6 +216,12 @@ export const TargetDetails: React.FC<TargetDetailsProps> = ({
                   <span className="tree-branch">└─</span>
                   <span className="tree-label">{group.filterName}</span>
                 </div>
+                {group.frameCount !== undefined && (
+                  <div className="target-details__tree-row target-details__tree-row--sub">
+                    <span className="tree-branch">└─</span>
+                    <span className="tree-value">{group.frameCount} {group.frameCount === 1 ? 'frame' : 'frames'}</span>
+                  </div>
+                )}
                 {group.exposures.map((exp) => (
                   <div className="target-details__tree-row target-details__tree-row--sub" key={exp.duration}>
                     <span className="tree-branch">└─</span>

@@ -503,7 +503,8 @@ def darks_of(context: ControlContext, transport: DBusTransport, night: NightRead
     """Say whether the darks of this night wait to be taken, or are taken.
 
     A closing that is not the night's end, such as Ekos waiting hours for a
-    later target, is let go on.
+    later target, is let go on. What is found is kept in the session's memory
+    (``holds_darks``).
 
     Parameters
     ----------
@@ -518,6 +519,21 @@ def darks_of(context: ControlContext, transport: DBusTransport, night: NightRead
     -------
     held : `HeldDarks` or `None`
         The darks, when the closing tasks wait for them.
+    """
+    held = _darks_held_for(context, transport, night)
+    context.night_session.holds_darks = held is not None
+    return held
+
+
+def _darks_held_for(
+    context: ControlContext, transport: DBusTransport, night: NightReading
+) -> HeldDarks | None:
+    """Read from the telescope computer the darks that this night waits for.
+
+    Returns
+    -------
+    held : `HeldDarks` or `None`
+        As `darks_of`.
     """
     ended = bool(night.jobs) and all(job.get("state") in JOB_ENDED for job in night.jobs)
     if not (ended or night.current is None):
@@ -595,6 +611,7 @@ def describe_darks(
         # connected and Ekos stays open, as after every session.
         close_marker(transport, darks_folder(context), TAKEN_MARK)
         context.night_session.active = False
+        context.night_session.holds_darks = False
         return state_of(context, "done")
     if is_taken:
         # The script ends by itself, and the other closing tasks follow.

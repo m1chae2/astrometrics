@@ -1,7 +1,7 @@
 """Purpose: Serve how the equipment did on past nights, and its limits.
 
 Description: The app's night pickers, the guiding summary of a night, the
-alignments on the sky map and the tracking risk map all read
+alignments on the sky map and the equipment's limits all read
 ``wayfinder.observatory.performance``. This service gives each read its own
 method, so each RPC reply has one type.
 
@@ -224,7 +224,6 @@ class PerformanceService:
         Returns
         -------
         limits : `EquipmentLimits` or `None`
-            The limits with the tracking risk map, or `None` when no telescope
-            and camera are chosen.
+            The limits, or `None` when no telescope and camera are chosen.
         """
         return self._performance.get_limits()

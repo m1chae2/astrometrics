@@ -36,6 +36,23 @@ describe('ProcessingStatus header', () => {
         expect(screen.getByText('Cancelled')).toBeInTheDocument();
     });
 
+    it('does not say that no job is selected while one is', () => {
+        render(<ProcessingStatus isProcessing={false} jobStatus="completed" hasSelectedJob logLines={[]} />);
+        expect(screen.getByText('Processing Successful')).toBeInTheDocument();
+        expect(screen.queryByText('No job selected.')).toBeNull();
+    });
+
+    it('says so when no job is selected', () => {
+        render(<ProcessingStatus isProcessing={false} jobStatus={null} logLines={[]} />);
+        expect(screen.getByText('No job selected.')).toBeInTheDocument();
+    });
+
+    it('reads a finished job as finished while another job runs', () => {
+        render(<ProcessingStatus isProcessing jobStatus="failed" hasSelectedJob logLines={[]} />);
+        expect(screen.getByText('Processing Failed')).toBeInTheDocument();
+        expect(screen.queryByText('Waiting for output...')).toBeNull();
+    });
+
     it('never takes success from the log text', () => {
         render(<ProcessingStatus isProcessing={false} jobStatus={null} logLines={successfulLog} />);
         expect(screen.getByText('Processing Complete')).toBeInTheDocument();

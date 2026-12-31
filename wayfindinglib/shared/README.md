@@ -29,7 +29,6 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | `guiding_spectrum.py` | Finds repeating errors that guiding left behind |
 | `guide_exposure_ladder.py` | Finds the shortest useful exposure of the guide camera |
 | `guide_pulses.py`, `line_fit.py` | Hold small shared calculations for guiding and drift |
-| `tracking_risk.py` | Scores how risky each part of the sky is for tracking |
 | `night_index.py`, `data_versions.py` | List the recorded nights and tell when a kept result is out of date |
 | `alignment_tuning.py`, `basis_tuning.py`, `tuning_support.py` | Work out tuned values from the observatory's own records |
 | `calibration_checklist.py` | Finds the darks, flats and bias frames to take |

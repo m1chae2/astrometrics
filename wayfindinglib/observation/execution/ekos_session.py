@@ -24,6 +24,7 @@ import logging
 import sqlite3
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import PurePosixPath
@@ -48,7 +49,7 @@ from wayfindinglib.data_access import plan_store
 from wayfindinglib.data_access.site_profile_reader import require_observer_location
 from wayfindinglib.drivers.ekos import dark_files, plan_files
 from wayfindinglib.drivers.ekos.dbus_client import Call, DBusTransport, Reply
-from wayfindinglib.models.planning.observation import Observation
+from wayfindinglib.models.planning.observation import ExposureRequest, Observation
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
 from wayfindinglib.models.session.observation_run_result import ObservationRunResult
 from wayfindinglib.observation.execution import (
@@ -105,8 +106,9 @@ from wayfindinglib.observation.execution.night_state import (
 from wayfindinglib.observation.planning.target_rise import first_time_within, lowest_altitude_deg
 from wayfindinglib.observatory.control import hardware_operations, observing_run, remote_sync
 from wayfindinglib.observatory.performance.nights import performance_records
+from wayfindinglib.shared.calibration_matching import same_dark
 from wayfindinglib.shared.frame_sharing import TargetFrameReader
-from wayfindinglib.shared.observation_reading import current_night
+from wayfindinglib.shared.observation_reading import camera_history, current_night
 from wayfindinglib.shared.sun_check import Visit, body_direction, targets_near_sun
 
 if TYPE_CHECKING:
@@ -144,7 +146,13 @@ _DITHER_PAUSE_SECONDS = 90.0
 """The longest a pause waits for a dither and its settling to end."""
 
 _CONNECTED = 2
-"""Ekos's number for devices that are connected."""
+"""Ekos's number for devices that are connected, and for an Ekos that runs."""
+
+_PENDING = 1
+"""Ekos's number for an Ekos that is starting."""
+
+_ERROR = 3
+"""Ekos's number for an Ekos that did not get all of its devices."""
 
 _PARKED = 1
 """Ekos's number for a parked mount."""
@@ -301,7 +309,8 @@ def _targets(
     left_out : `dict` [`str`, `str`]
         By target id, why it was not sent, as the end of a sentence.
     darks : `list` [`DarkRow`]
-        The dark frames of the plan still to take, equal ones once.
+        The dark frames of the plan still to take: those of the observations
+        and the night's own, equal ones once.
     """
     # Each block: target id, its rows, the earliest start asked for and the
     # observations in it.
@@ -435,7 +444,43 @@ def _targets(
                 refocus_degc=_refocus_degc(refocus, kinds[target_id]),
             )
         )
-    return targets, observation_ids, left_out, dark_files.merge_darks(darks)
+    return targets, observation_ids, left_out, _with_own_darks(dark_files.merge_darks(darks), state.darks)
+
+
+def _with_own_darks(
+    rows: list[dark_files.DarkRow], own: Sequence[ExposureRequest]
+) -> list[dark_files.DarkRow]:
+    """Add the night's own darks to those of its observations.
+
+    Parameters
+    ----------
+    rows : `list` [`DarkRow`]
+        The darks of the observations, equal ones once.
+    own : `~collections.abc.Sequence` [`ExposureRequest`]
+        The night's own darks still to take.
+
+    Returns
+    -------
+    rows : `list` [`DarkRow`]
+        Each dark once, with the largest count asked for.
+    """
+    merged = list(rows)
+    for request in own:
+        row = dark_files.DarkRow(
+            request.exposure_s, request.count, request.gain, request.offset, request.binning or 1
+        )
+        place = next((index for index, other in enumerate(merged) if same_dark(other, row)), None)
+        if place is None:
+            merged.append(row)
+            continue
+        other = merged[place]
+        merged[place] = replace(
+            other,
+            count=max(other.count, row.count),
+            gain=row.gain if other.gain is None else other.gain,
+            offset=row.offset if other.offset is None else other.offset,
+        )
+    return merged
 
 
 def _position(context: ControlContext, target_id: str) -> Any:
@@ -627,9 +672,11 @@ def _fetch_darks(context: ControlContext) -> None:
         Supplies the plan, the telescope computer and the library.
     """
     night = current_night(datetime.now(UTC))
-    has_darks = any(
+    records = context.butler.read_plan()
+    schedule = records.schedule_for_night(night)
+    has_darks = bool(schedule is not None and schedule.calibration) or any(
         row.frame_type == "DARK"
-        for observation in context.butler.read_plan().observations.values()
+        for observation in records.observations.values()
         if observation.night == night and observation.state == "planned"
         for row in observation.plan.exposures
     )
@@ -846,7 +893,9 @@ def _temperature(context: ControlContext, state: Any) -> float | None:
     Returns
     -------
     temperature_c : `float` or `None`
-        The median of the targets' latest frames; `None` without any.
+        The median of the targets' latest frames. With no target, that of the
+        camera's newest night of light frames, when the night holds darks of
+        its own. `None` when neither is known.
     """
     records = context.butler.read_plan().observations
     reader = TargetFrameReader(context.astrometrics)
@@ -862,7 +911,14 @@ def _temperature(context: ControlContext, state: Any) -> float | None:
                 for frame in frames
                 if frame.capture.sensor_temperature_c is not None
             ]
-    return round(sorted(found)[len(found) // 2], 1) if found else None
+    if found:
+        return round(sorted(found)[len(found) // 2], 1)
+    camera = context.active_camera() if state.darks else None
+    if camera is None:
+        return None
+    names = (camera.name, *getattr(camera, "aliases", ()))
+    temperature_c = camera_history(context.astrometrics, names)[2]
+    return None if temperature_c is None else round(temperature_c, 1)
 
 
 def _open_ekos(transport: DBusTransport, night: NightReading) -> NightReading:
@@ -893,8 +949,12 @@ def _open_ekos(transport: DBusTransport, night: NightReading) -> NightReading:
     raise ConflictError(_NOT_OPENED)
 
 
-def _connect(context: ControlContext, transport: DBusTransport) -> None:
+def _connect(context: ControlContext, transport: DBusTransport, *, start_again: bool = True) -> None:
     """Start Ekos and its devices, if they are not, and prepare them.
+
+    Once Ekos runs, it ignores ``start``, so it is then asked to connect its
+    devices. With `start_again` off, an Ekos that did not get all of its
+    devices is asked the same, and is not started a second time.
 
     Raises
     ------
@@ -903,7 +963,12 @@ def _connect(context: ControlContext, transport: DBusTransport) -> None:
     """
     status = read_property(EKOS, "indiStatus")
     if transport.run([status])[0].value != _CONNECTED:
-        _send(transport, [ask(EKOS, "start")])
+        running = (_PENDING, _CONNECTED) if start_again else (_PENDING, _CONNECTED, _ERROR)
+        if transport.run([read_property(EKOS, "ekosStatus")])[0].value in running:
+            # KStars sends no answer to this one.
+            _send(transport, [Call(KSTARS, *EKOS, "connectDevices", no_reply=True)])
+        else:
+            _send(transport, [ask(EKOS, "start")])
         for _ in range(_CONNECT_TRIES):
             if transport.run([status])[0].value == _CONNECTED:
                 break
@@ -919,8 +984,10 @@ def _prepare(context: ControlContext, transport: DBusTransport) -> None:
     mount_syncs.keep_the_newest(context)
 
 
-def open_and_connect(context: ControlContext, transport: DBusTransport, night: NightReading) -> None:
-    """Open Ekos and connect its devices, for work outside a night.
+def open_and_connect(
+    context: ControlContext, transport: DBusTransport, night: NightReading, *, start_again: bool = True
+) -> None:
+    """Open Ekos and connect its devices. One caller at a time does this.
 
     Parameters
     ----------
@@ -930,14 +997,21 @@ def open_and_connect(context: ControlContext, transport: DBusTransport, night: N
         Reaches the telescope computer.
     night : `NightReading`
         What Ekos says now.
+    start_again : `bool`, optional
+        As in `_connect`.
 
     Notes
     -----
     Raises `ConflictError` if Ekos does not open, and `HardwareError` if the
     devices do not connect.
     """
-    _open_ekos(transport, night)
-    _connect(context, transport)
+    with context.night_session.ekos_lock:
+        if not night.ready:
+            # Another caller may have opened it while this one waited. The
+            # menu entry would then close it again.
+            night = look(transport)
+        _open_ekos(transport, night)
+        _connect(context, transport, start_again=start_again)
 
 
 def _connect_for_night(context: ControlContext, transport: DBusTransport, night: NightReading) -> bool:
@@ -963,8 +1037,7 @@ def _connect_for_night(context: ControlContext, transport: DBusTransport, night:
     ends = memory.ends
     memory.connecting = True
     try:
-        _open_ekos(transport, night)
-        _connect(context, transport)
+        open_and_connect(context, transport, night)
         if memory.ends != ends:
             return False
     finally:
@@ -1009,6 +1082,7 @@ def _hold_here(
     transport.write_files({f"{folder}/{name}": send_id for name in names})
     context.night_session.darks_message = None
     context.night_session.active = True
+    context.night_session.holds_darks = True
 
 
 def _start_darks_only(
@@ -1038,8 +1112,7 @@ def _start_darks_only(
     context.night_session.darks_starting = True
     try:
         may_go()
-        _open_ekos(transport, night)
-        _connect(context, transport)
+        open_and_connect(context, transport, night)
         may_go()
         send_id = f"{datetime.now(UTC):%Y%m%dT%H%M%S}_{_plan_key(plan_id)}"
         files = dark_files.write_darks(
@@ -1147,6 +1220,7 @@ def _release_darks(context: ControlContext, transport: DBusTransport) -> None:
     night_darks.close_marker(transport, folder, night_darks.SKIPPED_MARK)
     context.night_session.darks_message = None
     context.night_session.active = False
+    context.night_session.holds_darks = False
 
 
 def _go_on(
@@ -1434,7 +1508,7 @@ def run_night(
                 raise ConflictError("The weather is not safe for observing.")
             notes = [f"{key} was left out: it {why}." for key, why in left_out.items()]
             notes += [f"{key} was not sent: it cannot be taken before dawn." for key in run.too_late.values()]
-            if not state.queue:
+            if not state.queue and not state.darks:
                 reason, outcome = run.nothing_reason(), "skipped"
             elif not targets and darks:
                 temperature_c = _temperature(context, state)

@@ -133,6 +133,8 @@ class FakeEkos:
         self.flip: dict[str, object] = {"ExecuteMeridianFlip": True, "MeridianFlipOffsetDegrees": 1.0}
         self.refuses_options = False
         self.indi_status = 2
+        self.ekos_status = 0
+        """Ekos's own state, read only when the devices are not connected."""
         self.park_status = 2
         self.open = True
         self.offline = False
@@ -291,6 +293,7 @@ class FakeEkos:
                 "Capture.status": self.capture,
                 "Capture.camera": self.camera_name,
                 "Ekos.indiStatus": self.indi_status,
+                "Ekos.ekosStatus": self.ekos_status,
                 "Guide.exposure": 2.0,
                 "Mount.parkStatus": self.park_status,
                 "Mount.status": self.mount,
@@ -367,7 +370,7 @@ class FakeEkos:
             self.busy_pauses -= 1
             if self.capture == 2 and self.busy_pauses < 0:
                 self.capture = 3
-        elif key == "Ekos.start":
+        elif key in ("Ekos.start", "Ekos.connectDevices"):
             self.indi_status = 2
         elif key == "Ekos.stop":
             self.indi_status = 0

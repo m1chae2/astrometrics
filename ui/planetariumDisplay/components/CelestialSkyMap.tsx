@@ -30,7 +30,6 @@ import { TelescopeOverlay } from '../layers/TelescopeOverlay';
 import { CompassOverlay } from '../layers/CompassOverlay';
 import { ConstellationOverlay } from '../layers/ConstellationOverlay';
 import { AlignmentOverlay } from '../layers/AlignmentOverlay';
-import { TrackingRiskOverlay } from '../layers/TrackingRiskOverlay';
 import { FramingOverlay, FramingPanelCorners } from '../layers/FramingOverlay';
 import { StackPictureOverlay } from '../layers/StackPictureOverlay';
 import type { StackPictureLayerInput } from '../layers/overlayTypes';
@@ -81,10 +80,8 @@ interface Props {
   constellationLines: ConstellationLineSegment[];
   /** Show telescope pointing crosshair overlay. */
   showTelescope: boolean;
-  /** Show telescope alignment pointing vectors and polar alignment overlay. */
-  showAlignment?: boolean;
-  /** Show mount tracking mechanical risk heatmap overlay. */
-  showTrackingRisk?: boolean;
+  /** Mark where the chosen night pointed the telescope. A marker can be clicked to open its card. */
+  showSyncMarkers?: boolean;
   /** Where the Sun stands around the shown time, a day apart; no Sun is drawn when absent. */
   sunPlaces?: import('../../common/types/backendTypes').SunPlace[];
   /** Show the site's keep-out zones. */
@@ -93,8 +90,6 @@ interface Props {
   skylineMap?: import('../hooks/useSkylineMap').SkylineView | null;
   /** Plate solves grouped by target (from the library) to project onto the celestial sphere. */
   alignmentTargets?: import('../../common/types/planetariumTypes').PlacedAlignment[];
-  /** The backend's tracking-risk grid over hour angle and declination. */
-  trackingRisk?: import('../../common/types/backendTypes').TrackingRiskMap | null;
   /** Polar Alignment Assistant (PAA) status and coordinates. */
   polarAlignment?: import('../../common/types/backendTypes').PolarAlignmentStatus | null;
   /** Selected historical session identifier being reviewed. */
@@ -202,13 +197,11 @@ export const CelestialSkyMap: React.FC<Props> = ({
   showConstellations,
   constellationLines,
   showTelescope,
-  showAlignment = true,
-  showTrackingRisk = false,
+  showSyncMarkers = false,
   showKeepOutZones = false,
   skylineMap,
   sunPlaces,
   alignmentTargets,
-  trackingRisk,
   polarAlignment,
   selectedSessionId,
   simulationDate,
@@ -278,7 +271,6 @@ export const CelestialSkyMap: React.FC<Props> = ({
   // dots on its own canvas) or stays StarOverlay as the WebGL2-unavailable fallback.
   const overlays = useMemo(() => [
     new BackgroundOverlay(),
-    new TrackingRiskOverlay(),
     // The grid goes under the stack pictures, so a picture hides the lines it covers; the
     // constellation lines, markers, labels and stars stay above the pictures.
     new GridOverlay(),
@@ -589,7 +581,6 @@ export const CelestialSkyMap: React.FC<Props> = ({
     // view, so the sky time may wait (see the render loop below). Uses no layout reads.
     const holdsSkyTime = (scale: number): boolean =>
       trackingMode && trackedCoords.current !== null && isLockedOn(trackedCoords.current, trackingStateRef.current) &&
-      !showTrackingRisk &&
       // Keep-out zones stand on the ground, so they move against a tracked sky.
       !(showKeepOutZones && (skylineMap?.map.cells?.length || (skylineMap?.map.min_altitude_deg ?? 0) > 0)) &&
       !horizonCouldBeOnScreen(centerAltRef.current, canvas.width, canvas.height, scale);
@@ -836,10 +827,8 @@ export const CelestialSkyMap: React.FC<Props> = ({
         telescopeConnected: telescopeConnectedRef.current,
         telescopeRa: telescopeRaRef.current,
         telescopeDec: telescopeDecRef.current,
-        showAlignment,
-        showTrackingRisk: hasSite && showTrackingRisk,
+        showSyncMarkers,
         alignmentTargets,
-        trackingRisk,
         showKeepOutZones: hasSite && showKeepOutZones,
         skylineMap,
         sunPlaces,
@@ -916,7 +905,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
     sources, targets, detectedGalaxies, showStars, showFOV,
     showEnvironment, showGrid, showMyStars, showTelescope, selectedTargetId,
     showConstellations, constellationLines,
-    showAlignment, showTrackingRisk, alignmentTargets, trackingRisk, polarAlignment, selectedSessionId,
+    showSyncMarkers, alignmentTargets, polarAlignment, selectedSessionId,
     showKeepOutZones, skylineMap, sunPlaces,
     framingPanels,
     stackPictures, stackPicturesVersion,
@@ -929,7 +918,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
     clickX: x,
     clickY: y,
     sources, targets, showStars, showMyStars, showEnvironment: hasSite && showEnvironment,
-    showAlignment, alignmentTargets,
+    showSyncMarkers, alignmentTargets,
     canvasWidth: rect.width, canvasHeight: rect.height,
     fov: localFOVRef.current,
     centerAlt: centerAltRef.current,

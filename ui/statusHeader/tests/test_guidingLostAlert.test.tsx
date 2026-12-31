@@ -61,6 +61,16 @@ describe('backend alerts', () => {
     ]);
   });
 
+  /** A device that dropped out stays on screen and is sent to the desktop, without a sound. */
+  it('announces a disconnected device with a notification', () => {
+    const words = 'The focuser is disconnected. Check its cable, then connect it in the Observatory Manager.';
+    alerts = [{ ...lost('device_lost:ZWO EAF:1'), kind: 'device_lost', message: words }];
+    renderHook(() => useStatusData());
+    expect(emitToast.mock.calls).toEqual([
+      [words, 'warning', 'observatory', { notify: true, tag: 'device_lost:ZWO EAF:1', silent: true }],
+    ]);
+  });
+
   /** A second loss has its own id and is told again. */
   it('announces the next alert', () => {
     alerts = [lost('a')];

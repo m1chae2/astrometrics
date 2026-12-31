@@ -25,6 +25,8 @@ from wayfindinglib.api.test.capture_night_helpers import (
     record_good_history,
 )
 from wayfindinglib.api.test.guiding_night_helpers import FIRST_NIGHT, record_guiding_night
+from wayfindinglib.models.equipment_and_site.equipment_limits import EquipmentLimits
+from wayfindinglib.models.equipment_and_site.performance_envelope import PerformanceEnvelope
 from wayfindinglib.models.session.ekos_session import EkosAutofocusRun, EkosSessionContext
 from wayfindinglib.models.session.equipment_performance import NightPerformance, ObservationPerformance
 from wayfindinglib.observatory.performance.nights import night_analysis, performance_records
@@ -240,6 +242,23 @@ def test_a_finished_night_is_worked_out_again_only_when_its_data_change(
     assert built_by(lambda: record_guiding_night(observatory, 1, sigma=2.0)) == [*old, tonight]
 
 
+def test_limits_stored_with_a_tracking_risk_map_still_load() -> None:
+    """A record written while the limits held a risk map loads without it."""
+    old_map = {"ha_deg": [-180.0, 180.0], "dec_deg": [-90.0, 90.0], "scores": [[0.1, 0.2], [0.3, 0.4]]}
+
+    limits = EquipmentLimits.model_validate({"trailing_arcsec": 1.5, "tracking_risk": old_map})
+    envelope = PerformanceEnvelope.model_validate({
+        "equipmentFingerprint": "telescope=a",
+        "blurToleranceFraction": 0.1,
+        "trackingRisk": old_map,
+    })
+
+    assert limits.trailing_arcsec == pytest.approx(1.5)
+    assert "tracking_risk" not in limits.model_dump()
+    assert envelope.equipment_fingerprint == "telescope=a"
+    assert "tracking_risk" not in envelope.model_dump()
+
+
 def test_the_limits_are_those_of_the_envelope(observatory: Observatory, library: Library) -> None:
     """Each limit has the envelope's value, and a note says what it means."""
     record_good_history(observatory, library)
@@ -253,7 +272,6 @@ def test_the_limits_are_those_of_the_envelope(observatory: Observatory, library:
     assert limits.trailing_arcsec == envelope.value("trailing_limit")
     assert limits.guide_excursion_arcsec == envelope.value("guide_excursion_limit")
     assert limits.guiding_lost_fraction == envelope.value("guide_lost_fraction_high_limit")
-    assert limits.tracking_risk == envelope.tracking_risk
     # No night shows one yet, so it is worked out from the equipment.
     assert set(limits.refocus_interval_c) == {"None"}
     assert [note.split(":")[0] for note in limits.notes[:5]] == [

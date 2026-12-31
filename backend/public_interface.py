@@ -225,6 +225,12 @@ RPC_METHODS: tuple[str, ...] = (
     # why, and the darks, flats and bias each exposure group would use (a read;
     # a background job, because it reads every frame).
     "processing:check_stack",
+    # Whether more frames still help one stack (`target_id`, `stack_path`):
+    # one sentence and a chart, or why there is none (a read). And the job that
+    # measures the curve from the stack's frames; `processing:cancel` with its
+    # job id cancels it.
+    "processing:stacking_gain",
+    "processing:measure_stacking_gain",
     # The frames the stacker set aside for a target, with the reason (a read).
     "quality:set_aside_frames",
     # A typical frame and a reference star for the viewer's Blink button

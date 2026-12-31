@@ -345,6 +345,87 @@ def test_target_telemetry_uses_guiding_samples_near_the_frames(store: ControlRec
     assert [attempt["deltaRaArcsec"] for attempt in attempts if attempt["targetName"] == "M 92"] == [0.0]
 
 
+def test_target_telemetry_gives_each_target_its_own_guiding(store: ControlRecordStore) -> None:
+    """A target visited twice gets no sample of what was guided in between."""
+    from astrometricslib import FrameRecord, Target
+
+    start = 1700000000.0
+
+    def target(target_id: str, *offsets: float) -> Target:
+        """Build a target with a frame at each offset from the start.
+
+        Returns
+        -------
+        target : `Target`
+            The target.
+        """
+        return Target(
+            id=target_id,
+            sky=SkyCoord("4h 35m 55s", "+16d 30m 33s", unit=("hourangle", "deg")),
+            frames=[
+                FrameRecord(path=f"{target_id}{offset}.fits", capture=FrameCapture(started_at=start + offset))
+                for offset in offsets
+            ],
+        )
+
+    named = [(0.0, "Aldebaran"), (30.0, "Aldebaran"), (600.0, "M45"), (630.0, None), (5400.0, "Aldebaran")]
+    store.record_guiding_samples([
+        {"timestamp": start + offset, "dra": 1.0, "ddec": 1.0, "target_name": name} for offset, name in named
+    ])
+
+    attempts = store.get_session_target_telemetry(
+        "all", [target("Aldebaran", 0.0, 5400.0), target("M 45", 600.0)]
+    )
+
+    def times(target_id: str) -> list[float]:
+        """List when a target's readings were taken, from the start.
+
+        Returns
+        -------
+        times : `list` [`float`]
+            Seconds after the start.
+        """
+        return [a["timestamp"] - start for a in attempts if a["targetName"] == target_id]
+
+    assert times("Aldebaran") == [0.0, 30.0, 5400.0]
+    # The spelling "M45" matches, and the unnamed sample is in that visit.
+    assert times("M 45") == [600.0, 630.0]
+
+
+def test_target_telemetry_splits_unnamed_guiding_into_visits(store: ControlRecordStore) -> None:
+    """Samples with no name between two visits belong to neither."""
+    from astrometricslib import FrameRecord, Target
+
+    start = 1700000000.0
+
+    def target(target_id: str, *offsets: float) -> Target:
+        """Build a target with a frame at each offset from the start.
+
+        Returns
+        -------
+        target : `Target`
+            The target.
+        """
+        return Target(
+            id=target_id,
+            sky=SkyCoord("4h 35m 55s", "+16d 30m 33s", unit=("hourangle", "deg")),
+            frames=[
+                FrameRecord(path=f"{target_id}{offset}.fits", capture=FrameCapture(started_at=start + offset))
+                for offset in offsets
+            ],
+        )
+
+    store.record_guiding_samples([
+        {"timestamp": start + offset, "dra": 1.0, "ddec": 1.0} for offset in (30.0, 3000.0, 5430.0)
+    ])
+
+    attempts = store.get_session_target_telemetry(
+        "all", [target("Aldebaran", 0.0, 5400.0), target("M 45", 600.0)]
+    )
+
+    assert [a["timestamp"] - start for a in attempts if a["targetName"] == "Aldebaran"] == [30.0, 5430.0]
+
+
 def _frame_attempt(**changes: Any) -> dict[str, Any]:
     """Build an alignment attempt worked out from a frame.
 

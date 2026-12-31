@@ -345,7 +345,10 @@ def test_the_heavy_lane_holds_reads_only() -> None:
     """A call in the heavy lane can be skipped, so none may act or write."""
     writes = set(rpc_router.LIBRARY_WRITE_METHODS) | rpc_router.SETTING_WRITE_METHODS
     commands = {"telescope", "guiding", "sequencer", "processing", "ingestion", "analysis"}
+    # It works the chart out from stored numbers, and starts nothing.
+    reads = {"processing:stacking_gain"}
 
     assert rpc_router.HEAVY_METHODS.isdisjoint(writes)
-    assert not [method for method in rpc_router.HEAVY_METHODS if method.split(":")[0] in commands]
+    heavy = rpc_router.HEAVY_METHODS - reads
+    assert not [method for method in heavy if method.split(":")[0] in commands]
     assert rpc_router.SKY_METHODS <= rpc_router.HEAVY_METHODS

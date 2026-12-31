@@ -8,7 +8,7 @@ The Observatory Manager shows how the telescope equipment is doing and controls 
 
 The wide left column has three rows: Telescope Control and Camera, then Guiding Trends and Alignment and Guiding, then the Calibration Library. The narrow right column holds the Performance, Devices and Mount panels.
 
-Controls are grayed out when the app may not use them, for example in [Safe Mode](../../observatory/planning_control_review.md#telescope-command-permission) or while another program runs the telescope. The Why unavailable? button in the panel title gives the reason. While a session of the Observation Manager runs or is paused, only Park, STOP and Refocus work.
+Controls are grayed out when the app may not use them, for example in [Safe Mode](../../observatory/planning_control_review.md#telescope-command-permission) or while another program runs the telescope. The Why unavailable? button in the panel title gives the reason. While a session of the Observation Manager runs or is paused, only Park, STOP, Refocus and the CONNECT button of a disconnected device work.
 
 ## Past night view
 
@@ -117,6 +117,8 @@ This panel says how well the equipment did tonight, or in the night you picked. 
 ## Devices
 
 The Devices panel lists each piece of equipment as Connected, Disconnected or Fault. Fault means that the device reports a problem with one of its settings. Click a device to see its settings. Click it again to close them.
+
+The app warns you when a connected device drops out, for example with a loose cable, while a session, an exposure or guiding is running. A guide camera that stops the guiding this way alerts you like lost guiding, on the phone too. To get it back, click CONNECT in the device's settings; once the guide camera and the mount are both connected, PHD2 reconnects by itself.
 
 ## Mount
 

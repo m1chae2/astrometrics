@@ -377,7 +377,7 @@ WITHHELD_METHOD_PREFIXES = ("delete",)
 # Parameters the server decides, never the client: progress callbacks,
 # which a client cannot send. They are left out of every
 # tool's schema.
-SERVER_ONLY_PARAMETERS = ("on_item_complete", "on_progress", "on_copied")
+SERVER_ONLY_PARAMETERS = ("on_item_complete", "on_progress", "on_copied", "on_connecting")
 
 
 def _job_target(kwargs: dict[str, Any]) -> str | None:

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from astrometricslib import JobSummary
 from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotFoundError
-from wayfindinglib.models.planning.observation import Observation, ObservationTiming
+from wayfindinglib.models.planning.observation import ExposureRequest, Observation, ObservationTiming
 from wayfindinglib.models.planning.stored_plan import StoredObservation
 from wayfindinglib.models.session.observation_run_result import ObservationRunResult
 from wayfindinglib.models.session.schedule_run_state import (
@@ -371,7 +371,7 @@ class ScheduleRun:
         -------
         state : `ScheduleRunState`
             One waiting entry for each observation with exposures missing,
-            in the schedule's order.
+            in the schedule's order, and the night's own darks still to take.
 
         Notes
         -----
@@ -379,7 +379,9 @@ class ScheduleRun:
         """
         now = datetime.now(UTC)
         reader = self._reader()
-        state = ScheduleRunState(id=self._schedule_id or self._observation_id or "")
+        state = ScheduleRunState(
+            id=self._schedule_id or self._observation_id or "", darks=self._darks_left(reader)
+        )
         for observation in self._planned(reader):
             missing = reader.missing(observation)
             if not missing or observation.skipped_at is not None:
@@ -405,6 +407,31 @@ class ScheduleRun:
                 )
             )
         return state
+
+    def _darks_left(self, reader: ObservationReader) -> list[ExposureRequest]:
+        """List the night's own darks still to take.
+
+        They are counted from the library's dark frames at the row's settings
+        (`TargetFrameReader.own_darks_taken`).
+
+        Parameters
+        ----------
+        reader : `ObservationReader`
+            Holds the stored records.
+
+        Returns
+        -------
+        darks : `list` [`ExposureRequest`]
+            The rows with frames missing, with that number. Empty for a start
+            of one observation, which is read alone.
+        """
+        schedule = reader.records.schedules.get(self._schedule_id)
+        if self._observation_id is not None or schedule is None:
+            return []
+        left = [
+            (row, row.count - self._frames.own_darks_taken(schedule, row)) for row in schedule.calibration
+        ]
+        return [row.model_copy(update={"count": count}) for row, count in left if count > 0]
 
     def _first_picture_floor(self, observation: StoredObservation) -> datetime | None:
         """Give the earliest moment of an observation's first picture.

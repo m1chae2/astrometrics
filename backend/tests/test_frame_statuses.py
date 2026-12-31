@@ -63,6 +63,25 @@ def test_the_flagged_reason_reaches_the_answer() -> None:
     assert service.get_frame_statuses("M 1")["frames"] == [flagged]
 
 
+def test_the_live_check_speaks_for_pictures_that_no_stack_has() -> None:
+    """A problem it found is named until a stack judges the picture."""
+    service = _service()
+    frames = [FrameRecord(path=f"/{name}.fits") for name in ("cloud", "good", "stacked")]
+    for frame, verdict in zip(frames, ("clouded", "good", "trailed"), strict=True):
+        frame.quality.verdict = verdict
+    service.astrometrics.targets.get.side_effect = lambda target_id: Target(id=target_id, frames=frames)
+    statuses = service.astrometrics.targets.frames.get_statuses
+    statuses.return_value.model_dump.return_value = {
+        "frames": [
+            {"path": "/cloud.fits", "state": "not_stacked"},
+            {"path": "/good.fits", "state": "not_stacked"},
+            {"path": "/stacked.fits", "state": "included"},
+        ]
+    }
+
+    assert service.get_frame_statuses("M 1")["live_verdicts"] == {"/cloud.fits": "clouded"}
+
+
 def test_an_unknown_target_is_the_librarys_not_found_error() -> None:
     """A target that is not there is a `NotFoundError` reported as an error."""
     service = _service()

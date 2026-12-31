@@ -45,8 +45,8 @@ export interface HitTestParams {
   lst: number;
   /** Observer latitude in degrees. */
   observerLat: number;
-  /** Whether the alignment overlay is visible. */
-  showAlignment?: boolean;
+  /** Whether the Sync markers are drawn; a marker that is not drawn cannot be clicked. */
+  showSyncMarkers?: boolean;
   /** Plate solves grouped by target (from the library) to hit test against. */
   alignmentTargets?: import('../../common/types/planetariumTypes').PlacedAlignment[];
 }
@@ -54,7 +54,7 @@ export interface HitTestParams {
 /**
  * Finds the nearest visible celestial source or alignment sync point to a pixel click position.
  *
- * Alignment points take highest priority when within 16px radius.
+ * A drawn Sync marker takes highest priority when the click is close to it.
  * Stars are matched within a fixed 18px radius. Targets use a radius from
  * their catalog size (else a default size), with a minimum of 16px,
  * plus an 8px hit-box margin. When both a star and a target are within range, the
@@ -69,12 +69,12 @@ export function findNearestSource(params: HitTestParams): PlanetariumSource | nu
     clickX, clickY,
     sources, targets,
     showStars, showMyStars, showEnvironment,
-    showAlignment = true, alignmentTargets = [],
+    showSyncMarkers = false, alignmentTargets = [],
     canvasWidth, canvasHeight, fov, centerAlt, centerAz, lst, observerLat,
   } = params;
 
-  // 1. Highest priority: Hit test alignment sync points / sessions if alignment layer is showing
-  if (showAlignment && alignmentTargets.length > 0) {
+  // 1. Highest priority: the Sync markers, if they are drawn
+  if (showSyncMarkers && alignmentTargets.length > 0) {
     const clusters = alignmentTargets;
     let nearestAlignment: PlanetariumSource | null = null;
     let minAlignDist = ALIGNMENT_HIT_RADIUS_PX;

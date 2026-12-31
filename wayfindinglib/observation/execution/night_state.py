@@ -254,6 +254,7 @@ def read_state(context: ControlContext) -> NightSessionState:
         return state_of(context, "idle")
     try:
         if not is_open(transport):
+            context.night_session.holds_darks = False
             forget_counts(context)
             missed = end_unattended(context, transport, ekos_is_gone=True)
             closed = "The telescope's software closed during the night. Check the telescope."
@@ -272,6 +273,7 @@ def read_state(context: ControlContext) -> NightSessionState:
             close_watch(context)
             ekos_dither.restore_left(context, transport)
         if not night.ready:
+            context.night_session.holds_darks = False
             if end_unattended(context, transport, ekos_is_gone=True):
                 return state_of(context, "idle", target_name=night_darks.DARKS)
             return _remembered_done(context) or state_of(context, "idle")

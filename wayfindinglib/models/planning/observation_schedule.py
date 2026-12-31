@@ -1,8 +1,9 @@
 """Purpose: The record of one night's schedule of observations.
 
 Description: An `ObservationSchedule` is a night's group of observations, in
-the order they are to be taken. A target may be in it more than once. It also
-keeps the checklist of fixes the user means to try, the weather of the night
+the order they are to be taken. A target may be in it more than once. A night
+may also hold dark frames of its own, with no target. It also keeps the
+checklist of fixes the user means to try, the weather of the night
 and any faults of the equipment.
 
 `status`, `reason`, `observations` and the times of the night are worked out
@@ -17,7 +18,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib import CaptureSetting
-from wayfindinglib.models.planning.observation import Observation
+from wayfindinglib.models.planning.observation import ExposureRequest, Observation
 
 __all__ = [
     "ChecklistItem",
@@ -120,6 +121,18 @@ class ObservationSchedule(BaseModel):
     )
     reason: str = Field(default="", description="Why it has this status, in one sentence.")
     observations: list[Observation] = Field(default_factory=list)
+    calibration: list[ExposureRequest] = Field(
+        default_factory=list,
+        description="The night's own calibration frames, which belong to no target: today only dark frames. "
+        "They are taken after the targets, together with the dark rows of the observations, equal ones once.",
+    )
+    calibration_taken: list[int] | None = Field(
+        default=None,
+        description="Of each row of `calibration`, in order, the frames taken: for a dark row, "
+        "the library's dark frames of the night at its settings, at most its count. Worked out when "
+        "the schedule is read and not stored, so `update` does not take it. `None` in a list of "
+        "schedules.",
+    )
     checklist: list[ChecklistItem] = Field(default_factory=list)
     weather: list[WeatherSample] = Field(default_factory=list)
     faults: list[Fault] = Field(default_factory=list)

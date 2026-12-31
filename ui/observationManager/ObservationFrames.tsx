@@ -1,16 +1,17 @@
 /**
  * @file ObservationFrames.tsx
- * @description The pictures of one finished observation, in a table that looks as the File Browser of
- * Image Processing does: name, date, camera, filter, exposure and status. A click on a column's name
- * sorts by it. Until the pictures are read, and when there are none on the disk, the plan's table
- * stands there instead.
+ * @description The pictures of one observation, in a table that looks as the File Browser of Image
+ * Processing does: name, date, camera, filter, exposure and status. A click on a column's name sorts by
+ * it. It can open with the pictures that have a problem first. When there are no pictures on the disk,
+ * the plan's table (or another stand-in) is shown instead, and also while they are read unless the
+ * caller gives something for that.
  */
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { callBackend } from '../common/services/backendApi';
 import { StatusChip } from '../common/components/StatusChip';
 import { qualityQueryKeys } from '../common/queries/qualityQueryKeys';
-import { buildFrameStatusLookup } from '../common/utils/frameStatus';
+import { buildFrameStatusLookup, type FrameStatusKind } from '../common/utils/frameStatus';
 import type { Observation, ListedFile } from '../common/types/backendTypes';
 
 /** The file list writes whole seconds, the observation parts of one. */
@@ -20,6 +21,9 @@ const DATE_TOLERANCE_MS = 1000;
 const FRESH_MS = 60_000;
 
 type SortField = 'name' | 'date' | 'camera' | 'filter' | 'exposure_s';
+
+/** Where a picture stands when the problems come first: those first, the flagged ones next. */
+const PROBLEM_RANKS: Partial<Record<FrameStatusKind, number>> = { problem: 0, flagged: 1 };
 
 const COLUMNS: { field: SortField; label: string }[] = [
     { field: 'name', label: 'Filename' },
@@ -61,16 +65,21 @@ function isPlanned(filter: string, planned: ReadonlySet<string>): boolean {
 }
 
 /**
- * Shows the pictures of a finished observation.
- * @param props ``observation`` is the finished observation; ``fallback`` stands there without pictures.
- * @return The table, or the fallback.
+ * Shows the pictures of an observation.
+ * @param props ``observation`` is the observation; ``fallback`` stands there without pictures;
+ * ``reading`` stands there while they are read; with ``problemsFirst`` the pictures with a problem open
+ * at the top.
+ * @return The table, or what stands in for it.
  */
-export const ObservationFrames: React.FC<{ observation: Observation; fallback: React.ReactNode }> = ({
-    observation, fallback,
-}) => {
+export const ObservationFrames: React.FC<{
+    observation: Observation; fallback: React.ReactNode; reading?: React.ReactNode; problemsFirst?: boolean;
+}> = ({ observation, fallback, reading, problemsFirst = false }) => {
     const targetId = observation.target_id;
-    const [sort, setSort] = useState<{ field: SortField; isDown: boolean }>({ field: 'date', isDown: true });
-    const { data: list } = useQuery({
+    // No field: the pictures with a problem first. A click on a column's name leaves that order.
+    const [sort, setSort] = useState<{ field: SortField | null; isDown: boolean }>(
+        { field: problemsFirst ? null : 'date', isDown: true },
+    );
+    const { data: list, isLoading } = useQuery({
         queryKey: ['observation-frames', targetId],
         queryFn: () => callBackend('target:get_files', { target_id: targetId }, { silent: true }),
         staleTime: FRESH_MS,
@@ -84,14 +93,18 @@ export const ObservationFrames: React.FC<{ observation: Observation; fallback: R
     const files = useMemo(() => filesOfObservation(list?.files ?? [], observation), [list, observation]);
     const sorted = useMemo(() => {
         const sign = sort.isDown ? -1 : 1;
+        const rank = (file: ListedFile): number => PROBLEM_RANKS[statuses.get(file.path)?.kind ?? 'included'] ?? 2;
         return [...files].sort((first, second) => {
+            if (sort.field === null) {
+                return rank(first) - rank(second) || String(second.date).localeCompare(String(first.date));
+            }
             const one = first[sort.field] ?? '';
             const other = second[sort.field] ?? '';
             if (typeof one === 'number' && typeof other === 'number') return sign * (one - other);
             return sign * String(one).localeCompare(String(other), undefined, { numeric: true });
         });
-    }, [files, sort]);
-    if (files.length === 0) return <>{fallback}</>;
+    }, [files, sort, statuses]);
+    if (files.length === 0) return <>{isLoading && reading !== undefined ? reading : fallback}</>;
 
     return (
         <div className="observation-frames" role="group" aria-label={`Pictures of ${targetId}`} tabIndex={0}>

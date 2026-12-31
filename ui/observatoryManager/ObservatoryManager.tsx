@@ -193,6 +193,8 @@ export const ObservatoryManager: React.FC = () => {
         <IndiStatusPanel
             commandsDisabled={!canCommandAnything || !isLive || isSessionRunning}
             commandsDisabledReason={commandsDisabledReason}
+            // A device that dropped out during a session can be connected again.
+            connectAllowed={isSessionRunning && canCommandAnything && isLive}
             nightPicker={nightPicker}
         />
     );

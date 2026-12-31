@@ -30,13 +30,14 @@ const REASON = 'Ekos controls the equipment.';
 const NIGHT_PICKER = { options: [], nights: undefined, selectedId: null, select: () => undefined, value: LIVE_NIGHT_VALUE_OBJECT };
 
 /** Draws the panel, with the past nights the picker has read. */
-function draw(commandsDisabled = false, nights?: NightPerformance[]): void {
+function draw(commandsDisabled = false, nights?: NightPerformance[], connectAllowed = false): void {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
         <QueryClientProvider client={client}>
             <IndiStatusPanel
                 commandsDisabled={commandsDisabled}
                 commandsDisabledReason={commandsDisabled ? REASON : ''}
+                connectAllowed={connectAllowed}
                 nightPicker={{ ...NIGHT_PICKER, nights }}
             />
         </QueryClientProvider>,
@@ -95,6 +96,46 @@ describe('IndiStatusPanel', () => {
             { device: 'Mount', name: 'CONNECTION', value: 'On', element: 'CONNECT' },
             { device: 'Mount', name: 'GUIDE_RATE', value: '0.9', element: 'RATE' },
         ]));
+    });
+
+    /** During a session, a device that dropped out can be connected; everything else stays off. */
+    it('keeps only CONNECT on for a disconnected device during a session', async () => {
+        callBackendMock.mockImplementation(async (method: string) => {
+            if (method === 'telescope:indi_devices') return ['Mount'];
+            if (method === 'telescope:indi_properties') {
+                return {
+                    CONNECTION: { type: 'Switch', elements: { CONNECT: 'Off', DISCONNECT: 'On' }, perm: 'rw' },
+                    GUIDE_RATE: { type: 'Number', elements: { RATE: 0.5 }, perm: 'rw' },
+                };
+            }
+            return true;
+        });
+        draw(true, undefined, true);
+        fireEvent.click(await screen.findByRole('button', { name: 'Mount' }));
+        await screen.findByText('RATE: 0.5');
+        const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+        expect([button('CONNECT'), button('DISCONNECT'), button('Apply')].map((control) => control.disabled))
+            .toEqual([false, true, true]);
+        fireEvent.click(button('DISCONNECT'));
+        fireEvent.click(button('CONNECT'));
+        await waitFor(() => expect(sent().map(([, params]) => params))
+            .toEqual([{ device: 'Mount', name: 'CONNECTION', value: 'On', element: 'CONNECT' }]));
+    });
+
+    /** A connected device stays locked altogether. */
+    it('keeps CONNECT off for a connected device during a session', async () => {
+        callBackendMock.mockImplementation(async (method: string) => {
+            if (method === 'telescope:indi_devices') return ['Mount'];
+            if (method === 'telescope:indi_properties') {
+                return { CONNECTION: { type: 'Switch', elements: { CONNECT: 'On', DISCONNECT: 'Off' }, perm: 'rw' } };
+            }
+            return true;
+        });
+        draw(true, undefined, true);
+        fireEvent.click(await screen.findByRole('button', { name: 'Mount' }));
+        const connect = await screen.findByRole('button', { name: 'CONNECT' }) as HTMLButtonElement;
+        expect(connect.disabled).toBe(true);
+        expect((screen.getByRole('button', { name: 'DISCONNECT' }) as HTMLButtonElement).disabled).toBe(true);
     });
 
     /** Each device says in a word how it is doing. */

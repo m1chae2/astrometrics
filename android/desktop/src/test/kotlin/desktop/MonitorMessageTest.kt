@@ -70,18 +70,21 @@ class MonitorMessageTest {
         assertNull(telescope.rightAscension)
     }
 
-    /** Only work of a known kind is told of, with its progress. A download is not. */
+    /** The desktop names each job and says which to tell of. A test run and its own download are not. */
     @Test
     fun jobs() {
         val jobs = listOf(
             job("stacking", "running", "M 13", "a", "Aligning").copy(progressDone = 3, progressTotal = 12),
             job("reindex", "queued", "global", "b"),
-            job("ingestion", "running", "M 31", "d"),
+            job("diagnostics", "failed", "M 31", "c", "The check did not finish."),
+            job("remote_sync", "running", "M 31", "d").copy(isListed = false),
+            job("remote_sync", "running", "logs", "e"),
         ).mapNotNull { it.toDesktopJob() }
         assertEquals(
             listOf(
                 DesktopJob("a", "Stacking", "M 13", "running", 3, 12, "Aligning"),
                 DesktopJob("b", "Library reindex", null, "queued"),
+                DesktopJob("e", "Download", null, "running"),
             ),
             jobs,
         )

@@ -1,9 +1,10 @@
 """Purpose: Tests for the forecast behind the suggestions.
 
 Description: Builds a made-up science library (targets with measured frames and
-stacks) and checks what is suggested: the gain of one clock hour, the
-exposures, the sky of the night, and the targets that are left out (stars,
-other setups, no stack, not clear that night).
+stacks) and checks what is suggested: the exposures and the reason under the
+rule for when more time is worth it, the gain of one clock hour, the sky of the
+night, and the targets that are left out (enough time, stars, other setups, no
+stack, not clear that night).
 """
 
 import time
@@ -15,7 +16,7 @@ import pytest
 from astropy.coordinates import SkyCoord
 
 from astrometricslib import AppConfiguration, CaptureSetting, FilterType, FrameRecord, Stack, Target
-from astrometricslib.models.target import FrameCapture, TargetCatalogValues
+from astrometricslib.models.target import FrameCapture, StackNoise, TargetCatalogValues
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.equipment_and_site.site_profile import AvoidanceZone, SiteProfile
 from wayfindinglib.models.planning.observation import FrameType
@@ -23,14 +24,11 @@ from wayfindinglib.models.planning.observation_schedule import ObservationSchedu
 from wayfindinglib.observation.planning import planning_context
 from wayfindinglib.observation.planning.planning_context import PlanningContext, current_night
 from wayfindinglib.observation.planning.schedule_reading import with_night_times
-from wayfindinglib.observation.planning.stack_frames import (
-    BEST_CASE_TEXT,
-)
 from wayfindinglib.observation.planning.suggestion_forecast import (
+    ClearSpan,
     NightSky,
     SuggestionForecast,
     Verdict,
-    noise_words,
     why_never_suggested,
 )
 from wayfindinglib.shared.frame_observations import (
@@ -127,6 +125,8 @@ class FakeLibrary:
     """
 
     def __init__(self, targets: list[Target], noise_over_predicted: float | None = 1.2) -> None:
+        for stack in (stack for target in targets for stack in target.stacks):
+            stack._runs.noise = StackNoise(noise_over_predicted=noise_over_predicted)
         self.targets = SimpleNamespace(query=lambda **_k: SimpleNamespace(items=tuple(targets)))
         self.stars = SimpleNamespace(query=lambda **_k: SimpleNamespace(items=()))
         self.equipment = SimpleNamespace(
@@ -191,25 +191,60 @@ def _only(library: FakeLibrary) -> Target:
     return library.targets.query().items[0]
 
 
-def test_the_exposures_are_as_much_again_as_the_stack_holds(context: PlanningContext) -> None:
-    """The row copies the stack's camera values, and the reason is plain."""
+def test_the_exposures_are_what_is_still_worth_it(context: PlanningContext) -> None:
+    """The row copies the stack's camera values, and the reason matches it."""
     library = _stacked(NGC_7331, 20)
     outlook = _forecast(context, library).judge(_only(library))
 
     assert outlook.verdict == Verdict.SUGGEST
     row, suggestion = outlook.exposures, outlook.suggestion
+    # After 99 more frames of 60 s one more hour gains less than 5 %.
     assert (row.frame_type, row.filter, row.exposure_s, row.count) == (
         FrameType.LIGHT,
         FilterType.L,
         60.0,
-        20,
+        99,
     )
     assert (row.gain, row.offset, row.binning) == (100, 10, 1)
-    assert suggestion.reason.startswith("Another 20 min of exposure would give the image ")
-    assert "% less noise." in suggestion.reason
-    assert suggestion.reason.endswith("It has 20 min now.")
+    assert suggestion.reason == (
+        "One more hour makes faint stars 44% clearer. About 1 h 39 min more is worth it. It has 20 min now."
+    )
     assert (suggestion.use, suggestion.confidence) == ("imaging", "partly_measured")
     assert outlook.configuration_id == SETUP.id
+
+
+def test_one_suggestion_asks_for_at_most_three_hours(context: PlanningContext) -> None:
+    """With no known floor, more than one night's worth is still worth it."""
+    library = _stacked(NGC_7331, 10, None)
+    outlook = _forecast(context, library).judge(_only(library))
+
+    assert outlook.exposures.count == 180
+    assert outlook.suggestion.confidence == "estimate"
+    assert outlook.suggestion.reason == (
+        "At best, one more hour makes faint stars 165% clearer. About 9 h 36 min more is then worth it, "
+        "3 h of it in one night. It has 10 min now."
+    )
+
+
+def test_a_short_clear_time_cuts_the_row_and_the_reason_says_so(
+    context: PlanningContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What does not fit the night is left for another one."""
+    library = _stacked(NGC_7331, 20)
+    target = _only(library)
+    forecast = _forecast(context, library)
+    begin = datetime(2026, 10, 11, 3, 0, tzinfo=UTC)
+    span = ClearSpan(start=begin, end=begin + timedelta(hours=1, minutes=15), highest=begin)
+    monkeypatch.setattr(forecast, "clear_span", lambda _target: span)
+
+    outlook = forecast.judge(target)
+
+    row = outlook.exposures
+    assert row.count < 99
+    assert forecast.clock_time([row]) <= span.end - span.start
+    assert f"{row.count} min of it in one night." in outlook.suggestion.reason or (
+        f"1 h {row.count - 60} min of it in one night." in outlook.suggestion.reason
+    )
 
 
 def test_an_offset_no_longer_in_use_is_replaced(
@@ -243,19 +278,6 @@ def test_the_gain_is_for_an_hour_by_the_clock(context: PlanningContext) -> None:
     # (3600 - 120 s autofocus) / (60 s + 5 s download + 20 s / 3 dither) = 48.
     expected = 1.0 - noise_ratio_after(20 * 60.0, 48 * 60.0, noise_over_predicted=1.2)
     assert outlook.suggestion.noise_reduction_per_hour == pytest.approx(expected, abs=1e-4)
-
-
-def test_a_long_history_is_cut_to_the_clear_time_of_the_night(context: PlanningContext) -> None:
-    """Twenty hours more do not fit into one night."""
-    library = _stacked(NGC_7331, 1200)
-    target = _only(library)
-    forecast = _forecast(context, library)
-    row = forecast.judge(target).exposures
-    span = forecast.clear_span(target)
-
-    assert row.count < 1200
-    assert forecast.clock_time([row]) <= span.end - span.start
-    assert _forecast(context, library, None).judge(target).exposures.count == 1200
 
 
 def test_the_evidence_is_the_stack_and_not_the_night(context: PlanningContext) -> None:
@@ -301,22 +323,25 @@ def test_a_brighter_sky_lowers_the_gain(context: PlanningContext) -> None:
     assert gain(0.5) > gain(5.0)
 
 
-def test_a_stack_that_more_time_barely_helps_is_enough(context: PlanningContext) -> None:
-    """Twice the predicted noise: most of it stays."""
-    library = _stacked(NGC_7331, 10, 2.0)
+def test_a_stack_whose_noise_mostly_stays_is_enough(context: PlanningContext) -> None:
+    """Four times the predicted noise: an hour hardly helps."""
+    library = _stacked(NGC_7331, 10, 4.0)
     outlook = _forecast(context, library).judge(_only(library))
 
     assert outlook.verdict == Verdict.ENOUGH
-    assert "only under 10% less noise. Check the flats and darks." in outlook.cause
+    assert outlook.cause == (
+        "More time barely helps now: one more hour makes faint stars only 3% clearer. "
+        "Check the flats and darks."
+    )
 
 
-def test_a_best_case_says_so(context: PlanningContext) -> None:
-    """With no known noise floor the gain is an estimate."""
-    library = _stacked(NGC_7331, 10, None)
-    suggestion = _forecast(context, library).judge(_only(library)).suggestion
+def test_a_stack_with_a_lot_of_exposure_is_enough_too(context: PlanningContext) -> None:
+    """Twenty hours in: an hour is under 5 %, and the calibration is fine."""
+    library = _stacked(NGC_7331, 1200)
+    outlook = _forecast(context, library).judge(_only(library))
 
-    assert suggestion.confidence == "estimate"
-    assert BEST_CASE_TEXT in suggestion.reason
+    assert outlook.verdict == Verdict.ENOUGH
+    assert outlook.cause == "More time barely helps now: one more hour makes faint stars only 2% clearer."
 
 
 def test_only_the_setup_in_use_counts(context: PlanningContext) -> None:
@@ -376,15 +401,6 @@ def test_a_blocked_part_of_the_sky_ends_the_clear_time() -> None:
 
     assert free.start <= free.highest <= free.end
     assert blocked is None or blocked.end - blocked.start < free.end - free.start
-
-
-@pytest.mark.parametrize(
-    ("ratio", "words"),
-    [(0.75, "20–30% less noise"), (0.92, "5–15% less noise"), (0.94, "under 10% less noise")],
-)
-def test_a_forecast_is_said_as_a_range(ratio: float, words: str) -> None:
-    """Ten points around the forecast, with ends rounded to five."""
-    assert noise_words(ratio) == words
 
 
 @pytest.mark.parametrize("zone", ["UTC", "Pacific/Auckland"])

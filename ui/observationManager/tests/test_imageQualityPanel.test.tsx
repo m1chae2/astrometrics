@@ -89,6 +89,13 @@ describe('ImageQualityPanel', () => {
         }
     });
 
+    it('stays empty for a dark, which has no stars to measure', async () => {
+        vi.mocked(callBackend).mockResolvedValue({ path: '/dark.fits', is_measurable: false } as never);
+        render(panel('/dark.fits', new QueryClient()));
+        await waitFor(() => expect(screen.queryByText('Processing')).not.toBeInTheDocument());
+        expect(values()).toEqual(['–', '–', '–', '–']);
+    });
+
     it('asks a backend without the method only once, and shows dashes', async () => {
         vi.mocked(callBackend).mockRejectedValue(new BackendError({ code: 'not_found', message: 'no method' }));
         const queries = new QueryClient();

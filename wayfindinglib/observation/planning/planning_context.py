@@ -159,6 +159,12 @@ class PlanningContext:
         self.performance_version: Callable[[str], Hashable | None] = lambda night: None
         self.telescope_night: Callable[[], TelescopeNight | None] = lambda: None
         self.run_progress: Callable[[], RunProgress] = RunProgress
+        # Whether the telescope waits for darks or takes them. `Wayfinder` puts
+        # the observatory's answer in, which reads memory.
+        self.holds_darks: Callable[[], bool] = lambda: False
+        # Whether the telescope's night was looked at, so that "no session" is
+        # known and not only assumed. `Wayfinder` puts the observatory's in.
+        self.session_seen: Callable[[], bool] = lambda: True
         self._schedule_memory: Any = None
         """Gives the last reading of the night that the telescope runs by
         itself. `Wayfinder` puts the observatory's in, and it reads memory."""
@@ -268,11 +274,14 @@ def session_goes_on(context: PlanningContext, records: PlanRecords) -> bool:
     Returns
     -------
     goes_on : `bool`
-        `True` while the telescope reports a night with targets, or a run of
-        the app is under way.
+        `True` while the telescope reports a night with targets, darks wait or
+        are being taken, or a run of the app is under way.
     """
     night = context.telescope_night()
     if night is not None and bool(night.current_target_id or night.frames):
+        return True
+    # Darks alone have no target and no count, and still follow the plan.
+    if context.holds_darks():
         return True
     return any(run_is_live(run) for item in records.observations.values() for run in item.runs if run.is_open)
 

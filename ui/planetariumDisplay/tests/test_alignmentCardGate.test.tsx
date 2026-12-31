@@ -67,7 +67,6 @@ vi.mock('../hooks/useAlignmentSessionData', () => ({
     activeAlignmentTargets: sessionState.selected ? [m31Session, otherSession] : [], activePolarAlignment: null,
   }),
 }));
-vi.mock('../hooks/useTrackingRiskMap', () => ({ useTrackingRiskMap: () => ({ trackingRisk: null }) }));
 
 vi.mock('../hooks/useSourceMerging', () => ({
   useSourceMerging: () => ({

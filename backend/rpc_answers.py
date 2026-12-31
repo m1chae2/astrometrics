@@ -75,8 +75,10 @@ HorizonZoneAnswer = Annotated[
 BlinkPairAnswer = Annotated[Any, FromLibrary("astrometrics.visualization.get_blink_partner")]
 """A typical frame, and a star to compare."""
 
-FrameStatusesAnswer = Annotated[Any, FromLibrary("astrometrics.targets.frames.get_statuses")]
-"""The state of each frame of a target."""
+FrameStatusesAnswer = Annotated[
+    Any, FromLibrary("astrometrics.targets.frames.get_statuses", also="LiveFrameChecks")
+]
+"""The state of each frame of a target, and what the live check found."""
 
 StarProfileAnswer = Annotated[Any, FromLibrary("astrometrics.visualization.measure_star")]
 """The measured shape of a star."""
@@ -338,6 +340,10 @@ class TelescopeStatus(TypedDict):
     """The frames being copied and measured now."""
     unasked_stop: NotRequired[UnaskedStop | None]
     """A stop of the tracking that nobody asked for."""
+    connection_note: NotRequired[str | None]
+    """Words to show in place of "Not connected", such as "Connecting"."""
+    guiding_note: NotRequired[str | None]
+    """Words to show where there is no guiding error."""
 
 
 class TelescopeSync(TypedDict):

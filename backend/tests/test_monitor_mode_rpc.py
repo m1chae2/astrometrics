@@ -130,6 +130,9 @@ READ_ONLY_METHODS = frozenset({
     # Reads frames and calibration choices as a background job; stacks, moves
     # and stores nothing.
     "processing:check_stack",
+    "processing:stacking_gain",
+    # Reads frames as a background job and keeps one file of the app's own.
+    "processing:measure_stacking_gain",
     "quality:set_aside_frames",
     "quality:choose_blink_pair",
     "performance:get",

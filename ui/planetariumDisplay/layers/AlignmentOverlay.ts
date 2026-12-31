@@ -1,13 +1,12 @@
 /**
  * @module AlignmentOverlay
- * @fileoverview Renders telescope plate-solve pointing error vectors and
- * KStars/Ekos Polar Alignment Assistant (PAA) projections on the Planetarium canvas.
+ * @fileoverview Renders the Sync markers (where the telescope pointed on the chosen night) and the
+ * KStars/Ekos Polar Alignment Assistant (PAA) projections on the Planetarium canvas. How well each
+ * target was tracked is told by the numbers in its card, not drawn on the sky.
  */
 
 import { PlanetariumOverlay, ProjectionContext } from './overlayTypes';
 import { PolarAlignmentStatus } from '../../common/types/backendTypes';
-import { formatDuration } from '../utils/durationFormat';
-import { pixelsPerDegree } from '../utils/projectionMath';
 import { ALIGNMENT_RETICLE_RADIUS_PX as RETICLE_RADIUS_PX, ALIGNMENT_ARROW_HEAD_PX as ARROW_HEAD_PX } from './constants';
 
 /**
@@ -36,31 +35,14 @@ function getErrorColor(errorArcsec: number, status: string): string {
 }
 
 /**
- * Formats error arcseconds into human-readable string (e.g. 14" or 2.4').
- *
- * @param {number | null | undefined} errorArcsec - Error in arcseconds.
- * @returns {string} Formatted string.
- */
-function formatError(errorArcsec: number | null | undefined): string {
-  if (errorArcsec === null || errorArcsec === undefined || isNaN(errorArcsec)) return '—';
-  if (Math.abs(errorArcsec) >= 60.0) {
-    return `${(errorArcsec / 60.0).toFixed(1)}'`;
-  }
-  if (Math.abs(errorArcsec) < 1.0 && Math.abs(errorArcsec) > 0.0) {
-    return `${errorArcsec.toFixed(2)}"`;
-  }
-  return `${errorArcsec.toFixed(0)}"`;
-}
-
-/**
  * AlignmentOverlay Class
  *
- * Implements PlanetariumOverlay to project pointing error vectors, sequential
- * alignment paths, and polar alignment assistant measurements onto the celestial sphere.
+ * Implements PlanetariumOverlay to project the Sync markers and the polar alignment assistant
+ * measurements onto the celestial sphere.
  */
 export class AlignmentOverlay implements PlanetariumOverlay {
   id = 'alignment_overlay';
-  name = 'Alignment & Polar Vectors';
+  name = 'Sync Markers & Polar Alignment';
 
   /**
    * Main draw method called by CelestialSkyMap.
@@ -70,12 +52,10 @@ export class AlignmentOverlay implements PlanetariumOverlay {
    * @returns {void}
    */
   draw(context: CanvasRenderingContext2D, projectionContext: ProjectionContext): void {
-    if (!projectionContext.showAlignment) return;
-
     context.save();
 
-    // 1. Draw Pointing Error Vectors & Historical Sync Points
-    this.drawPointingSyncs(context, projectionContext);
+    // 1. Where the telescope pointed, only when chosen under Layers.
+    if (projectionContext.showSyncMarkers) this.drawSyncMarkers(context, projectionContext);
 
     // 2. Draw Polar Alignment Assistant (PAA) Vectors & Pole Reticle
     this.drawPolarAlignment(context, projectionContext);
@@ -84,161 +64,74 @@ export class AlignmentOverlay implements PlanetariumOverlay {
   }
 
   /**
-   * Draws pointing sync reticles, error arrows, and connecting trails.
+   * Draws one marker for each place the telescope pointed, and an arrow for a large first error.
+   * The markers carry no text, so they never cover the names on the sky.
+   *
+   * @param {CanvasRenderingContext2D} context - Canvas 2D context.
+   * @param {ProjectionContext} projectionContext - Projection viewport context.
+   * @returns {void}
    */
-  private drawPointingSyncs(
+  private drawSyncMarkers(
     context: CanvasRenderingContext2D,
     projectionContext: ProjectionContext
   ): void {
-    const clusters = projectionContext.alignmentTargets || [];
-    if (clusters.length === 0) return;
-
-    // Track projected screen points for sequential path connection between session centroids
-    const projectedPath: { x: number; y: number }[] = [];
-
-    // Scale for converting FOV degrees to canvas pixels
-    const scale = pixelsPerDegree(projectionContext.width, projectionContext.height, projectionContext.fov);
-    const defaultFovDeg = 1.0;
-    const fovWidthDeg = projectionContext.sensorFovWidthDeg ?? defaultFovDeg;
-    const fovHeightDeg = projectionContext.sensorFovHeightDeg ?? defaultFovDeg;
-    const fovWidthPx = Math.max(24, fovWidthDeg * scale);
-    const fovHeightPx = Math.max(24, fovHeightDeg * scale);
-
-    clusters.forEach((cluster, index) => {
+    (projectionContext.alignmentTargets || []).forEach((cluster) => {
       const screenPt = projectionContext.projectCoords(cluster.mean_ra_deg, cluster.mean_dec_deg);
       if (!screenPt.visible) return;
 
-      projectedPath.push({ x: screenPt.x, y: screenPt.y });
-
-      const isMultiFrame = cluster.frame_count > 1;
-      const displayErr = isMultiFrame ? cluster.rms_total_arcsec : cluster.initial_error_arcsec;
-      const color = getErrorColor(displayErr, isMultiFrame ? 'aligned' : 'warning');
-
-      if (isMultiFrame) {
-        // --- Draw Camera Sensor FOV Footprint Box ---
-        context.strokeStyle = color;
-        context.fillStyle = 'rgba(16, 185, 129, 0.08)';
-        context.lineWidth = 1.5;
-        context.setLineDash([4, 2]);
-
-        const boxX = screenPt.x - fovWidthPx / 2;
-        const boxY = screenPt.y - fovHeightPx / 2;
-
-        context.beginPath();
-        context.rect(boxX, boxY, fovWidthPx, fovHeightPx);
-        context.fill();
-        context.stroke();
-        context.setLineDash([]);
-
-        // Center crosshair / optical center
-        context.beginPath();
-        context.arc(screenPt.x, screenPt.y, 3, 0, 2 * Math.PI);
-        context.fillStyle = color;
-        context.fill();
-
-        // Corner tick marks
-        const tickLen = 6;
-        context.beginPath();
-        // Top-left
-        context.moveTo(boxX, boxY + tickLen); context.lineTo(boxX, boxY); context.lineTo(boxX + tickLen, boxY);
-        // Top-right
-        context.moveTo(boxX + fovWidthPx - tickLen, boxY); context.lineTo(boxX + fovWidthPx, boxY); context.lineTo(boxX + fovWidthPx, boxY + tickLen);
-        // Bottom-left
-        context.moveTo(boxX, boxY + fovHeightPx - tickLen); context.lineTo(boxX, boxY + fovHeightPx); context.lineTo(boxX + tickLen, boxY + fovHeightPx);
-        // Bottom-right
-        context.moveTo(boxX + fovWidthPx - tickLen, boxY + fovHeightPx); context.lineTo(boxX + fovWidthPx, boxY + fovHeightPx); context.lineTo(boxX + fovWidthPx, boxY + fovHeightPx - tickLen);
-        context.stroke();
-      } else {
-        // --- Standalone Single Sync Reticle (Diamond + Center Dot) ---
-        context.strokeStyle = color;
-        context.fillStyle = color;
-        context.lineWidth = 1.5;
-
-        context.beginPath();
-        context.moveTo(screenPt.x, screenPt.y - RETICLE_RADIUS_PX);
-        context.lineTo(screenPt.x + RETICLE_RADIUS_PX, screenPt.y);
-        context.lineTo(screenPt.x, screenPt.y + RETICLE_RADIUS_PX);
-        context.lineTo(screenPt.x - RETICLE_RADIUS_PX, screenPt.y);
-        context.closePath();
-        context.stroke();
-
-        context.beginPath();
-        context.arc(screenPt.x, screenPt.y, 2, 0, 2 * Math.PI);
-        context.fill();
-      }
-
-      // --- Draw Initial Slew Error Vector Arrow if significant (> 30") ---
-      if (cluster.initial_error_arcsec > 30.0) {
-        const first = cluster.time_series?.[0];
-        const dRa = first?.delta_ra_arcsec || 0;
-        const dDec = first?.delta_dec_arcsec || 0;
-        const lengthPx = Math.min(55, Math.max(16, Math.sqrt(cluster.initial_error_arcsec) * 2.8));
-        const angle = Math.atan2(-dDec, dRa);
-
-        const tipX = screenPt.x + Math.cos(angle) * lengthPx;
-        const tipY = screenPt.y + Math.sin(angle) * lengthPx;
-
-        context.strokeStyle = 'rgba(239, 68, 68, 0.85)';
-        context.fillStyle = 'rgba(239, 68, 68, 0.85)';
-        context.lineWidth = 1.5;
-
-        context.beginPath();
-        context.moveTo(screenPt.x, screenPt.y);
-        context.lineTo(tipX, tipY);
-        context.stroke();
-
-        context.beginPath();
-        context.moveTo(tipX, tipY);
-        context.lineTo(
-          tipX - ARROW_HEAD_PX * Math.cos(angle - Math.PI / 6),
-          tipY - ARROW_HEAD_PX * Math.sin(angle - Math.PI / 6)
-        );
-        context.lineTo(
-          tipX - ARROW_HEAD_PX * Math.cos(angle + Math.PI / 6),
-          tipY - ARROW_HEAD_PX * Math.sin(angle + Math.PI / 6)
-        );
-        context.closePath();
-        context.fill();
-      }
-
-      // --- Draw Single Consolidated Session Badge ---
-      const labelText = isMultiFrame
-        ? `${cluster.target_name} (${cluster.frame_count} frames · ${formatDuration(cluster.elapsed_s)} · ${formatError(cluster.rms_total_arcsec)} RMS)`
-        : `${cluster.target_name} (${formatError(cluster.initial_error_arcsec)})`;
-
-      context.font = '10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-      const textWidth = context.measureText(labelText).width;
-
-      context.fillStyle = 'rgba(15, 23, 42, 0.85)';
-      context.strokeStyle = 'rgba(51, 65, 85, 0.8)';
-      context.lineWidth = 1;
-
-      const tagX = isMultiFrame ? screenPt.x - textWidth / 2 : screenPt.x + RETICLE_RADIUS_PX + 4;
-      const tagY = isMultiFrame ? screenPt.y - fovHeightPx / 2 - 8 : screenPt.y - 8;
-
-      context.beginPath();
-      context.roundRect(tagX - 4, tagY - 10, textWidth + 8, 14, 3);
-      context.fill();
-      context.stroke();
-
+      const isTracked = cluster.frame_count > 1;
+      const color = getErrorColor(
+        isTracked ? cluster.rms_total_arcsec : cluster.initial_error_arcsec,
+        isTracked ? 'aligned' : 'warning',
+      );
+      context.strokeStyle = color;
       context.fillStyle = color;
-      context.fillText(labelText, tagX, tagY);
-    });
-
-    // --- Connect Sequential Path Trail Between Sessions ---
-    if (projectedPath.length > 1) {
-      context.strokeStyle = 'rgba(0, 243, 255, 0.4)';
-      context.lineWidth = 1;
-      context.setLineDash([4, 4]);
+      context.lineWidth = 1.5;
 
       context.beginPath();
-      context.moveTo(projectedPath[0].x, projectedPath[0].y);
-      for (let i = 1; i < projectedPath.length; i++) {
-        context.lineTo(projectedPath[i].x, projectedPath[i].y);
-      }
+      context.moveTo(screenPt.x, screenPt.y - RETICLE_RADIUS_PX);
+      context.lineTo(screenPt.x + RETICLE_RADIUS_PX, screenPt.y);
+      context.lineTo(screenPt.x, screenPt.y + RETICLE_RADIUS_PX);
+      context.lineTo(screenPt.x - RETICLE_RADIUS_PX, screenPt.y);
+      context.closePath();
       context.stroke();
-      context.setLineDash([]);
-    }
+
+      context.beginPath();
+      context.arc(screenPt.x, screenPt.y, 2, 0, 2 * Math.PI);
+      context.fill();
+
+      // The error right after the slew, when it is large (> 30").
+      if (cluster.initial_error_arcsec <= 30.0) return;
+      const first = cluster.time_series?.[0];
+      const dRa = first?.delta_ra_arcsec || 0;
+      const dDec = first?.delta_dec_arcsec || 0;
+      const lengthPx = Math.min(55, Math.max(16, Math.sqrt(cluster.initial_error_arcsec) * 2.8));
+      const angle = Math.atan2(-dDec, dRa);
+
+      const tipX = screenPt.x + Math.cos(angle) * lengthPx;
+      const tipY = screenPt.y + Math.sin(angle) * lengthPx;
+
+      context.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+      context.fillStyle = 'rgba(239, 68, 68, 0.85)';
+
+      context.beginPath();
+      context.moveTo(screenPt.x, screenPt.y);
+      context.lineTo(tipX, tipY);
+      context.stroke();
+
+      context.beginPath();
+      context.moveTo(tipX, tipY);
+      context.lineTo(
+        tipX - ARROW_HEAD_PX * Math.cos(angle - Math.PI / 6),
+        tipY - ARROW_HEAD_PX * Math.sin(angle - Math.PI / 6)
+      );
+      context.lineTo(
+        tipX - ARROW_HEAD_PX * Math.cos(angle + Math.PI / 6),
+        tipY - ARROW_HEAD_PX * Math.sin(angle + Math.PI / 6)
+      );
+      context.closePath();
+      context.fill();
+    });
   }
 
   /**

@@ -232,7 +232,9 @@ _LOCKED_METHODS = frozenset({
 })
 """The app's commands that a running session refuses. Stopping a move
 (``telescope:abort_motion``, ``telescope:alignment_stop``) is never refused,
-and nor is ``telescope:refocus``, which waits for the picture and goes on."""
+and nor is ``telescope:refocus``, which waits for the picture and goes on.
+One ``telescope:set_indi_property`` is let through: the Connect of a device
+that dropped out (`connects_device`)."""
 
 _LOCKED_LIBRARY_PATHS = frozenset({
     "observatory.start",
@@ -298,6 +300,34 @@ def is_locked_command(method: str, params: dict[str, Any]) -> bool:
             return not _releases_arrow(params)
         return path in _LOCKED_LIBRARY_PATHS
     return method in _LOCKED_METHODS
+
+
+def connects_device(method: str, params: dict[str, Any]) -> str | None:
+    """Give the device that a request switches on, when it does only that.
+
+    This one write may go out while a session runs or is paused, for a device
+    that is off: it is how a device that dropped out is connected again, and it
+    moves nothing. Whether the device is off is read by the telescope service.
+
+    Parameters
+    ----------
+    method : `str`
+        The RPC method.
+    params : `dict`
+        Its parameters, not yet checked.
+
+    Returns
+    -------
+    device : `str` or `None`
+        The device, for the app's write of ``CONNECTION``, ``CONNECT``, ``On``;
+        `None` for every other request.
+    """
+    if method != "telescope:set_indi_property":
+        return None
+    if [params.get(key) for key in ("name", "element", "value")] != ["CONNECTION", "CONNECT", "On"]:
+        return None
+    device = params.get("device")
+    return device if isinstance(device, str) and device else None
 
 
 def is_plan_change(method: str, params: dict[str, Any], tonight_ids: set[str]) -> bool:

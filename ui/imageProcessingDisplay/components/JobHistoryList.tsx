@@ -11,6 +11,7 @@ import { Skeleton } from '../../common/components/Skeleton';
 import { jobCardText } from '../utils/jobSubtitle';
 import { useOnValueChange } from '../hooks/useOnValueChange';
 import { fetchJobs } from '../../common/services/imaging/processingService';
+import { isListedJob, type JobKind } from '../../common/services/imaging/jobRecords';
 import {
     getNightStart, groupJobsByNight, isFromCurrentNight,
 } from '../utils/jobNights';
@@ -22,9 +23,9 @@ interface JobHistoryListProps {
     /** The target whose earlier nights can be loaded. */
     targetId?: string;
     /** The newest jobs for the target. Only those from the current night are shown by default. */
-    jobs: ProcessingJob[];
+    jobs: (ProcessingJob & JobKind)[];
     /** Jobs running right now for the target. They always show at the top, whatever their age. */
-    pinnedJobs?: ProcessingJob[];
+    pinnedJobs?: (ProcessingJob & JobKind)[];
     loading?: boolean;
     onSelectJob?: (job: ProcessingJob) => void;
     activeJobId?: string | null;
@@ -42,7 +43,7 @@ interface JobHistoryListProps {
  * @returns {React.ReactElement} The row.
  */
 const JobRow: React.FC<{
-    job: ProcessingJob;
+    job: ProcessingJob & JobKind;
     isSelected: boolean;
     onSelectJob?: (job: ProcessingJob) => void;
 }> = ({ job, isSelected, onSelectJob }) => (
@@ -60,7 +61,7 @@ const JobRow: React.FC<{
         }}
     >
         <div className="job-history-item__header">
-            <span className="job-history-item__type">{job.job_type}</span>
+            <span className="job-history-item__type">{job.label || job.job_type}</span>
             <div className="job-history-item__actions">
                 <span className={`job-history-item__status-pill status-pill--${job.status}`}>
                     {job.status}
@@ -105,9 +106,12 @@ export const JobHistoryList: React.FC<JobHistoryListProps> = ({
 
     const currentTime = now ?? new Date();
     const tonightRows = useMemo(() => {
-        const pinnedIds = new Set(pinnedJobs.map((job) => job.id));
-        const tonightJobs = jobs.filter((job) => !pinnedIds.has(job.id) && isFromCurrentNight(job, currentTime));
-        return [...pinnedJobs, ...tonightJobs];
+        const pinned = pinnedJobs.filter(isListedJob);
+        const pinnedIds = new Set(pinned.map((job) => job.id));
+        const tonightJobs = jobs.filter(
+            (job) => !pinnedIds.has(job.id) && isListedJob(job) && isFromCurrentNight(job, currentTime),
+        );
+        return [...pinned, ...tonightJobs];
         // currentTime changes every render when `now` is not given; the inputs that matter are listed.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [jobs, pinnedJobs, now]);

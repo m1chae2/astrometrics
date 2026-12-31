@@ -13,7 +13,7 @@ The Observation Manager plans a night of imaging, starts it and shows how it goe
 
 ## 1. Plan the targets
 
-The Observations tab lists the targets the app picked first, then your own. A *suggestion* is a target whose image would gain from more time, with the exposures to take. It has the chip Suggested, and keeps it after you accept or change it.
+The Observations tab lists the targets the app picked first, then your own. A *suggestion* is a target whose image would gain from more time, with the exposures to take. It asks for the time until one more hour would make faint stars less than 5% clearer, at most 3 hours and what fits in the night. It has the chip Suggested, and keeps it after you accept or change it.
 
 1. Look for a target in the list. Each row says when tonight the target can be observed, such as All night, Until 8:04 PM or Not tonight, and how long its exposures take. The arrow shows the exposures.
 2. For a target that is not listed, click Add Target and type its name. Pick it from the list, or choose the entry marked New to look it up and add it. If the name cannot be found, the box asks for its sky coordinates, RA and Dec.
@@ -80,7 +80,7 @@ The telescope computer works through the schedule by itself, so it keeps going i
 
 **Pause, skip or end.** Use Pause, Next target, Stop and Park in the title bar ([Buttons](#buttons)). After Stop, the telescope keeps following the sky. Click Park when you want it at rest.
 
-**Check the frames.** Last Image shows the newest frame. Image Quality judges it, and a value in yellow is off. A card also counts frames with a problem, such as 3 clouded.
+**Check the frames.** Last Image shows the newest frame. Image Quality judges it, and a value in yellow is off. A card also counts frames with a problem and names it, such as 2 clouded, 1 stretched. Click the count to open the pictures, with those first. Until a stack judges a picture, its Status column says Clouded, Stretched, Out of focus or Drifting.
 
 **Check the weather.** The Weather panel shows the clouds from sunset to sunrise. Dark blue is a clear hour, gray is a cloudy one, and a hatched part has no forecast. A thin red line marks the present time, and an outline marks the time of the selected target. Below it, a bar shows when the Moon is up. If moonlight is likely to spoil the selected target, the text gives its distance from the Moon.
 
@@ -88,7 +88,11 @@ The forecast comes from [Open-Meteo](https://open-meteo.com/), under the CC BY 4
 
 ## 5. Take the darks
 
-If darks are planned, they are taken last, once for all targets. The telescope parks, and the Darks card reads Cover the telescope, then press Resume.
+You can plan darks in two ways. Tick Add missing darks on a target (step 2), or click Add Darks in the title bar of the Observation Schedule. Add Darks needs no target: type the exposure length and the count, then click Add. The app uses the gain and offset, two camera settings, of your newest frames. A night may hold darks and no target at all.
+
+The Darks card lists the darks of the night, with equal ones counted once. Click a line to change or remove it. A Start takes only the darks that the library does not have yet. Darks from Add Darks that are still missing when the night is over, at noon, move to the next night by themselves, until all are taken or you remove them.
+
+Darks are taken last, once for all targets. With no target, Start goes straight to them. The telescope parks, and the Darks card reads Cover the telescope, then press Resume.
 
 1. Cover the telescope, so that no light reaches the camera.
 2. Click Resume.
@@ -123,7 +127,7 @@ A card shows one chip at a time, the most important one. A row in the list can s
 | Too low, No filter, No position | The target could not be taken: it stays too low, the filter wheel lacks its filter, or its place in the sky is not known |
 | Skipped | You left the target with Next target. Start does not take it again tonight |
 | Not downloaded | The frames are taken, but some are still on the telescope computer |
-| Incomplete, Done | Frames are missing, or all are there |
+| Incomplete, Done | Frames are missing, or all are there. An entry with only darks is Done when the library has them all |
 | Not taken | On the Darks card: the night ended without the darks |
 
 ## Buttons
@@ -135,13 +139,15 @@ A card shows one chip at a time, the most important one. A row in the list can s
 | Next target | Ends the current target for tonight, after you confirm. After the last target, the telescope parks |
 | Stop | Ends the session and the current frame at once, after you confirm. The telescope keeps following the sky. Frames not yet taken stay planned |
 | Park | Ends the session and parks the telescope, its rest position, without asking. If parking is not safe, the telescope stops where it is |
+| Add Darks | Plans dark frames for tonight, with or without a target |
 | ✕ on a card | Moves the target back to Observations, after you confirm |
+| ✕ on the Darks card | Takes all dark frames out of tonight, after you confirm |
 | ✕ on a row | Deletes your plan, after you confirm. On a suggestion, it hides the suggestion until the stack of the target changes |
 | Test Image | Takes one frame of the selected target with the values in the Image Planner |
 
 ## Image Quality values
 
-The word at the top sums up the frame: Good, Clouds, Trailed, Drifting or Out of focus. A dash means that a value is not known.
+The word at the top sums up the frame: Good, Clouds, Trailed, Drifting or Out of focus. A dash means that a value is not known. A dark has no stars to measure, so the panel stays empty.
 
 | Value | What it tells you |
 | --- | --- |

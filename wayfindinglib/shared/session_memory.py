@@ -87,6 +87,9 @@ class SessionMemory:
     """Set while the app stops the night, when every job looks given up."""
     darks_starting: bool = False
     """Set while darks alone are being started: connect, park, wait."""
+    holds_darks: bool = False
+    """Whether darks wait to be taken or are being taken, as last seen. The
+    planner then keeps tonight's plan as it is, also with no target."""
     focus_retried: bool = False
     """Set once the focus tool has worked again after the sentence in
     `focus_message`."""
@@ -120,6 +123,9 @@ class SessionMemory:
     """By send id, the observations of each sequence file (`sent.json`)."""
     connecting: bool = False
     """Set while Ekos's devices are connected for a night about to be sent."""
+    ekos_lock: threading.Lock = field(default_factory=threading.Lock)
+    """Held while Ekos is opened and its devices are connected, so that two
+    callers never do it at once."""
     job_counts: dict[str, tuple[str, int, int]] = field(default_factory=dict)
     """By sequence file of the present send: target id, frames asked, taken."""
     sequences: dict[str, Any] = field(default_factory=dict)

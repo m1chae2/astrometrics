@@ -201,7 +201,7 @@ Each object also says when it is within the altitude limits of the telescope. It
 
 The other part of `wayfinder` is `observatory`: the devices, how they did on past nights, and carrying out a night's schedule.
 
-The library also suggests what to photograph. `suggest` writes at most one suggested observation for each target, with the exposures to take, the reason, and how much of the noise one more hour removes. The most useful come first with `order_by="gain"`.
+The library also suggests what to photograph. `suggest` writes at most one suggested observation for each target, with the exposures to take, the reason, and how much of the noise one more hour removes. The exposures are those still worth taking, until one more hour would make faint stars less than 5% clearer, at most 3 hours. The most useful come first with `order_by="gain"`.
 
 ```python
 suggested = wayfinder.planner.suggest("2026-12-22")
@@ -234,6 +234,8 @@ schedule = planner.schedules.create("2026-12-22", [first, again])
 An observation takes its first picture as soon as the sky is fully dark, and the telescope moves to it before that. Give `timing` and `timing_at` to take its first picture no earlier than a time, or to have it finished by one. The second is an estimate from what the exposures need, and nothing is cut off at that time. `missing_calibration` lists the dark and flat rows that your library lacks for it, ready to be added to its plan.
 
 `planner.schedules.arrange()` puts tonight's schedule in the order that looks through the least air, or builds one from your planned observations and the suggestions.
+
+A night can also hold calibration frames of its own, with no target. So far these can only be dark frames: `planner.schedules.update(schedule, calibration=[ExposureRequest(frame_type="DARK", exposure_s=600, count=20)])`. The list replaces the one before it. A gain or offset left out is that of your camera's newest light frame. `schedules.get` then says in `calibration_taken` how many frames of each row are taken. Those still missing after the night move on to the next one when `planner.suggest` runs, as it does by itself in the app. Read the session status first, or nothing moves: the library must know that no darks are still being taken.
 
 While a session runs, the library refuses to change tonight's schedule or an observation in it, from a script as well as from the app: the telescope already has the plan. Other observations can still be changed. A fixed time that has passed or falls in daylight is refused too, as is a filter that is not set up.
 
@@ -314,7 +316,7 @@ In a stack, the headline is `limiting_magnitude`. A stack of spectra has no star
 | `frame_star_width_px` | The usual star width in the frames that went in. Compare it with `star_width_px`. |
 | `limiting_magnitude` | The faintest star the stack shows clearly. A larger number is fainter. Add exposure to go deeper. |
 | `noise_fraction` | How grainy the background is, as a share of the brightness of some reference stars. Lower is better. Compare only stacks of the same target. |
-| `noise_over_predicted` | How much noise the stack has, compared with the noise its frames should give. Near 1 is as expected. Above about 1.6, more frames barely help: check the flats and darks. |
+| `noise_over_predicted` | How much noise the stack has, compared with the noise its frames should give. Near 1 is as expected. Above about 1.4, most of the noise stays however many frames you add: check the flats and darks. |
 | `star_width_px` | How sharp the stack is. Much wider than in the frames means the frames did not line up well. |
 | `effective_exposure_s` | How much exposure the stack is really worth after poor frames counted for less. Compare it with `stack.exposure_s`. |
 | `matched_star_count` | How many stars agreed with the Gaia catalog. Very few means the position is less certain. |

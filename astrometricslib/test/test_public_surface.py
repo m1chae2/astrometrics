@@ -331,6 +331,7 @@ SUB_API_MEMBERS = {
         "check_frames",
         "compare",
         "measure_noise_curve",
+        "predict_signal_to_noise",
         "record_sensor_noise",
         "run",
     },

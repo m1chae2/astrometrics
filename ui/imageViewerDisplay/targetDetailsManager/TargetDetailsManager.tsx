@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { fetchTargetObject, sendTargetToPhone, fetchTargetFrameHeader, fetchTargetFiles } from '../../common/services/targetService';
+import { fetchStackSummary } from '../../common/services/imaging/stackReviewService';
 import { reportError } from '../../common/utils/reportError';
 import { newestStack } from '../../common/hooks/targetListFiltering';
 import { getTargetsUpdatedVersion } from '../../common/utils/targetsUpdatedVersion';
@@ -31,16 +32,102 @@ export interface TargetDetailsManagerProps {
   onDeleteTarget?: () => void;
   /** FITS path of the picture the Image Viewer shows; Send to Phone sends the JPEG beside it. The target's newest picture when omitted. */
   picturePath?: string | null;
+  /** The stack behind the shown picture, whose exposure and frames are listed. The newest stack when omitted. */
+  stackPath?: string | null;
   /** True when the whole right column is folded to a thin strip. */
   collapsed?: boolean;
   /** Called with the new fold state when the Information title or the strip is clicked. */
   onCollapsedChange?: (collapsed: boolean) => void;
 }
 
+/** A frame as far as the list of frames needs it. */
+interface ListedFrame {
+  filter?: string | { name?: string } | null;
+  exposure_s?: number | string | null;
+}
+
+/**
+ * Gives the name a filter is listed under. Pictures with no filter are "Light".
+ *
+ * @param filter The filter of a frame or a stack.
+ * @returns The name.
+ */
+const filterLabel = (filter: ListedFrame['filter']): string => {
+  const name = typeof filter === 'object' ? filter?.name : filter;
+  return !name || name.toUpperCase() === 'NONE' ? 'Light' : name;
+};
+
+/**
+ * Counts frames by filter and exposure time.
+ *
+ * @param frames The frames, each with its own count.
+ * @returns One group per filter, the longest exposures first.
+ */
+const groupFrames = (frames: (ListedFrame & { count?: number })[]): FrameFilterGroup[] => {
+  const counts: Record<string, Record<number, number>> = {};
+  for (const frame of frames) {
+    const exposure = Number(frame.exposure_s);
+    if (!(exposure > 0)) continue;
+    const byExposure = (counts[filterLabel(frame.filter)] ??= {});
+    const rounded = Math.round(exposure);
+    byExposure[rounded] = (byExposure[rounded] ?? 0) + (frame.count ?? 1);
+  }
+  return Object.entries(counts).map(([filterName, byExposure]) => ({
+    filterName,
+    exposures: Object.entries(byExposure)
+      .sort(([first], [second]) => Number(second) - Number(first))
+      .map(([duration, count]) => ({ duration: Number(duration), count })),
+  }));
+};
+
+/**
+ * Lists the frames that are in a stack. The stack's summary names each exposure time and its
+ * count. When the summary does not add up to the stack's own frame count (an old stack, or a job
+ * that made several), only that count is given.
+ *
+ * @param targetId The target.
+ * @param stack The stack.
+ * @returns The groups, empty when the stack's frames are not known.
+ */
+const stackFrameGroups = async (targetId: string | undefined, stack: StackTransfer): Promise<FrameFilterGroup[]> => {
+  const total = stack.frames_stacked;
+  if (total == null) return [];
+  const summary = targetId && stack.created_at && stack.stacked_image
+    ? await fetchStackSummary(targetId, stack.stacked_image).catch(() => null)
+    : null;
+  const used = (summary?.exposure_groups ?? []).filter((group) => !group.left_out_reason);
+  if (used.reduce((sum, group) => sum + Number(group.frames_stacked), 0) === total && total > 0) {
+    return groupFrames(used.map((group) => (
+      { filter: stack.filter, exposure_s: group.exposure_s, count: Number(group.frames_stacked) }
+    )));
+  }
+  return [{ filterName: filterLabel(stack.filter), exposures: [], frameCount: total }];
+};
+
+/**
+ * Lists the pictures the library holds of a target that has no stack.
+ *
+ * @param targetId The target.
+ * @param target The target's record.
+ * @returns The groups.
+ */
+const libraryFrameGroups = async (
+  targetId: string | undefined, target: { frames?: ListedFrame[] },
+): Promise<FrameFilterGroup[]> => {
+  const own = groupFrames(Array.isArray(target.frames) ? target.frames : []);
+  if (own.length > 0 || !targetId) return own;
+  try {
+    const answer = await fetchTargetFiles(targetId);
+    return groupFrames(Array.isArray(answer?.files) ? answer.files as ListedFrame[] : []);
+  } catch {
+    return [];
+  }
+};
+
 /**
  * Manager component for target details.
  * Orchestrates fetching target data, parsing FITS headers for exposure times,
- * grouping frames by filter, and sending the target's picture to a phone.
+ * listing the frames of the shown stack by filter, and sending the target's picture to a phone.
  *
  * @param props - TargetDetailsManagerProps controlling the currently viewed target and edit handlers.
  */
@@ -53,6 +140,7 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
   onSaveTarget,
   onDeleteTarget,
   picturePath = null,
+  stackPath = null,
   collapsed = false,
   onCollapsedChange,
 }) => {
@@ -66,11 +154,17 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
   const [dec, setDec] = useState<string>('');
 
   const cacheRef = useRef<Map<string, unknown>>(new Map());
+  // Counts the readings, so that a slow answer about an earlier choice is dropped.
+  const readingRef = useRef(0);
   const cacheVersionRef = useRef<number>(getTargetsUpdatedVersion());
 
   const updateTargetState = React.useCallback(async (obj: any) => {
-    // The equipment shown is the one the newest stack was made with.
-    const stack = newestStack<StackTransfer>(obj.stacks);
+    const reading = ++readingRef.current;
+    const isOutdated = (): boolean => reading !== readingRef.current;
+    // The equipment, exposure and frames are those of the stack on screen, else of the newest one.
+    const stacks: StackTransfer[] = obj.stacks ?? [];
+    const stack = stacks.find((candidate) => stackPath && candidate.stacked_image === stackPath)
+      ?? newestStack<StackTransfer>(stacks);
     setCamera(stack?.camera ?? '');
     setTelescope(stack?.telescope ?? '');
     setKind(obj.kind ?? null);
@@ -84,60 +178,12 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
     onCatalogIdChange?.(idVal);
     onCommonNameChange?.(commonVal);
 
-    // Compute frame counts grouped by filter name and exposure duration
-    const groupsMap: Record<string, Record<number, number>> = {};
-
-    const processFrameList = (frameList: any[]) => {
-      for (const frame of frameList) {
-        let filterName = 'Light';
-        if (frame.filter) {
-          if (typeof frame.filter === 'string') {
-            filterName = frame.filter;
-          } else if (typeof frame.filter === 'object' && frame.filter.name) {
-            filterName = frame.filter.name;
-          }
-        }
-        if (!filterName || filterName.toUpperCase() === 'NONE') {
-          filterName = 'Light';
-        }
-
-        const exp = typeof frame.exposure_s === 'number' ? frame.exposure_s : parseFloat(String(frame.exposure_s));
-        if (!isNaN(exp) && exp > 0) {
-          const roundedExp = Math.round(exp);
-          if (!groupsMap[filterName]) {
-            groupsMap[filterName] = {};
-          }
-          groupsMap[filterName][roundedExp] = (groupsMap[filterName][roundedExp] || 0) + 1;
-        }
-      }
-    };
-
-    if (Array.isArray(obj.frames) && obj.frames.length > 0) {
-      processFrameList(obj.frames);
-    }
-
-    if (Object.keys(groupsMap).length === 0 && selectedTarget) {
-      try {
-        const res = await fetchTargetFiles(selectedTarget);
-        if (res && Array.isArray(res.files)) {
-          processFrameList(res.files);
-        }
-      } catch {
-        // Ignore fetchTargetFiles error
-      }
-    }
-
-    const parsedFilterGroups: FrameFilterGroup[] = Object.entries(groupsMap).map(([filterName, expMap]) => ({
-      filterName,
-      exposures: Object.entries(expMap)
-        .sort(([expA], [expB]) => Number(expB) - Number(expA))
-        .map(([expStr, count]) => ({
-          duration: Number(expStr),
-          count,
-        })),
-    }));
-
-    setFilterGroups(parsedFilterGroups);
+    // With a stack, the frames are the ones in it. Without one, they are every picture in the library.
+    const groups = stack
+      ? await stackFrameGroups(selectedTarget, stack)
+      : await libraryFrameGroups(selectedTarget, obj);
+    if (isOutdated()) return;
+    setFilterGroups(groups);
 
     const processedPath = stack?.stacked_image;
 
@@ -161,6 +207,7 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
       }
     }
 
+    if (isOutdated()) return;
     if (exptimeSec === null || exptimeSec === 0) {
       const exp = obj.exposure_s ?? obj.total_exposure ?? 0;
       exptimeSec = typeof exp === 'number' ? exp : parseFloat(String(exp)) || 0;
@@ -179,7 +226,7 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
     } catch {
       // Ignore cache.
     }
-  }, [selectedTarget]);
+  }, [selectedTarget, stackPath]);
 
   useEffect(() => {
     // Clear the cache when targets were updated elsewhere in the app. This is

@@ -37,7 +37,8 @@ from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import AstrometricsError, NotFoundError
 from astrometricslib.parameters import resolve_parameter
 from wayfindinglib.models.planning.observation import ExposureRequest, FrameType
-from wayfindinglib.models.planning.stored_plan import ObservationRun, StoredObservation
+from wayfindinglib.models.planning.stored_plan import ObservationRun, StoredObservation, StoredSchedule
+from wayfindinglib.shared.calibration_matching import same_dark
 from wayfindinglib.shared.capture_overheads import EXPOSURE_MATCH_SECONDS
 
 __all__ = [
@@ -484,6 +485,50 @@ class TargetFrameReader:
         """The science library handle."""
         return self._astrometrics
 
+    def list_darks(self) -> list[FrameRecord]:
+        """List the library's dark frames, once for each reader.
+
+        Returns
+        -------
+        darks : `list` [`FrameRecord`]
+            The frames.
+
+        Notes
+        -----
+        Raises what the library raises when they cannot be listed, so that a
+        caller who must not take "none" for an answer can tell.
+        """
+        if self._darks is None:
+            self._darks = list(self._astrometrics.calibration.frames.query(kind="dark"))
+        return self._darks
+
+    def own_darks_taken(self, schedule: StoredSchedule, row: ExposureRequest) -> int:
+        """Count the frames taken of a row of a night's own darks.
+
+        A night whose darks were dealt with keeps what it took. A row carried
+        over from earlier nights counts the darks since the first of them,
+        without those they kept, so also ones that are downloaded late. Any
+        other row counts as a dark row of a plan does.
+
+        Parameters
+        ----------
+        schedule : `StoredSchedule`
+            The night's stored schedule.
+        row : `ExposureRequest`
+            A row of its ``calibration``.
+
+        Returns
+        -------
+        count : `int`
+            The frames, at most the row's count.
+        """
+        if schedule.calibration_moved_on is not None:
+            return row.count
+        carried = next((item for item in schedule.carried_calibration if same_dark(item.row, row)), None)
+        if carried is None:
+            return min(self.darks_taken(schedule.night, row), row.count)
+        return min(max(self.darks_taken(carried.since_night, row) - carried.credited, 0), row.count)
+
     def darks_taken(self, night: str, row: ExposureRequest) -> int:
         """Count the library's darks that fill a dark row of a night.
 
@@ -501,14 +546,13 @@ class TargetFrameReader:
             day) at the row's exposure, and its gain, offset and binning where
             both the row and the frame name them.
         """
-        if self._darks is None:
-            try:
-                self._darks = list(self._astrometrics.calibration.frames.query(kind="dark"))
-            except (AttributeError, AstrometricsError, OSError) as error:
-                logger.debug("The darks could not be listed: %s", error)
-                self._darks = []
+        try:
+            darks = self.list_darks()
+        except (AttributeError, AstrometricsError, OSError) as error:
+            logger.debug("The darks could not be listed: %s", error)
+            darks = self._darks = []
         count = 0
-        for frame in self._darks:
+        for frame in darks:
             capture = frame.capture
             length = _number(capture.exposure_s)
             taken_on = night_of_frame(frame)

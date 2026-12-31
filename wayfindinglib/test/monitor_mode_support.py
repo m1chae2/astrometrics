@@ -50,13 +50,19 @@ COMMAND_TOOL_CLASSES = frozenset({"actuate", "safe-stop"})
 included because the stops (`mount.stop`, `guiding.stop`) are commands the
 user wants refused in monitor mode (decision of 2026-10-24, issue #95)."""
 
-ALLOWED_IN_MONITOR_MODE = frozenset({"observatory_equipment_connect"})
+ALLOWED_IN_MONITOR_MODE = frozenset({
+    "observatory_equipment_connect",
+    "observatory_equipment_connect_after_start",
+})
 """Commands that are not refused in monitor mode.
 
 The app sends nothing at all in monitor mode, not even a device setting or a
 stop (owner's decision of 2026-12-22, issue #185, which replaced the one of
 2026-10-24). Connect is not refused, but it only opens the connection to
 listen and switches no device on (see `test_indi_reads_send_nothing.py`).
+Connecting after a start is not refused either, because it then only returns:
+it is asked every few seconds, and monitor mode is not an error
+(`observation/execution/test/test_ekos_auto_connect.py`).
 """
 
 ALLOWED_RPC_IN_MONITOR_MODE: frozenset[str] = frozenset()

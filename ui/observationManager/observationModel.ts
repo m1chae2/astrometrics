@@ -177,6 +177,80 @@ export function hasExposures(observation: Observation): boolean {
 }
 
 /**
+ * Says whether an observation plans dark frames and nothing else. No picture of its target is planned, so
+ * it has no card in the Execution Queue: the Darks card shows its rows.
+ * @param observation The observation.
+ * @return True when it has rows and every one is a dark row.
+ */
+export function isDarksOnly(observation: Observation): boolean {
+    const rows = observation.plan?.exposures ?? [];
+    return rows.length > 0 && rows.every((row) => row.frame_type === FrameType.DARK);
+}
+
+/** Says whether a plan row takes the dark frames of one of the night's merged dark rows. */
+function isSameDark(row: ExposureRequest, dark: DarkRow): boolean {
+    return row.frame_type === FrameType.DARK && row.exposure_s === dark.exposure_s
+        && (row.gain ?? null) === (dark.gain ?? null) && (row.offset ?? null) === (dark.offset ?? null)
+        && (row.binning ?? null) === (dark.binning ?? null);
+}
+
+/**
+ * Finds the plan row behind a row of the Darks card, so that it can be edited there. An observation that
+ * plans only darks comes first, for it has no card of its own; then the one that asks for the most frames.
+ * An observation whose plan is fixed is left out.
+ * @param dark One of the night's merged dark rows.
+ * @param observations Tonight's observations.
+ * @return The observation and the place of the row in its plan, or null when no such row can change.
+ */
+export function darkRowSource(
+    dark: DarkRow, observations: Observation[]
+): { observation: Observation; index: number } | null {
+    const found = observations.filter((observation) => !observation.is_plan_fixed).flatMap((observation) => (
+        (observation.plan?.exposures ?? []).flatMap((row, index) => (
+            isSameDark(row, dark) ? [{ observation, index, count: row.count }] : []
+        ))
+    ));
+    found.sort((first, second) => (
+        Number(isDarksOnly(second.observation)) - Number(isDarksOnly(first.observation)) || second.count - first.count
+    ));
+    return found.length > 0 ? { observation: found[0].observation, index: found[0].index } : null;
+}
+
+/** Says whether two settings agree: equal, or one of them not named. */
+const agrees = (first: number | null | undefined, second: number | null | undefined) => (
+    (first ?? null) === null || (second ?? null) === null || first === second
+);
+
+/**
+ * Says whether a dark row asks for the frames of one of the night's merged dark rows: the same exposure,
+ * and a gain, offset and binning that agree where both name them. The backend merges the night's own
+ * darks by this rule.
+ * @param row A dark row of the night's own, or of an observation.
+ * @param dark One of the night's merged dark rows.
+ * @return True when the row is part of it.
+ */
+export function isOfDarkLine(row: ExposureRequest, dark: DarkRow): boolean {
+    return row.exposure_s === dark.exposure_s && agrees(row.gain, dark.gain)
+        && agrees(row.offset, dark.offset) && agrees(row.binning, dark.binning);
+}
+
+/**
+ * Says whether a line of the Darks card is changed among the night's own darks, not in an observation's
+ * plan: it has a row there, and no observation that can change asks for more.
+ * @param dark One of the night's merged dark rows.
+ * @param observations Tonight's observations.
+ * @param ownDarks The night's own dark rows.
+ * @return True when the line's own rows are the ones to change.
+ */
+export function isOwnDarkLine(dark: DarkRow, observations: Observation[], ownDarks: ExposureRequest[]): boolean {
+    const own = ownDarks.filter((row) => isOfDarkLine(row, dark));
+    if (own.length === 0) return false;
+    const source = darkRowSource(dark, observations);
+    const asked = source ? source.observation.plan?.exposures?.[source.index]?.count ?? 0 : 0;
+    return Math.max(...own.map((row) => row.count)) >= asked;
+}
+
+/**
  * Formats the time of the progress read for the strip header, as local clock time.
  * @param readAt When the package was read, in milliseconds since 1970. 0 when it was not read yet.
  * @return Text such as "22:41", or null when it was not read yet.
@@ -250,6 +324,8 @@ export function darkLines(rows: DarkRow[]): string[] {
 export interface ExposureLine {
     text: string;
     index: number;
+    /** True for a line that cannot be changed while others can. */
+    isFixed?: boolean;
 }
 
 /**

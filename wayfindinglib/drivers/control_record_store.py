@@ -32,6 +32,7 @@ earlier) in local time.
 
 from __future__ import annotations
 
+import bisect
 import json
 import logging
 import math
@@ -668,10 +669,14 @@ class ControlRecordStore:
         """Build tracking attempts for the targets imaged during a night.
 
         For each target with frames taken that night, the night's guiding
-        samples near the frames become attempts that carry the guiding
-        drift as the offset. A target imaged without guiding samples gets
-        one zero-offset attempt per frame, so the night view still shows
-        when it was tracked.
+        samples taken on it become attempts that carry the guiding drift as
+        the offset. A sample named for the target is its own. A sample named
+        for another of the targets is that one's. A sample with no name (or a
+        name no target has, for a target with no sample of its own name)
+        belongs to the target when it was taken during one of its visits: a
+        stretch of its frames with no sign of another target in between. A
+        target imaged without guiding samples gets one zero-offset attempt per
+        frame, so the night view still shows when it was tracked.
 
         Parameters
         ----------
@@ -701,9 +706,9 @@ class ControlRecordStore:
                 (session_id, *_night_bounds(str(session_id))),
             )
 
-        attempts: list[dict[str, Any]] = []
+        imaged: list[tuple[Target, list[float]]] = []
         for target in targets:
-            frame_times = [
+            frame_times = sorted(
                 started
                 for started in (
                     frame.capture.started_at.timestamp()
@@ -711,17 +716,37 @@ class ControlRecordStore:
                     if frame.capture.started_at is not None
                 )
                 if every_night or datetime.fromtimestamp(started - 43200).strftime("%Y-%m-%d") == session_id
+            )
+            if frame_times and target.sky is not None:
+                imaged.append((target, frame_times))
+
+        imaged_names = {_target_name_key(target.id) for target, _ in imaged}
+        row_names = [_target_name_key(sample.get("target_name")) for sample in guiding_rows]
+        # Every moment the telescope is known to have been on a target.
+        sightings = sorted(
+            [(time, _target_name_key(target.id)) for target, times in imaged for time in times]
+            + [
+                (sample["timestamp"], name)
+                for sample, name in zip(guiding_rows, row_names, strict=True)
+                if name in imaged_names
             ]
-            if not frame_times:
-                continue
-            if target.sky is None:
-                continue
+        )
+
+        attempts: list[dict[str, Any]] = []
+        for target, frame_times in imaged:
             target_ra_deg, target_dec_deg = float(target.sky.ra.deg), float(target.sky.dec.deg)
-            first, last = min(frame_times), max(frame_times)
+            own_name = _target_name_key(target.id)
+            visits = _visits(frame_times, [time for time, name in sightings if name != own_name])
+            has_own_samples = own_name in row_names
             matched = [
                 sample
-                for sample in guiding_rows
-                if sample.get("target_name") == target.id or first - 60 <= sample["timestamp"] <= last + 60
+                for sample, name in zip(guiding_rows, row_names, strict=True)
+                if name == own_name
+                or (
+                    name not in imaged_names
+                    and not (name and has_own_samples)
+                    and any(first - 60 <= sample["timestamp"] <= last + 60 for first, last in visits)
+                )
             ]
             if matched:
                 for sample in matched:
@@ -1251,6 +1276,46 @@ def _guiding_sample_rows(samples: list[dict[str, Any]]) -> list[tuple[Any, ...]]
             sample.get("source") or "unverified",
         ))
     return rows
+
+
+def _target_name_key(name: str | None) -> str:
+    """Reduce a target's name so that its spellings match.
+
+    The mount may write "M31" where the library has "M 31".
+
+    Returns
+    -------
+    key : `str`
+        The name without spaces and underscores, in lower case. Empty for
+        no name.
+    """
+    return "".join((name or "").replace("_", " ").split()).casefold()
+
+
+def _visits(frame_times: list[float], elsewhere: list[float]) -> list[tuple[float, float]]:
+    """Split a target's frames into visits.
+
+    Parameters
+    ----------
+    frame_times : `list` [`float`]
+        When the target's frames began, oldest first. Must not be empty.
+    elsewhere : `list` [`float`]
+        When the telescope was on another target, oldest first.
+
+    Returns
+    -------
+    visits : `list` [`tuple` [`float`, `float`]]
+        The first and last frame time of each visit, oldest first.
+    """
+    visits = [(frame_times[0], frame_times[0])]
+    for time in frame_times[1:]:
+        first, last = visits[-1]
+        next_elsewhere = bisect.bisect_right(elsewhere, last)
+        if next_elsewhere < len(elsewhere) and elsewhere[next_elsewhere] < time:
+            visits.append((time, time))
+        else:
+            visits[-1] = (first, time)
+    return visits
 
 
 def _tracking_attempt(

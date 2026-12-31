@@ -123,8 +123,8 @@ class Alignment(BaseModel):
 
     ``attempts`` holds the plate solves made on the target. ``time_series``
     holds every measured offset: those solves, and the guide star's offsets
-    while the target was photographed. A gap of more than two hours starts a
-    new run.
+    while the target was photographed. Each visit to the target is a run of
+    its own; a gap of more than two hours also starts a new run.
 
     Jitter is the root-mean-square (RMS) scatter of the offsets around the
     run's own average offset, so a deliberate framing offset is not counted
@@ -161,7 +161,7 @@ class Alignment(BaseModel):
     elapsed_s: float = Field(
         ...,
         alias="elapsedS",
-        description="Time spent tracking, summed over runs (gaps excluded).",
+        description="Time spent tracking, summed over runs. The time between visits is not counted.",
     )
     time_series: list[AlignmentTrackPoint] = Field(
         default_factory=list, alias="timeSeries", description="Every offset, oldest first."

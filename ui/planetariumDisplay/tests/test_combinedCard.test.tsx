@@ -33,6 +33,9 @@ const object = {
   has_spectra: false, has_photometry: false,
 };
 
+/** The word "Frames" means pictures, so the card must not use it for tracking readings. */
+const PICTURE_WORD = /frames/i;
+
 /** Renders with a query client, as the cards use one. */
 function wrap(ui: React.ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -53,7 +56,7 @@ describe('combined card for the same target', () => {
     expect(within(card).getAllByRole('button', { name: 'Close panel' })).toHaveLength(1);
     expect(within(card).getByText('Alignment')).toBeTruthy();
     expect(within(card).getByText('ALIGNED')).toBeTruthy();
-    expect(within(card).getByText('Tracking Dispersion (RMS)')).toBeTruthy();
+    expect(within(card).getByText('Tracking error (RMS)')).toBeTruthy();
     await userEvent.setup().click(within(card).getByRole('button', { name: 'Close panel' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -81,9 +84,31 @@ describe('single-content cards', () => {
   it('shows only the alignment when no object matches', () => {
     const source = { ...object, id: 'sess-m31', name: 'Sync: M 31', type: 'alignment', alignmentSession: session };
     wrap(<AlignmentPointCard source={source as any} observerLocation={null} onClose={vi.fn()} />);
-    expect(screen.getByText('1103 Frames')).toBeTruthy();
+    expect(screen.getByText('1103 tracking readings')).toBeTruthy();
     expect(screen.getByText('Altitude / Azimuth')).toBeTruthy();
     expect(screen.queryByText('Alignment')).toBeNull();
+  });
+});
+
+describe('the tracking numbers', () => {
+  /** The time, the error and the readings are named plainly, with DEC in capitals. */
+  it('keeps the numbers in the card', () => {
+    wrap(<PlanetariumInfoCard source={object as any} observerLocation={null} onClose={vi.fn()} alignment={{ session }} />);
+    const card = screen.getByRole('dialog');
+    expect(within(card).getByText('Time tracked').nextElementSibling?.textContent).toBe('1h 0m');
+    expect(within(card).getByText('Tracking readings').nextElementSibling?.textContent).toBe('1103');
+    expect(within(card).getByText('DEC drift').nextElementSibling?.textContent).toContain('+0.20');
+    expect(within(card).queryByText('RA drift')).toBeNull();
+    expect(within(card).getByText('\u0394RA / \u0394DEC RMS')).toBeTruthy();
+    expect(card.textContent).not.toMatch(PICTURE_WORD);
+    expect(card.textContent).not.toContain('Dec ');
+  });
+
+  /** A plate solve that failed is named as a problem. */
+  it('counts the failed plate solves', () => {
+    const failed = { ...session, attempts: [{ status: 'failed' }, { status: 'aligned' }] } as unknown as PlacedAlignment;
+    wrap(<PlanetariumInfoCard source={object as any} observerLocation={null} onClose={vi.fn()} alignment={{ session: failed }} />);
+    expect(screen.getByText('Failed plate solves').nextElementSibling?.textContent).toBe('1');
   });
 });
 

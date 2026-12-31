@@ -15,15 +15,6 @@ export const STAR_HIT_RADIUS_PX = 18;
 /** Extra hit-box margin (px) added around a target marker's radius. */
 export const TARGET_HIT_MARGIN_PX = 8;
 
-/** Alt-axis sampling step (deg) for the TrackingRiskOverlay heatmap dome. */
-export const TRACKING_RISK_ALT_STEP_DEG = 10;
-
-/** Az-axis sampling step (deg) for the TrackingRiskOverlay heatmap dome. */
-export const TRACKING_RISK_AZ_STEP_DEG = 15;
-
-/** Off-screen margin (px) beyond which a TrackingRiskOverlay heatmap quad is skipped entirely. */
-export const TRACKING_RISK_OFFSCREEN_MARGIN_PX = 80;
-
 /** Radius (px) of the plate-solve sync point reticle drawn by AlignmentOverlay. */
 export const ALIGNMENT_RETICLE_RADIUS_PX = 8;
 

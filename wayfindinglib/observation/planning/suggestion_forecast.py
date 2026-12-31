@@ -1,9 +1,9 @@
 """Purpose: Work out what more pictures of a target would gain.
 
 Description: `SuggestionForecast` answers, for one target, whether to suggest
-it, with which exposures, and by how much one hour would lower the noise of
-its stack. The science library makes the forecast (`stack_frames`). This
-module adds what depends on the night:
+it, with which exposures, and how much one more hour would help its stack. The
+science library makes the forecast and owns the rule for when more time is
+worth it (`stack_frames`). This module adds what depends on the night:
 
 * **When the target is clear.** `NightSky` finds the longest time a target is
   above the telescope's limits while the night is dark. A target that is not
@@ -15,24 +15,31 @@ module adds what depends on the night:
   downloads, dithers and refocusing take time (`capture_overheads`).
 
 A target is judged by the stack made with the setup in use, because the new
-frames go into that one. The exposures asked for are as much again as the
-stack holds, or what fits into the clear time of the night if that is less.
+frames go into that one. The exposure asked for is the smallest of three:
+
+* what is still worth it: the frames after which one more hour makes faint
+  stars less than 5% clearer (the library's ``more_time_helps``);
+* the most one suggestion asks for (`MOST_SUGGESTED_HOURS`);
+* what fits into the clear time of the night.
+
+The reason is written in the words of the app's "Do more frames help?" chart.
 
 Never suggested: stars and bodies of the solar system, comets, calibration
-folders, asteroid searches, and a stack whose noise barely falls with more
-time. A target that lacks data gets no answer, which leaves its suggestion as
-it is.
+folders, asteroid searches, and a stack that one more hour would not make 5%
+clearer. A target that lacks data gets no answer, which leaves its suggestion
+as it is.
 """
 
 import hashlib
 import json
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from itertools import groupby
+from typing import Any
 
 import astropy.units as u
 from astropy.coordinates import AltAz, SkyCoord
@@ -40,7 +47,6 @@ from astropy.time import Time
 
 from astrometricslib import CaptureSetting, FilterType, Target, Telescope
 from astrometricslib.parameters import (
-    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -59,7 +65,6 @@ from wayfindinglib.observation.planning.night_window import resolve_night_window
 from wayfindinglib.observation.planning.planning_context import PlanningContext, current_night
 from wayfindinglib.observation.planning.schedule_reading import with_night_times
 from wayfindinglib.observation.planning.stack_frames import (
-    BEST_CASE_TEXT,
     CHECK_CALIBRATION_TEXT,
     StackFrames,
     forecast_exposures,
@@ -99,29 +104,22 @@ _NEVER_SUGGESTED = {
 """The kinds of target (`TargetObjectType` values) that are left out."""
 
 
-NOISE_RANGE_HALF_WIDTH = TunedParameter(
-    name="wayfinding.noise_range_half_width",
-    default=5.0,
-    unit="percent",
-    description="A forecast of less noise is shown as a range this many points to each side of it.",
+MOST_SUGGESTED_HOURS = TunedParameter(
+    name="wayfinding.most_suggested_exposure_hours",
+    default=3.0,
+    unit="hours",
+    description="The most exposure one suggestion asks for.",
     role=ParameterRole.RECOMMENDATION,
     source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("NGC 7331", "M 81"),
+    kind=HardcodedKind.METHOD_CHOICE,
 )
-"""On 2026-12-25 the forecast was within 5 points in 13 of 19 cases on real
-stacks."""
+"""The most exposure one suggestion asks for. It is about the longest run on
+one target in one night so far with the ZWO ASI533MM Pro: 3.1 hours, with a
+median of 0.7 hours over 24 target-nights. Design estimate."""
 
-SMALL_NOISE_GAIN = TunedParameter(
-    name="wayfinding.small_noise_gain",
-    default=7.0,
-    unit="percent",
-    description="A forecast under this much less noise is said to be under 10 percent.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-)
+_SEARCH_LIMIT_S = 1000 * HOUR.total_seconds()
+"""A search for where more time stops being worth it gives up here. With no
+leftover noise that point is near 10 hours, so it is never reached."""
 
 
 class Verdict(StrEnum):
@@ -265,7 +263,7 @@ def _is_star(target: Target) -> bool:
 
 
 def _duration_text(seconds: float) -> str:
-    """Write a duration for the reason of a suggestion.
+    """Write a duration as the app writes the length of a plan.
 
     Parameters
     ----------
@@ -275,9 +273,124 @@ def _duration_text(seconds: float) -> str:
     Returns
     -------
     text : `str`
-        Minutes below two hours (``"35 min"``), else hours (``"3.5 h"``).
+        Such as ``"35 min"``, ``"3 h"`` or ``"1 h 44 min"``.
     """
-    return f"{seconds / 60.0:.0f} min" if seconds < 7200.0 else f"{seconds / 3600.0:.1f} h"
+    minutes = max(1, math.floor(seconds / 60.0 + 0.5))
+    if minutes < 60:
+        return f"{minutes} min"
+    hours, rest = divmod(minutes, 60)
+    return f"{hours} h" if rest == 0 else f"{hours} h {rest} min"
+
+
+def _worthwhile_frame_count(helps_after: Callable[[int], bool], frame_s: float) -> int | None:
+    """Give the fewest more frames after which one more hour is not worth it.
+
+    The rule itself is the science library's. The gain of an hour only gets
+    smaller as exposure is added, so the search doubles its step and then
+    halves the gap.
+
+    Parameters
+    ----------
+    helps_after : `~collections.abc.Callable`
+        Whether one more hour still helps after so many more frames.
+    frame_s : `float`
+        The length of one frame, in seconds.
+
+    Returns
+    -------
+    frame_count : `int` or `None`
+        At least 1. `None` when the end is not found.
+    """
+    low, high = 0, 1
+    while helps_after(high):
+        if high * frame_s > _SEARCH_LIMIT_S:
+            return None
+        low, high = high, high * 2
+    while high - low > 1:
+        middle = (low + high) // 2
+        low, high = (middle, high) if helps_after(middle) else (low, middle)
+    return high
+
+
+def _clearer_words(hour_gain: float) -> str:
+    """Write how much clearer one more hour makes a stack.
+
+    Parameters
+    ----------
+    hour_gain : `float`
+        0.07 is 7%.
+
+    Returns
+    -------
+    words : `str`
+        Such as ``"7%"`` or ``"less than 1%"``.
+    """
+    percent = math.floor(100.0 * hour_gain + 0.5)
+    return "less than 1%" if percent < 1 else f"{percent}%"
+
+
+def _reason(
+    hour_gain: float,
+    *,
+    subject: str,
+    at_best: bool,
+    worth_s: float | None,
+    asked_s: float,
+    now_s: float,
+) -> str:
+    """Write the reason of a suggestion, in the words of the app's chart.
+
+    Parameters
+    ----------
+    hour_gain : `float`
+        How much clearer one more hour of exposure makes the stack.
+    subject : `str`
+        What becomes clearer, such as ``"faint stars"``.
+    at_best : `bool`
+        `True` when the noise that stays is not known.
+    worth_s : `float` or `None`
+        The exposure still worth adding, in seconds.
+    asked_s : `float`
+        The exposure the suggestion asks for, in seconds.
+    now_s : `float`
+        The exposure the stack has, in seconds.
+
+    Returns
+    -------
+    reason : `str`
+        What an hour gives, how much is worth it, and what the stack has.
+    """
+    lead = "At best, one" if at_best else "One"
+    parts = [f"{lead} more hour makes {subject} {_clearer_words(hour_gain)} clearer."]
+    if worth_s is not None:
+        then = " then" if at_best else ""
+        night = "" if asked_s >= worth_s else f", {_duration_text(asked_s)} of it in one night"
+        parts.append(f"About {_duration_text(worth_s)} more is{then} worth it{night}.")
+    parts.append(f"It has {_duration_text(now_s)} now.")
+    return " ".join(parts)
+
+
+def _enough_cause(hour_gain: float, *, subject: str, at_best: bool) -> str:
+    """Write why more time is no longer worth it.
+
+    Parameters
+    ----------
+    hour_gain : `float`
+        How much clearer one more hour of exposure makes the stack.
+    subject : `str`
+        What becomes clearer.
+    at_best : `bool`
+        `True` when the noise that stays is not known.
+
+    Returns
+    -------
+    cause : `str`
+        One sentence, the same as the app's chart says.
+    """
+    hour = "at best, one" if at_best else "one"
+    clearer = _clearer_words(hour_gain)
+    only = "" if clearer.startswith("less") else "only "
+    return f"More time barely helps now: {hour} more hour makes {subject} {only}{clearer} clearer."
 
 
 class NightSky:
@@ -618,21 +731,38 @@ class SuggestionForecast:
             The answer for this stack.
         """
         configuration_id, filter_name = stack.stack.configuration_id, stack.stack.filter
-        if stack.more_time_helps is False:
-            doubled = forecast_exposures(
+
+        def forecast(count: int, exposure_s: float, sky_rate: float | None = None) -> Any:
+            """Ask what more exposures would do for this stack.
+
+            Returns
+            -------
+            forecast : `StackForecast`
+                The forecast, under the sky of the stack's own frames unless
+                another is given.
+            """
+            return forecast_exposures(
                 self._astrometrics,
                 target,
-                1,
-                stack.exposure_s,
+                count,
+                exposure_s,
                 configuration_id=configuration_id,
                 filter_name=filter_name,
+                sky_rate_e_per_s_per_px=sky_rate,
             )
-            return Outlook(
-                target.id,
-                Verdict.ENOUGH,
-                "More time barely helps: as much exposure again would give only "
-                f"{noise_words(doubled.noise_ratio)}. {CHECK_CALIBRATION_TEXT}",
-            )
+
+        subject = "the spectrum" if use == "spectroscopy" else "faint stars"
+        noise_ratio = stack.stack.quality.noise_over_predicted
+        at_best = noise_ratio is None
+        # The words speak of an hour of exposure under the stack's own sky, as
+        # the app's chart does.
+        hour_gain = 1.0 / forecast(1, HOUR.total_seconds()).noise_ratio - 1.0
+        if stack.more_time_helps is False:
+            cause = _enough_cause(hour_gain, subject=subject, at_best=at_best)
+            # Above this ratio, most of the noise is the part that stays.
+            if noise_ratio is not None and noise_ratio**2 > 2.0:
+                cause += f" {CHECK_CALIBRATION_TEXT}"
+            return Outlook(target.id, Verdict.ENOUGH, cause)
         length = stack.usual_exposure_s
         setting = dominant_setting([
             frame for frame in stack.frames if frame.capture_setting.exposure_s == length
@@ -645,7 +775,13 @@ class SuggestionForecast:
         )
         refocus_s = resolve_parameter(AUTOFOCUS_RUNS_PER_HOUR).value * overheads.autofocus_seconds
         frames_in_hour = max(1, int((HOUR.total_seconds() - refocus_s) // per_frame_s))
-        count = math.ceil(stack.exposure_s / length)
+        worth_count = _worthwhile_frame_count(
+            lambda more: forecast(more, length).more_time_helps is not False, length
+        )
+        most_s = resolve_parameter(MOST_SUGGESTED_HOURS).value * HOUR.total_seconds()
+        count = max(1, int(most_s // length))
+        if worth_count is not None:
+            count = min(count, worth_count)
         if span is not None:
             available_s = (span.end - span.start).total_seconds()
             needed_s = imaging_clock_seconds(count, length, overheads)
@@ -653,31 +789,17 @@ class SuggestionForecast:
                 count = max(1, int(count * available_s / needed_s))
                 while count > 1 and imaging_clock_seconds(count, length, overheads) > available_s:
                     count -= 1
-        hour, planned = (
-            forecast_exposures(
-                self._astrometrics,
-                target,
-                frames,
-                length,
-                configuration_id=configuration_id,
-                filter_name=filter_name,
-                sky_rate_e_per_s_per_px=self._expected_sky(target, setting, span),
-            )
-            for frames in (frames_in_hour, count)
+        sky_rate = self._expected_sky(target, setting, span)
+        hour, planned = (forecast(frames, length, sky_rate) for frames in (frames_in_hour, count))
+        reason = _reason(
+            hour_gain,
+            subject=subject,
+            at_best=at_best,
+            worth_s=None if worth_count is None else worth_count * length,
+            asked_s=count * length,
+            now_s=stack.exposure_s,
         )
-        thing = "stacked spectrum" if use == "spectroscopy" else "image"
-        more, now = (
-            _duration_text(round(seconds / 60.0) * 60.0) for seconds in (count * length, stack.exposure_s)
-        )
-        # The new exposures are as long as most of the stack's, the case in
-        # which the forecast was found to be close.
-        reason = (
-            f"Another {more} of exposure would give the {thing} {noise_words(planned.noise_ratio)}. "
-            f"It has {now} now."
-        )
-        floor_known = stack.more_time_helps is not None
-        if not floor_known:
-            reason += f" {BEST_CASE_TEXT}"
+        floor_known = not at_best
         magnitude_now = stack.stack.quality.limiting_magnitude
         return Outlook(
             target.id,
@@ -706,31 +828,6 @@ class SuggestionForecast:
             configuration_id=configuration_id,
             stacked_at=stack.stack.created_at,
         )
-
-
-def noise_words(noise_ratio: float) -> str:
-    """Say how much less noise a forecast gives, as a range.
-
-    The forecast is not close enough for one number (see
-    `astrometricslib`'s noise forecast). The apps show the same ranges
-    (``backend/services/observatory/outlook.py``).
-
-    Parameters
-    ----------
-    noise_ratio : `float`
-        The noise afterwards over the noise now.
-
-    Returns
-    -------
-    words : `str`
-        Such as ``"20–30% less noise"``, or ``"under 10% less noise"``.
-    """
-    less = (1.0 - noise_ratio) * 100.0
-    if less < resolve_parameter(SMALL_NOISE_GAIN).value:
-        return "under 10% less noise"
-    side = resolve_parameter(NOISE_RANGE_HALF_WIDTH).value
-    low, high = (int(5 * round((less + step) / 5.0)) for step in (-side, side))
-    return f"{low}–{high}% less noise"
 
 
 def _fingerprint(use: str, stack: StackFrames) -> str:

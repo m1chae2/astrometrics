@@ -157,6 +157,43 @@ def _plain(result: Any) -> Any:
     return result.model_dump(mode="json") if hasattr(result, "model_dump") else result
 
 
+def start_review_job(
+    work: Callable[[], Any], wait_seconds: float, *, job_type: str | None = None, target_id: str | None = None
+) -> StackReviewStart:
+    """Run slow work on a stack as a background job.
+
+    Parameters
+    ----------
+    work : `Callable` [[], `Any`]
+        The work, with no arguments.
+    wait_seconds : `float`
+        How long to wait for it before answering with the job id.
+    job_type : `str`, optional
+        Record the work as a job of this type. Left out, the work records its
+        own job.
+    target_id : `str`, optional
+        The target of that job.
+
+    Returns
+    -------
+    reply : `StackReviewStart`
+        The finished result, or the job to follow.
+    """
+    try:
+        outcome = run_as_background_job(
+            work, grace_period_seconds=wait_seconds, job_type=job_type, target_id=target_id
+        )
+    except RunAbandonedError:
+        # The user cancelled the job. This is a status, not an error.
+        logger.info("The job was cancelled.")
+        return StackReviewStart(status="cancelled")
+    if "result" in outcome:
+        return StackReviewStart(
+            status="completed", job_id=outcome["job_id"], result=_plain(outcome["result"])
+        )
+    return StackReviewStart(status="running", job_id=outcome.get("job_id"))
+
+
 class _QuickReads:
     """The quick stack reads of the service."""
 
@@ -228,17 +265,7 @@ class StackReviewService(_QuickReads):
         reply : `StackReviewStart`
             The finished result, or the job to follow.
         """
-        try:
-            outcome = run_as_background_job(work, grace_period_seconds=self._wait_seconds)
-        except RunAbandonedError:
-            # The user cancelled the job. This is a status, not an error.
-            logger.info("The job was cancelled.")
-            return StackReviewStart(status="cancelled")
-        if "result" in outcome:
-            return StackReviewStart(
-                status="completed", job_id=outcome["job_id"], result=_plain(outcome["result"])
-            )
-        return StackReviewStart(status="running", job_id=outcome.get("job_id"))
+        return start_review_job(work, self._wait_seconds)
 
     def start_preview_remake(
         self,

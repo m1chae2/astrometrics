@@ -963,17 +963,19 @@
   color: var(--text-muted);
 }
 
-.suggestion-row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: 6px var(--space-3);
-  border-top: 1px solid var(--grey-medium, var(--text-darkest));
-  font-size: var(--compact-font-size);
+/* "Do more frames help?" (StackingGainSection): a sentence, its chart and the Measure button. */
+.stacking-gain__sentence {
+  margin: 0;
 }
 
-.suggestion-row__text {
-  color: var(--text-muted);
+.stacking-gain__plot {
+  height: var(--stacking-gain-plot-height);
+}
+
+.stacking-gain__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 /* -------------------------------------------------------------------------- */

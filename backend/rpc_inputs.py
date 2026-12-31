@@ -59,6 +59,7 @@ from backend.services.processing.ingestion_service import IngestionService
 from backend.services.processing.job_history_service import JobHistoryService
 from backend.services.processing.quality_measurement_service import QualityMeasurementService
 from backend.services.processing.stack_review_service import StackReviewService
+from backend.services.processing.stacking_gain_service import StackingGainService
 
 __all__ = ["SERVICE_CLASSES", "RpcInput", "check_inputs", "describe_inputs", "handler_function"]
 
@@ -94,6 +95,7 @@ SERVICE_CLASSES: dict[str, type] = {
     "settings_service": SettingsService,
     "skyline_map_service": SkylineMapService,
     "stack_review_service": StackReviewService,
+    "stacking_gain_service": StackingGainService,
     "stellar_service": StellarService,
     "sync_service": SyncService,
     "target_imaging_executor": TargetImagingExecutor,

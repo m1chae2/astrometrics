@@ -642,6 +642,7 @@ protected_modules = [
     "wayfindinglib.observation.execution.**",
 ]
 allowed_importers = [
+    "wayfindinglib.api.observatory.equipment",
     "wayfindinglib.api.observatory.guiding",
     "wayfindinglib.api.observatory.imaging",
     "wayfindinglib.api.observatory.mount",

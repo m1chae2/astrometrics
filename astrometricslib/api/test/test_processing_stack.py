@@ -259,6 +259,14 @@ def test_predict_chooses_the_frames_a_run_would_stack(
     assert record.stacked_with is None
 
 
+@pytest.mark.parametrize("wrong", [0.0, -60.0, float("nan")])
+def test_predicting_refuses_an_exposure_that_is_not_above_zero(library: tuple, wrong: float) -> None:
+    """A curve is only drawn for real exposures."""
+    pipelines, _ = library
+    with pytest.raises(InvalidArgumentError, match="above 0"):
+        pipelines.stacking.predict_signal_to_noise(make_luminance_target(), [600.0, wrong])
+
+
 def test_check_frames_refuses_what_a_run_would_refuse_without_reading_a_frame() -> None:
     """The public frame check gives the records back, or raises with counts."""
     target = make_target()

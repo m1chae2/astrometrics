@@ -256,6 +256,7 @@
   --star-card-label-width: 84px;   /* the label column of the star card's slider rows */
   --collapsed-strip-width: 36px;     /* a folded column's strip (CollapsibleColumn) */
   --star-card-plot-height: 150px;  /* the preferred height of the star card's plot */
+  --stacking-gain-plot-height: 250px;  /* the chart of "Do more frames help?" */
 
   /* Named translucent surfaces (white or black over the panel color). */
   --surface-subtle: rgba(255, 255, 255, 0.04);    /* card header at rest */

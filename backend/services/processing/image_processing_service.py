@@ -17,6 +17,10 @@ from backend.services.error_logging import log_failure
 from backend.services.infrastructure.base_service import BaseBackgroundService
 from backend.services.processing.equipment_choice import frames_for_selection
 from backend.services.processing.stack_review_service import abandon_preview_job, is_preview_job_running
+from backend.services.processing.stacking_gain_service import (
+    abandon_measurement_job,
+    is_measurement_job_running,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -113,11 +117,18 @@ class ImageProcessingService(BaseBackgroundService):
             active = self._job_service.get_jobs_for_target(target_id, job_type="stacking", status="running")
         return {"processing": len(active) > 0}
 
-    def cancel_processing_jobs(self, target_id: str) -> CancelProcessingResult:
-        """Cancel active stacking jobs and picture remakes for a target.
+    def cancel_processing_jobs(self, target_id: str, job_id: str | None = None) -> CancelProcessingResult:
+        """Cancel a target's stacking jobs, picture remakes and measurements.
 
         A job that runs in another process is left alone and reported, since
         this process cannot stop it.
+
+        Parameters
+        ----------
+        target_id : `str`
+            The target.
+        job_id : `str`, optional
+            Cancel only this job.
 
         Returns
         -------
@@ -130,11 +141,19 @@ class ImageProcessingService(BaseBackgroundService):
         if not self._job_service:
             return {"status": "none", "message": "No jobs are tracked."}
         active = []
-        for job_type in ("stacking", "preview"):
+        for job_type in ("stacking", "preview", "diagnostics"):
             for status in ("started", "running"):
                 active.extend(
                     self._job_service.get_jobs_for_target(target_id, job_type=job_type, status=status)
                 )
+        # Of the "diagnostics" jobs, only a stacking gain measurement of this
+        # process can be stopped here; a frame check runs to its end.
+        active = [
+            job
+            for job in active
+            if (job_id is None or job.id == job_id)
+            and (job.job_type != "diagnostics" or is_measurement_job_running(job.id))
+        ]
 
         cancelled = False
         reasons: list[str] = []
@@ -151,6 +170,14 @@ class ImageProcessingService(BaseBackgroundService):
                     logger.info("Cancelled the picture remake of %s.", target_id)
                     cancelled = True
                     continue
+            if job.job_type == "diagnostics":
+                # As above: the cancel is final in the job list first.
+                self._job_service.update_job(
+                    job.id, status="cancelled", progress=0, status_message="Cancelled by user"
+                )
+                abandon_measurement_job(job.id)
+                cancelled = True
+                continue
             outcome = self.cancel_processing(job.id)
             if outcome["cancelled"] or outcome["own_process"]:
                 # A job of this process is marked cancelled even if its

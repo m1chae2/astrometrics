@@ -10,6 +10,7 @@ kept for the night they belong to.
 import logging
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -24,7 +25,12 @@ from wayfindinglib.data_access.site_profile_reader import (
     require_observer_location,
 )
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
-from wayfindinglib.models.planning.observation import ExpectedTimes, Observation, ObservationTiming
+from wayfindinglib.models.planning.observation import (
+    ExpectedTimes,
+    ExposureRequest,
+    Observation,
+    ObservationTiming,
+)
 from wayfindinglib.models.planning.observation_schedule import (
     ObservationSchedule,
     ScheduleEvent,
@@ -48,6 +54,8 @@ from wayfindinglib.observation.planning.start_time import SET_START_RESERVE_S, m
 from wayfindinglib.observation.planning.target_rise import lowest_altitude_deg
 from wayfindinglib.observation.planning.target_sky import TargetSky, night_sky
 from wayfindinglib.observation.planning.visibility_report import SIDEREAL_DAY_HOURS, SIDEREAL_RATE
+from wayfindinglib.shared.calibration_matching import same_dark
+from wayfindinglib.shared.frame_sharing import TargetFrameReader
 from wayfindinglib.shared.observation_reading import current_night, run_is_live
 from wayfindinglib.shared.run_progress import RunProgress
 from wayfindinglib.shared.sun_check import Visit, targets_near_sun
@@ -302,17 +310,26 @@ def _floors(
     return {key: memory.sent_floors.setdefault(key, value) for key, value in floors.items()}
 
 
-def _darks_s(observations: list[Observation]) -> tuple[float, float]:
+def _darks_s(
+    observations: list[Observation], own_darks: Sequence[tuple[ExposureRequest, int]] = ()
+) -> tuple[float, float]:
     """Add up the dark frames of a night, as the session takes them.
 
     Equal rows are taken once, with the largest count asked for.
+
+    Parameters
+    ----------
+    observations : `list` [`Observation`]
+        The night's observations, for their dark rows.
+    own_darks : `~collections.abc.Sequence` [`tuple`], optional
+        The night's own dark rows, each with the frames taken of it.
 
     Returns
     -------
     total_s, left_s : `float`
         The time of all of them and of those still to take.
     """
-    merged: dict[tuple, tuple[int, int]] = {}
+    merged: dict[tuple, tuple[ExposureRequest, int, int]] = {}
     for observation in observations:
         remaining = observation.remaining
         for index, row in enumerate(observation.plan.exposures):
@@ -322,10 +339,18 @@ def _darks_s(observations: list[Observation]) -> tuple[float, float]:
             # With nothing left to take, every dark of the row is there.
             taken = left.frames_taken if left is not None else row.count
             key = (row.exposure_s, row.gain, row.offset, row.binning)
-            count, had = merged.get(key, (0, 0))
-            merged[key] = (max(row.count, count), max(min(taken, row.count), had))
-    total_s = sum(key[0] * count for key, (count, _had) in merged.items())
-    left_s = sum(key[0] * max(count - had, 0) for key, (count, had) in merged.items())
+            _row, count, had = merged.get(key, (row, 0, 0))
+            merged[key] = (row, max(row.count, count), max(min(taken, row.count), had))
+    entries = list(merged.values())
+    for row, taken in own_darks:
+        place = next((index for index, entry in enumerate(entries) if same_dark(entry[0], row)), None)
+        if place is None:
+            entries.append((row, row.count, min(taken, row.count)))
+            continue
+        first, count, had = entries[place]
+        entries[place] = (first, max(row.count, count), max(min(taken, row.count), had))
+    total_s = sum(row.exposure_s * count for row, count, _had in entries)
+    left_s = sum(row.exposure_s * max(count - had, 0) for row, count, had in entries)
     return total_s, left_s
 
 
@@ -482,9 +507,9 @@ def with_night_times(context: PlanningContext, stored: ObservationSchedule) -> O
     Returns
     -------
     schedule : `ObservationSchedule`
-        A copy with the Sun's and the Moon's times, the picture counts, the
-        events, and each observation's expected times. With no site set, only
-        the counts.
+        A copy with the Sun's and the Moon's times, the picture and dark
+        counts, the events, and each observation's expected times. With no
+        site set, only the counts.
     """
     now = planning_context.utc_now()
     tonight = current_night(now)
@@ -499,6 +524,16 @@ def with_night_times(context: PlanningContext, stored: ObservationSchedule) -> O
         if item.status in ("planned", "running") and item.remaining is not None and item.light_left_s > 0
     ]
     schedule.light_left_s = sum(left_s for _item, left_s in unfinished)
+    own_darks = []
+    if schedule.calibration:
+        # How a row is counted is stored beside it.
+        record = context.butler.read_plan().schedules.get(stored.id)
+        frames = TargetFrameReader(context.astrometrics)
+        own_darks = [
+            (row, 0 if record is None else frames.own_darks_taken(record, row))
+            for row in schedule.calibration
+        ]
+    schedule.calibration_taken = [taken for _row, taken in own_darks]
     schedule.events = []
     site = configured_observer_location(context.config)
     if site is None:
@@ -514,7 +549,7 @@ def with_night_times(context: PlanningContext, stored: ObservationSchedule) -> O
         schedule.dark_start_at = dark.get("dark_start")
         schedule.dark_end_at = dark.get("dark_end")
         schedule.sunrise_at = dark.get("sunrise")
-        if not observations:
+        if not observations and not schedule.calibration:
             return schedule
         progress = _progress(context, observations) if wanted == tonight else RunProgress()
         sky = _sky_of(context, memory, noon, [item.target_id for item in observations])
@@ -557,7 +592,7 @@ def with_night_times(context: PlanningContext, stored: ObservationSchedule) -> O
         item.expected = entry
     if by_day:
         _mark_near_sun(context, site, unfinished, now)
-    schedule.events = _events(observations, unfinished, progress, times, schedule, now)
+    schedule.events = _events(observations, unfinished, progress, times, schedule, now, own_darks)
     return schedule
 
 
@@ -620,6 +655,7 @@ def _events(
     times: dict[str, RunTime],
     schedule: ObservationSchedule,
     now: datetime,
+    own_darks: Sequence[tuple[ExposureRequest, int]] = (),
 ) -> list[ScheduleEvent]:
     """Lay the night out as events in order of time.
 
@@ -649,8 +685,10 @@ def _events(
                 taken.get(item.target_id),
             )
         )
-    total_s, darks_left_s = _darks_s(observations)
-    has_darks = any(str(row.frame_type) == "DARK" for item in observations for row in item.plan.exposures)
+    total_s, darks_left_s = _darks_s(observations, own_darks)
+    has_darks = bool(own_darks) or any(
+        str(row.frame_type) == "DARK" for item in observations for row in item.plan.exposures
+    )
     # In the order they are taken, which need not be that of the schedule.
     order = sorted(
         (item for item, _left_s in unfinished),

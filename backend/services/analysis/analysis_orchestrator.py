@@ -39,6 +39,7 @@ from backend.services.data.stack_kinds import (
 from backend.services.infrastructure.base_service import BaseBackgroundService
 from backend.services.processing.equipment_choice import stack_for_equipment
 from backend.services.processing.job_kinds import STACK_IDENTIFICATION_LOG_PREFIX, is_identification_job
+from backend.services.processing.job_words import failure_sentence
 from backend.services.rpc_protocol import with_python_names
 
 if TYPE_CHECKING:
@@ -905,7 +906,11 @@ class AnalysisOrchestrator(BaseBackgroundService):
                             # was logged with a traceback when it happened,
                             # so here it is only recorded in the reply.
                             logger.debug("Analysis job %s failed.", job.id, exc_info=True)
-                            return {"status": "failed", "job_id": job.id, "error": str(e)}
+                            return {
+                                "status": "failed",
+                                "job_id": job.id,
+                                "error": failure_sentence("analysis", str(e)),
+                            }
 
                 # Not tracked in this process's memory (e.g. no Future was
                 # ever submitted here) -- fall back to the DB-recorded
@@ -920,7 +925,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
                         return with_python_names(stored_result)
                     return {"status": "finished", "job_id": job.id}
                 elif job.status == "failed":
-                    return {"status": "failed", "job_id": job.id, "error": job.message}
+                    error = failure_sentence("analysis", job.message)
+                    return {"status": "failed", "job_id": job.id, "error": error}
                 elif job.status in ("started", "running"):
                     return {"status": "started", "job_id": job.id}
 
@@ -1173,7 +1179,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
                     answer["progress"] = min(1.0, max(0.0, (latest.progress_current or 0) / total))
                     answer["message"] = latest.message
                 elif latest.status == "failed":
-                    answer["error"] = latest.message
+                    answer["error"] = failure_sentence("analysis", latest.message)
             if not answer["running"] and self._astrometry_job_running(target_id):
                 answer["running"] = True
         answer["identification"] = self._identification_for(

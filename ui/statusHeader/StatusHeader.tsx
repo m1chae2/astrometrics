@@ -49,7 +49,9 @@ export const StatusHeader: React.FC = () => {
     ? `, RA ${newestSample.rms_ra.toFixed(2)}″ · Dec ${newestSample.rms_dec.toFixed(2)}″` : '';
   // A guider that calibrates, settles or has lost its star has no error to show.
   const guidingWord = connected && telescopeConnection ? guidingStateWord(telescope?.guiding_state) : null;
-  const guidingValueText = guidingWord ?? (guidingTotal === null ? '—' : `${guidingTotal.toFixed(2)}″`);
+  // Words of the backend about a guider it could not connect after a switch-on.
+  const guidingNote = connected ? telescope?.guiding_note ?? null : null;
+  const guidingValueText = guidingWord ?? (guidingTotal === null ? guidingNote || '—' : `${guidingTotal.toFixed(2)}″`);
   const guidingIsHigh = guidingTotal !== null && telescope?.guiding_level === 'high';
 
   // New frames are copied to this computer after each exposure. Show that
@@ -174,8 +176,10 @@ export const StatusHeader: React.FC = () => {
   const cameraKnown = telescopeOnline && Boolean(cameraStatus) && !/^unknown$/i.test(cameraStatus ?? '');
   const cameraText = cameraKnown ? shownCameraStatus : '—';
   const cameraExposing = cameraKnown && /expos/i.test(displayCameraStatus);
-  // A telescope that is not connected has no tracking state to show.
-  let trackVal = connected !== null && !telescopeOnline ? 'Not connected' : trackingStatus || 'Not Tracking';
+  // A telescope that is not connected has no tracking state to show. After a
+  // switch-on the backend says that it is connecting it, or what is missing.
+  const notConnectedText = (connected && telescope?.connection_note) || 'Not connected';
+  let trackVal = connected !== null && !telescopeOnline ? notConnectedText : trackingStatus || 'Not Tracking';
   if (isFinished) trackVal = 'Finished';
   const isParked = /park/i.test(String(trackVal));
   const notTrackingRegex = /not track|not-tracking|not tracking/i;
@@ -349,7 +353,7 @@ export const StatusHeader: React.FC = () => {
             <span className="header__divider hide-mobile" aria-hidden="true" />
             <div
               className="header__telemetry-item hide-mobile"
-              aria-label={`Guiding RMS ${guidingTotal === null ? 'unavailable' : `${guidingValueText}${guidingSplit}${guidingIsHigh ? ', high' : ''}`}`}
+              aria-label={`Guiding RMS ${guidingTotal === null ? guidingNote || 'unavailable' : `${guidingValueText}${guidingSplit}${guidingIsHigh ? ', high' : ''}`}`}
               role="group"
             >
               <span className="header__telemetry-label" aria-hidden="true">GUIDE</span>

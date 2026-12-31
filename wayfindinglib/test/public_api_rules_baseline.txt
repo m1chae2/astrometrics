@@ -8,3 +8,9 @@
 #
 # Rules: verb, banned-argument(<name>), no-default(<name>), no-return-annotation,
 # return-union, bool-return, unit-suffix(<name>), depth, fold, owner.
+
+# connect_after_start: the owner approved this exact name and signature on
+# 2026-12-30. The callback lets an app show "Connecting" while the call is
+# still at work, which its return cannot say.
+wayfinder.observatory.equipment.connect_after_start: banned-argument(on_connecting)
+wayfinder.observatory.equipment.connect_after_start: verb

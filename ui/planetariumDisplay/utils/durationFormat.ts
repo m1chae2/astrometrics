@@ -1,7 +1,7 @@
 /**
  * @module durationFormat
  * @fileoverview Turns a length of time in seconds into short display text
- * for the alignment overlay and its details card.
+ * for the alignment details card.
  */
 
 /**

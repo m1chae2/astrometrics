@@ -46,11 +46,11 @@ The panel has two tabs, Analysis and Data.
 | Control | Action |
 | --- | --- |
 | Analysis tab, status box | Reads Idle, Processing Active, Processing Successful or Processing Complete. It streams the log of the running job. Cancel stops a running stack |
-| Analysis tab, Recent Jobs | Lists earlier jobs for the target. Click a job to read its log. × dismisses the job after confirmation |
+| Analysis tab, Recent Jobs | Lists your jobs for the target: those of tonight and any that run, with earlier nights on request. Test runs and downloads that the app started by itself are left out; a download that failed is listed. A failed job says why in one sentence and leaves the list once the same work has succeeded. Click a job to read its log in the panel above |
 | Data tab, Stack | Appears when the target has more than one stack. A choice shows that stack and sets the File Browser filters to match |
 | Data tab, Final Stack and Spectral Stack | One row for each stack that exists. Header Info opens its header. View shows it in the FITS Viewer. Below each row, a summary gives how many frames were stacked, the frames set aside or left out and why, and any warnings. For an older stack that has no list of the frames left out, the summary says so, and stacking the target again adds the list. Compare with the previous stack measures the new stack against the one before |
-| Data tab, Suggestion | Appears when the library suggests more exposure for the target. It says how much of the noise one more hour removes. "At best" marks a best case: it is not known whether the noise still falls with more exposure. The [Observation Manager](observation_manager.md#1-plan-the-targets) lists the suggestions for all targets |
-| Data tab, Frame status timeline | Shows when each frame was taken and whether it was included, flagged or set aside |
+| Data tab, Frame status timeline | Shows when each frame was taken and what its Status column says: included, not stacked yet, flagged or set aside |
+| Data tab, Do more frames help? | A chart of how clear faint stars are against the number of frames, with "Worth it" from where one more hour makes them less than 5% clearer. Measure checks the forecast on the frames themselves in a few minutes; color pictures and spectra have no chart |
 | Data tab, Calibration | Complete when every group of light frames has matching darks, flats and bias. Otherwise Frames missing. Hovering over the chip shows a table of the groups |
 
 ## Image Controls

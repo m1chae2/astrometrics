@@ -70,6 +70,7 @@ __all__ = [
     "look",
     "open_guider",
     "planned_exposure",
+    "reach_guider",
     "read_property",
     "sequence_of",
     "state_of",
@@ -539,15 +540,31 @@ def open_guider(context: ControlContext) -> Any:
         no PHD2 to reach.
     """
     try:
-        if context.night_session.open_guider is not None:
-            return context.night_session.open_guider()
-        if context.is_simulated:
-            return None
-        client = context.phd2_client()
-        return None if client is None else client.open_session(timeout_seconds=3.0)
+        return reach_guider(context)
     except (AstrometricsError, OSError) as error:
         logger.debug("The guider could not be reached: %s", error)
         return None
+
+
+def reach_guider(context: ControlContext) -> Any:
+    """Open a connection to the PHD2 that guides, and say when it fails.
+
+    Returns
+    -------
+    session : `PHD2Session` or `None`
+        `None` with the built-in test telescope or with another guider.
+
+    Notes
+    -----
+    Raises `OSError` if PHD2 does not take the connection, and
+    `AstrometricsError` if the guider cannot be set up.
+    """
+    if context.night_session.open_guider is not None:
+        return context.night_session.open_guider()
+    if context.is_simulated:
+        return None
+    client = context.phd2_client()
+    return None if client is None else client.open_session(timeout_seconds=3.0)
 
 
 def close_watch(context: ControlContext) -> None:

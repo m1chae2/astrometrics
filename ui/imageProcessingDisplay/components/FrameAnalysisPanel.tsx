@@ -11,12 +11,13 @@ import { CalibrationLine } from './CalibrationLine';
 import { ImageDetailsManager } from '../imageDetailsManager/ImageDetailsManager';
 import { JobHistoryList } from './JobHistoryList';
 import { StarShapesSummary } from './StarShapesSummary';
+import { StackingGainSection } from './StackingGainSection';
 
 import { useImageProcessingContext } from '../context/ImageProcessingContext';
 import { refreshTarget } from '../../common/services/targetService';
 import { useGroupedFrameStats } from '../hooks/useGroupedFrameStats';
 import { chooseCalibrationScope } from '../utils/calibrationLine';
-import { FrameStatusReport, GroupedFrameStat, ListedStack, StackConfigurationRef } from '../../common/types/backendTypes';
+import { FrameStatusReport, GroupedFrameStat, ListedStack, ProcessingJob, StackConfigurationRef } from '../../common/types/backendTypes';
 import type { FrameStatusInfo } from '../../common/utils/frameStatus';
 import { getMultiOpticStatus } from '../utils/opticSelection';
 import { chooseAnalysisSelection, chooseStageSelection, NO_SOURCE_TO_ANALYZE_REASON, type AnalysisStage } from '../utils/analysisSelection';
@@ -91,12 +92,18 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
     return seconds;
   }, [allFiles, frameReport]);
 
+  // The row last picked in the list: one of an earlier night is in neither of the lists below.
+  const [pickedJob, setPickedJob] = useState<ProcessingJob | null>(null);
+  const handleSelectJob = (job: ProcessingJob) => {
+    setPickedJob(job);
+    onSelectJob(job);
+  };
   // The selected job's own record decides the log panel's header; a running job is looked up live first.
   const selectedJobStatus = useMemo(() => {
     if (!activeJobId) return null;
-    const record = [...(targetActiveJobs ?? []), ...(jobHistory ?? [])].find(job => job.id === activeJobId);
-    return record?.status ?? null;
-  }, [activeJobId, targetActiveJobs, jobHistory]);
+    const known = [...(targetActiveJobs ?? []), ...(jobHistory ?? []), ...(pickedJob ? [pickedJob] : [])];
+    return known.find(job => job.id === activeJobId)?.status ?? null;
+  }, [activeJobId, targetActiveJobs, jobHistory, pickedJob]);
 
   const [activeAnalysisTab, setActiveAnalysisTab] = useState('data');
   // The job history only shows on the Analysis tab, so it is read when that tab is first opened.
@@ -219,6 +226,7 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
                   <ProcessingStatus
                     isProcessing={isProcessing || isAnalyzing}
                     jobStatus={selectedJobStatus}
+                    hasSelectedJob={Boolean(activeJobId)}
                     logLines={logLines}
                     onCancel={isProcessing ? cancelProcessingJob : (isAnalyzing ? cancelAnalysisJob : undefined)}
                     onClear={clearLogs}
@@ -228,7 +236,7 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
                     jobs={jobHistory}
                     pinnedJobs={targetActiveJobs}
                     loading={loadingHistory}
-                    onSelectJob={onSelectJob}
+                    onSelectJob={handleSelectJob}
                     activeJobId={activeJobId}
                   />
                 </>
@@ -255,6 +263,11 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
                     exposureS={exposureS}
                     selectedPath={selectedFile}
                     onSelectFrame={handleSelectFile}
+                  />
+                  <StackingGainSection
+                    targetId={selectedTarget}
+                    stackPath={currentStack && !currentStack.is_spectrum ? currentStack.stacked_image : ''}
+                    refreshKey={`${reloadKey}-${isProcessing ? 'busy' : 'idle'}`}
                   />
                   <CalibrationLine lightFrames={lightStats} scope={calibrationScope} />
                 </>

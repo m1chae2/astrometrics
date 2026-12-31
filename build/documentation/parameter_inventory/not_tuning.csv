@@ -501,6 +501,8 @@ astrometricslib/pipelines/stacking/frame_screening.py,QUALITY_ROWS_WINDOW,Progre
 astrometricslib/pipelines/stacking/frame_screening.py,SET_ASIDE_WINDOW,Progress-bar windows; display only.
 astrometricslib/pipelines/stacking/live_check.py,BACKLOG_THREADS,how many frames are read at once; no effect on a result
 astrometricslib/pipelines/stacking/metrics.py,_context_metric.definition_version,Version number of a metric definition
+astrometricslib/pipelines/stacking/noise_forecast.py,HOUR_S,unit or physical constant
+astrometricslib/pipelines/stacking/noise_forecast.py,hour_still_helps.usual_over_planned_sky,Neutral default: the new sky is the same as the old one
 astrometricslib/pipelines/stacking/noise_forecast.py,noise_ratio_after.usual_over_planned_sky,Neutral default: the new sky is the same as the old one
 astrometricslib/pipelines/stacking/post_processing/aperture_placement.py,APERTURE_SEED,software plumbing
 astrometricslib/pipelines/stacking/post_processing/aperture_size_noise.py,_BOOTSTRAP_SEED,software plumbing
@@ -686,8 +688,6 @@ wayfindinglib/shared/star_definitions.py,EARLIER_STAR_DEFINITION,Metric definiti
 wayfindinglib/shared/star_definitions.py,PRESENT_STAR_DEFINITION,Metric definition version
 wayfindinglib/observation/planning/target_sky.py,CLOSE_MOON_DEG,when a card says the Moon is close; a label on screen and no effect on any choice
 wayfindinglib/observation/planning/target_sky.py,CLOSE_MOON_LIT,when a card says the Moon is close; a label on screen and no effect on any choice
-wayfindinglib/observatory/performance/pointing/tracking_risk.py,DEC_STEP_DEG,Grid spacing for risk map; resolution only
-wayfindinglib/observatory/performance/pointing/tracking_risk.py,HA_STEP_DEG,Grid spacing for risk map; resolution only
 wayfindinglib/observatory/performance/guiding/unguided_mount_error.py,_GRID_OVERSAMPLING,numerical grid resolution
 wayfindinglib/observatory/performance/guiding/unguided_mount_error.py,_MAD_TO_SIGMA,unit or physical constant
 wayfindinglib/observatory/performance/guiding/unguided_mount_error.py,_NOISE_FLOOR_ARCSEC,Division guard for noise-free test data
@@ -1005,3 +1005,15 @@ wayfindinglib/observatory/control/guide_brightness.py,LONGEST_EXPOSURE_S,Input s
 wayfindinglib/observatory/control/guide_brightness.py,PICTURE_WAIT_S,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observatory/control/guide_brightness.py,PHD2_ANSWER_S,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/drivers/indi/camera_driver.py,_PICTURE_POLL_SECONDS,Polling interval of a wait; plumbing
+wayfindinglib/observation/execution/ekos_auto_connect.py,_TRIES,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observation/execution/ekos_auto_connect.py,_FIRST_PAUSE_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observation/execution/ekos_auto_connect.py,_IDLE,Numeric code of an Ekos D-Bus value
+wayfindinglib/observation/execution/ekos_session.py,_PENDING,Numeric code of an Ekos D-Bus value
+wayfindinglib/observation/execution/ekos_session.py,_ERROR,Numeric code of an Ekos D-Bus value
+wayfindinglib/observation/execution/ekos_auto_connect.py,_CLOCK_DIFFERENCE_SECONDS,Input sanity limit
+wayfindinglib/observation/execution/ekos_auto_connect.py,_DEVICE_WAIT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observation/execution/ekos_auto_connect.py,_DEVICE_FAILED_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observation/execution/ekos_auto_connect.py,_DEVICE_POLL_SECONDS,Polling interval of a wait; plumbing
+wayfindinglib/observation/execution/ekos_auto_connect.py,_TELESCOPE_BIT,Bit of INDI's DRIVER_INTERFACE value; a fixed code
+wayfindinglib/observation/execution/ekos_auto_connect.py,_CAMERA_BIT,Bit of INDI's DRIVER_INTERFACE value; a fixed code
+wayfindinglib/observation/execution/ekos_auto_connect.py,_GUIDER_CONNECT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"

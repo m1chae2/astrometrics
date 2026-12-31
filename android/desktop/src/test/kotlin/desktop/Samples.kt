@@ -5,6 +5,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import org.astrometrics.remote.desktop.wire.AppJob
 import org.astrometrics.remote.desktop.wire.CapabilityDelegation
 import org.astrometrics.remote.desktop.wire.CapturedFrames
 import org.astrometrics.remote.desktop.wire.DarkRow
@@ -12,7 +13,6 @@ import org.astrometrics.remote.desktop.wire.DelegationPolicy
 import org.astrometrics.remote.desktop.wire.ExposureRequest
 import org.astrometrics.remote.desktop.wire.HandoffState
 import org.astrometrics.remote.desktop.wire.JobQueryResult
-import org.astrometrics.remote.desktop.wire.JobSummary
 import org.astrometrics.remote.desktop.wire.LibraryClaimStatus
 import org.astrometrics.remote.desktop.wire.NightEvent
 import org.astrometrics.remote.desktop.wire.Observation
@@ -93,7 +93,9 @@ internal fun observation(id: String, target: String, status: String, fraction: D
 /** A night's schedule with these observations. */
 internal fun schedule(vararg observations: Observation) = ObservationSchedule(
     id = "n", night = "2026-12-25", configurationId = "c", status = "planned", reason = "",
-    observations = observations.toList(), checklist = emptyList(), weather = emptyList(), faults = emptyList(), jobId = null,
+    observations = observations.toList(), calibration = emptyList(), calibrationTaken = null, checklist = emptyList(),
+    weather = emptyList(),
+    faults = emptyList(), jobId = null,
     createdAt = "", revision = 0, moon = null, lightFrames = 0, lightFramesTaken = 0, lightLeftS = 0.0,
     nightStartsUtc = null, sunsetUtc = null, darkStartsUtc = null, darkEndsUtc = null, sunriseUtc = null,
     nightDarks = emptyList(), nightEvents = emptyList(),
@@ -121,7 +123,7 @@ private val idleTelescope = TelescopeStatus(
 )
 
 /** A report of the desktop. */
-internal fun systemState(processing: List<JobSummary> = emptyList(), alerts: List<SystemAlert>? = null) = SystemState(
+internal fun systemState(processing: List<AppJob> = emptyList(), alerts: List<SystemAlert>? = null) = SystemState(
     telescope = idleTelescope,
     processing = processing,
     health = emptyMap(),
@@ -130,15 +132,26 @@ internal fun systemState(processing: List<JobSummary> = emptyList(), alerts: Lis
     session = null,
 )
 
-internal fun job(type: String, status: String, target: String? = "M 1", id: String = "7", message: String = "") = JobSummary(
+/** The names the desktop gives the kinds of job used here. */
+private val JOB_LABELS = mapOf(
+    "analysis" to "Analysis",
+    "diagnostics" to "Check",
+    "ingestion" to "Import",
+    "reindex" to "Library reindex",
+    "remote_sync" to "Download",
+    "stacking" to "Stacking",
+)
+
+internal fun job(type: String, status: String, target: String? = "M 1", id: String = "7", message: String = "") = AppJob(
     id = id, jobType = type, targetId = target, status = status, progressDone = 0, progressTotal = 0, message = message,
     createdAt = null, updatedAt = null, completedAt = null, isActive = true, looksStale = false, idleMin = null,
     inputMetrics = null, outputMetrics = null, logFilePath = null, pipelineVersion = null, libraryVersion = null,
     parameters = emptyMap(), cameraProfile = null, catalogs = emptyMap(),
+    kind = null, label = JOB_LABELS[type] ?: type, isListed = type != "diagnostics", errorDetail = null,
 )
 
 /** The answer of jobs:query for one job. */
-internal fun jobQuery(job: JobSummary) = JobQueryResult(
+internal fun jobQuery(job: AppJob) = JobQueryResult(
     detail = "summary", note = "", count = null, offset = null, truncated = null, jobs = null, job = job,
     logLines = null, logLinesTotal = null, logLinesShown = null, inputMetrics = null, outputMetrics = null,
     warnings = null, checkCount = null, checksNotRunCount = null, parameterDefaults = null,

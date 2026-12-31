@@ -1038,7 +1038,6 @@ def get_limits(context: ControlContext) -> EquipmentLimits | None:
         # The field is for one axis: the same limit, shared over two axes.
         | {"guiding_rms_arcsec": None if total_limit is None else total_limit / math.sqrt(2.0)},
         refocus_interval_c=refocus,
-        tracking_risk=envelope.tracking_risk,
         notes=notes,
     )
 

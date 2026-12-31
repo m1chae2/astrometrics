@@ -6,20 +6,25 @@ the state is read again after a restart. A stand-in observatory takes the
 library's place.
 """
 
+import asyncio
 import contextlib
 import threading
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
 from astrometricslib import AppConfiguration, FilterType
 from astrometricslib.exceptions import ConflictError, HardwareError, PermissionDeniedError
 from astrometricslib.jobs import registered_job
+from backend.container import container
+from backend.routers import rpc_router
 from backend.services.observatory import plan_service, session_rules, target_imaging_executor
 from backend.services.observatory.session_rules import (
     SessionState,
+    connects_device,
     is_locked_command,
     session_actions,
     session_phase,
@@ -32,6 +37,7 @@ from backend.services.observatory.target_imaging_executor import (
     _LibraryRun,
     _picture_step,
 )
+from backend.services.observatory.telescope_service import TelescopeService
 from wayfindinglib.api.observatory import Observatory
 
 
@@ -215,6 +221,85 @@ def test_a_running_session_refuses_a_command(method: str, params: dict[str, Any]
     assert refusal.value.details == {"session_locked": True}
 
 
+_CONNECT = {"device": "Camera", "name": "CONNECTION", "value": "On", "element": "CONNECT"}
+"""The write of the Connect button."""
+
+
+@pytest.mark.parametrize(
+    ("method", "params"),
+    [
+        ("telescope:set_indi_property", {**_CONNECT, "element": "DISCONNECT"}),
+        ("telescope:set_indi_property", {**_CONNECT, "value": "Off"}),
+        ("telescope:set_indi_property", {**_CONNECT, "name": "CCD_COOLER"}),
+        ("telescope:set_indi_property", {**_CONNECT, "device": ""}),
+        ("telescope:slew_coordinates", _CONNECT),
+        (
+            "library:call",
+            {"library": "wayfinder", "path": "observatory.equipment.set_device_property"},
+        ),
+    ],
+)
+def test_only_the_connect_write_counts_as_one(method: str, params: dict[str, Any]) -> None:
+    """Anything else that looks like it stays locked."""
+    assert connects_device(method, params) is None
+    assert connects_device("telescope:set_indi_property", _CONNECT) == "Camera"
+
+
+@pytest.mark.parametrize(
+    ("state", "connection", "change", "is_allowed"),
+    [
+        ("running", "Off", {}, True),
+        ("paused", "Off", {}, True),
+        ("running", "On", {}, False),
+        ("paused", "On", {}, False),
+        ("running", "Off", {"element": "DISCONNECT"}, False),
+        ("running", "Off", {"name": "CCD_TEMPERATURE"}, False),
+    ],
+)
+def test_a_session_lets_only_a_dropped_device_be_connected(
+    monkeypatch: pytest.MonkeyPatch,
+    state: str,
+    connection: str,
+    change: dict[str, str],
+    is_allowed: bool,
+) -> None:
+    """Through the real dispatch: the command runs, or is refused."""
+    executor = _executor(_Observatory(state))
+    executor.get_status()
+    camera = {
+        "DRIVER_INFO": {"elements": {"DRIVER_INTERFACE": "6"}},
+        "CONNECTION": {"elements": {"CONNECT": connection}},
+    }
+    library = SimpleNamespace(
+        get_status=lambda *, parts: SimpleNamespace(device_properties={"Camera": camera})
+    )
+    service = TelescopeService(wayfinder=SimpleNamespace(observatory=library, astrometrics=MagicMock()))
+    ran: list[str] = []
+
+    async def execute(method: str, params: dict[str, Any]) -> bool:
+        """Stand in for the handler, and keep what ran.
+
+        Returns
+        -------
+        result : `bool`
+            `True`.
+        """
+        await asyncio.sleep(0)
+        ran.append(method)
+        return True
+
+    monkeypatch.setattr(container, "target_imaging_executor", executor)
+    monkeypatch.setattr(container, "telescope_service", service)
+    monkeypatch.setattr(rpc_router.rpc_registry, "execute", execute)
+
+    outcome = asyncio.run(rpc_router.dispatch_rpc("telescope:set_indi_property", {**_CONNECT, **change}))
+
+    assert ran == (["telescope:set_indi_property"] if is_allowed else [])
+    assert (outcome.error is None) is is_allowed
+    if not is_allowed:
+        assert outcome.error.code == "conflict"
+
+
 def test_a_running_session_takes_a_refocus() -> None:
     """Refocus waits for the picture and goes on, so it is not locked."""
     executor = _executor(_Observatory())
@@ -268,6 +353,25 @@ def test_a_session_out_of_reach_stays_locked() -> None:
     observatory.state = "offline"
     state = executor.get_status()
     assert (state["state"], state["controls_locked"], state["can"]["park"]) == ("offline", True, True)
+
+
+@pytest.mark.parametrize(
+    ("state", "phase"),
+    [
+        ("running", "running"),
+        ("pausing", "running"),
+        ("paused", "paused"),
+        ("stopping", "closing"),
+        ("idle", None),
+        ("done", None),
+    ],
+)
+def test_the_equipment_watch_hears_where_the_session_stands(state: str, phase: str | None) -> None:
+    """Nothing is told before the first read; a stop is a closing down."""
+    executor = _executor(_Observatory(state))
+    assert executor.night_phase() is None
+    executor.get_status()
+    assert executor.night_phase() == phase
 
 
 def test_skip_reaches_the_library_only_for_a_night_on_the_telescope() -> None:

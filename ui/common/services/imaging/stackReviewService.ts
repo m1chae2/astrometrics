@@ -1,9 +1,10 @@
 /**
  * @file stackReviewService.ts
  * @description Calls the backend for the checks a person can run on a finished stack: making the
- * preview picture again, reading why frames were set aside, and reading the warnings a stack
- * raised. The slow checks (the preview remake, the stack comparison and the frame check) start a
- * background job; the answer is the result, or the job to follow.
+ * preview picture again, reading why frames were set aside, reading the warnings a stack raised,
+ * and asking whether more frames still help it. The slow checks (the preview remake, the stack
+ * comparison, the frame check and the stacking gain measurement) start a background job; the
+ * answer is the result, or the job to follow.
  */
 
 import { callBackend } from '../backendApi';
@@ -19,6 +20,7 @@ import type {
     FrameCheck,
     StackReviewStart,
     StackSummary,
+    StackingGain,
 } from '../../types/backendTypes';
 
 /** The event the image viewer listens for, so it reads a rewritten picture again. */
@@ -270,4 +272,26 @@ export async function startStackCheck(targetId: string, imageFiles: string[]): P
 export function stackPredictionOf(job: ProcessingJob): FrameCheck | null {
     const stored = job.output_metrics?.result;
     return stored ? (stored as FrameCheck) : null;
+}
+
+/**
+ * Reads whether more frames still help one stack: the sentence and the chart, from stored numbers.
+ * @param targetId The target.
+ * @param stackPath The file of the stack.
+ * @return The answer. A stack that shows nothing has an empty sentence and no chart.
+ */
+export async function fetchStackingGain(targetId: string, stackPath: string): Promise<StackingGain> {
+    return callBackend('processing:stacking_gain', { target_id: targetId, stack_path: stackPath }, { silent: true });
+}
+
+/**
+ * Starts measuring, from the frames of one stack, how much clearer faint stars get as frames are added.
+ * @param targetId The target.
+ * @param stackPath The file of the stack.
+ * @return The job to follow, or the result when it finished at once.
+ */
+export async function startStackingGainMeasurement(targetId: string, stackPath: string): Promise<StackReviewStart> {
+    // Silent: the panel shows the error beside the button, so no second message pops up.
+    return callBackend(
+        'processing:measure_stacking_gain', { target_id: targetId, stack_path: stackPath }, { silent: true });
 }

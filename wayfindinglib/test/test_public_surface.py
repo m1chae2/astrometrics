@@ -96,7 +96,13 @@ OBSERVATORY_GROUPS = {
     "imaging": {"capture", "stop", "set_filter", "move_focuser", "refocus"},
     "guiding": {"start", "stop", "capture", "measure_brightness"},
     "safety": {"set_mode"},
-    "equipment": {"connect", "get_settings", "update_settings", "set_device_property"},
+    "equipment": {
+        "connect",
+        "connect_after_start",
+        "get_settings",
+        "update_settings",
+        "set_device_property",
+    },
     "remote": {"query_folders", "query_files", "download_frames", "download_logs"},
     "performance": {"get", "query", "get_limits"},
 }

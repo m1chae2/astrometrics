@@ -9,6 +9,7 @@ The two classes add the chip to the library's records in what the backend
 sends. They keep the library's names, so the TypeScript types keep them too.
 """
 
+import math
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any, Literal
@@ -24,9 +25,11 @@ __all__ = [
     "ObservationChip",
     "ObservationSchedule",
     "add_chips",
+    "end_by",
     "label_observation",
     "label_schedule",
     "night_start",
+    "stretch_end",
 ]
 
 type ChipTone = Literal["error", "warning", "info", "ok", "neutral"]
@@ -105,7 +108,7 @@ class DarkRow(BaseModel):
     gain: int | None = None
     offset: int | None = None
     binning: int | None = None
-    count: int = Field(description="Frames asked for: the largest count of any observation.")
+    count: int = Field(description="Frames asked for: the largest count asked for this setting.")
     frames_taken: int = Field(description="Frames taken tonight.")
 
 
@@ -253,7 +256,8 @@ class ObservationSchedule(LibrarySchedule):
     dark_ends_utc: datetime | None = Field(default=None, description="When full darkness ends.")
     sunrise_utc: datetime | None = Field(default=None, description="When the Sun rises after this night.")
     night_darks: list[DarkRow] = Field(
-        default_factory=list, description="The dark frames of all observations, equal rows merged."
+        default_factory=list,
+        description="The night's own dark frames and those of its observations, equal rows merged.",
     )
     night_events: list[NightEvent] = Field(
         default_factory=list,
@@ -442,8 +446,36 @@ def add_chips(observations: Sequence[Observation]) -> None:
         observation.chip = _chip(observation, observations)
 
 
-def _night_darks(observations: list[LibraryObservation]) -> list[DarkRow]:
+def _same_setting(first: DarkRow, second: Any) -> bool:
+    """Say whether a row of the night's own darks asks for the same dark.
+
+    Returns
+    -------
+    is_same : `bool`
+        Whether the exposures are equal, and gain, offset and binning agree
+        where both rows name them. The session merges them by the same rule.
+    """
+    return math.isclose(first.exposure_s, second.exposure_s) and all(
+        one is None or other is None or one == other
+        for one, other in (
+            (first.gain, second.gain),
+            (first.offset, second.offset),
+            (first.binning, second.binning),
+        )
+    )
+
+
+def _night_darks(
+    observations: list[LibraryObservation], own_darks: Sequence[tuple[Any, int]] = ()
+) -> list[DarkRow]:
     """Merge the dark rows of a night, as the session takes them.
+
+    Parameters
+    ----------
+    observations : `list` [`wayfindinglib.Observation`]
+        The night's observations, for their dark rows.
+    own_darks : `~collections.abc.Sequence` [`tuple`], optional
+        The night's own dark rows, each with the frames taken of it.
 
     Returns
     -------
@@ -471,7 +503,97 @@ def _night_darks(observations: list[LibraryObservation]) -> list[DarkRow]:
                 count=max(row.count, known.count if known else 0),
                 frames_taken=max(min(taken, row.count), known.frames_taken if known else 0),
             )
-    return sorted(merged.values(), key=lambda row: row.exposure_s)
+    rows = list(merged.values())
+    for row, taken in own_darks:
+        found = next((item for item in rows if _same_setting(item, row)), None)
+        if found is None:
+            found = DarkRow(exposure_s=row.exposure_s, count=row.count, frames_taken=0)
+            rows.append(found)
+        found.count = max(found.count, row.count)
+        found.frames_taken = max(found.frames_taken, min(taken, row.count))
+        for name in ("gain", "offset", "binning"):
+            if getattr(found, name) is None:
+                setattr(found, name, getattr(row, name))
+    return sorted(rows, key=lambda row: row.exposure_s)
+
+
+def stretch_end(events: Sequence[Any]) -> datetime | None:
+    """Give when what is under way ends, with all that follows without a wait.
+
+    A wait ends at a set time, so what comes after it ends no sooner when what
+    is before it does.
+
+    Parameters
+    ----------
+    events : `~collections.abc.Sequence`
+        The night's events in running order (`NightEvent`).
+
+    Returns
+    -------
+    end : `datetime` or `None`
+        The latest end before the next wait, of what is not over. The free
+        dark is no work. `None` when nothing has an end.
+    """
+    ends = []
+    for event in events:
+        if event.kind == "gap" and event.state == "next":
+            break
+        if event.kind != "dark" and event.state != "done" and event.end_utc is not None:
+            ends.append(event.end_utc)
+    return max(ends, default=None)
+
+
+def end_by(schedule: ObservationSchedule, end: datetime, most_s: float) -> ObservationSchedule:
+    """Give a schedule in which what is under way ends at a given moment.
+
+    The counts take a picture as not taken until it is saved, so the times hold
+    the whole of the one under way. Everything that follows it without a wait
+    moves by the same amount, and a wait then lasts longer.
+
+    Parameters
+    ----------
+    schedule : `ObservationSchedule`
+        Tonight's schedule as read. It is not changed.
+    end : `datetime`
+        When `stretch_end` of it should be, as the session has it.
+    most_s : `float`
+        The largest move that one picture explains. A larger one is not made.
+
+    Returns
+    -------
+    schedule : `ObservationSchedule`
+        A copy with moved times, or the one given.
+    """
+    found = stretch_end(schedule.night_events)
+    if found is None or not 0 < abs((found - end).total_seconds()) <= most_s:
+        return schedule
+    early = found - end
+    events = [event.model_copy() for event in schedule.night_events]
+    under_way = {event.observation_id for event in events if event.state == "running"}
+    moved = set()
+    for event in events:
+        if event.state == "done":
+            continue
+        is_wait = event.kind == "gap" and event.state == "next"
+        if event.state != "running" and event.start_utc is not None:
+            event.start_utc -= early
+        if is_wait or event.kind == "dark":
+            # It still ends at its own time.
+            event.duration_s += early.total_seconds()
+        elif event.end_utc is not None:
+            event.end_utc -= early
+            moved.add(event.observation_id)
+        if is_wait:
+            break
+    observations = [item.model_copy() for item in schedule.observations]
+    for item in observations:
+        if item.id not in moved:
+            continue
+        if item.expected_end_utc is not None:
+            item.expected_end_utc -= early
+        if item.id not in under_way and item.expected_start_utc is not None:
+            item.expected_start_utc -= early
+    return schedule.model_copy(update={"night_events": events, "observations": observations})
 
 
 def label_observation(observation: LibraryObservation) -> Observation:
@@ -510,7 +632,11 @@ def label_schedule(schedule: LibrarySchedule) -> ObservationSchedule:
     """
     values = dict(schedule)
     values["observations"] = [label_observation(item) for item in schedule.observations]
-    values["night_darks"] = _night_darks(schedule.observations)
+    # A schedule in a list has its own darks not yet counted.
+    taken = schedule.calibration_taken or [0] * len(schedule.calibration)
+    values["night_darks"] = _night_darks(
+        schedule.observations, list(zip(schedule.calibration, taken, strict=True))
+    )
     values["night_events"] = []
     # Given in the apps' words by the plan service.
     values["moon"] = None

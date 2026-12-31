@@ -131,6 +131,22 @@ def test_the_values_are_those_of_that_picture(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("parts", "is_light"),
+    [
+        (("darks", "camera", "600.0", "d.fits"), False),
+        (("biases", "b.fits"), False),
+        (("test.fits",), False),
+        (("lights", "M 81", "scope", "new.fits"), True),
+    ],
+)
+def test_only_a_light_frame_can_be_measured(tmp_path: Path, parts: tuple[str, ...], is_light: bool) -> None:
+    """A dark has no stars, so no values will ever come for it."""
+    library = _library(tmp_path, [])
+
+    assert image_quality(library, str(tmp_path.joinpath(*parts))).is_measurable is is_light
+
+
+@pytest.mark.parametrize(
     "parts",
     [("lights", "M 81", "scope", "new.fits"), ("Dark", "d.fits"), ("test.fits",), ("lights", "X", "s", "a")],
 )

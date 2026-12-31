@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from astrometricslib import PlannedExposures
+from astrometricslib import FilterType, PlannedExposures
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib.models.quality.measurement import (
     MeasurementOrigin,
@@ -25,7 +25,7 @@ from astrometricslib.models.quality.measurement import (
 )
 from astrometricslib.models.target import Stack, StackNoise, Target
 from astrometricslib.models.test.frame_support import make_frame
-from astrometricslib.pipelines.stacking.noise_forecast import noise_ratio_after
+from astrometricslib.pipelines.stacking.noise_forecast import noise_ratio_after, predict_signal_to_noise
 from astrometricslib.pipelines.stacking.stack_prediction import predict_target_stack
 
 LIGHTS = "/library/lights/M 1"
@@ -170,14 +170,33 @@ def test_a_named_setup_has_its_own_stack_and_its_floor_may_not_be_known(target: 
     assert any("best case" in note for note in forecast.notes)
 
 
-@pytest.mark.parametrize(("ratio", "helps"), [(1.0, True), (1.6, True), (1.65, False)])
-def test_more_time_helps_until_the_floor_is_most_of_the_noise(
+@pytest.mark.parametrize(("ratio", "helps"), [(1.0, True), (3.0, True), (3.2, False)])
+def test_more_time_helps_until_the_floor_leaves_an_hour_under_5_percent(
     target: Target, config: Any, ratio: float, helps: bool
 ) -> None:
-    """The verdict turns near 1.62, whatever is planned."""
+    """On 600 s, an hour gains under 5% once the noise is 3 times predicted."""
     target.stacks[1]._runs.noise = StackNoise(noise_over_predicted=ratio)
 
     assert _check(target, config, count=1, exposure_s=1.0).forecast.more_time_helps is helps
+
+
+@pytest.mark.parametrize(("total_s", "helps"), [(30000.0, True), (36000.0, False)])
+def test_more_time_helps_is_asked_after_the_planned_exposures(
+    target: Target, config: Any, total_s: float, helps: bool
+) -> None:
+    """With no floor, an hour stops being worth it near 10 hours in total."""
+    target.stacks[1]._runs.noise = StackNoise(noise_over_predicted=1.0)
+
+    forecast = _check(target, config, count=1, exposure_s=total_s - 600.0).forecast
+
+    assert forecast.more_time_helps is helps
+
+
+def test_an_unknown_floor_still_says_no_once_the_best_case_does(target: Target, config: Any) -> None:
+    """A floor could only make the hour help less."""
+    forecast = _check(target, config, count=600, exposure_s=60.0, configuration_id="B", filter="Ha").forecast
+
+    assert forecast.more_time_helps is False
 
 
 def test_without_a_stack_to_add_to_there_is_no_forecast(target: Target, config: Any) -> None:
@@ -186,6 +205,33 @@ def test_without_a_stack_to_add_to_there_is_no_forecast(target: Target, config: 
 
     assert check.forecast is None
     assert "no stack of this setup" in check.warnings[0]
+
+
+def test_the_curve_is_one_at_the_stacks_exposure_and_follows_the_rule(target: Target, config: Any) -> None:
+    """With no floor, a quarter of the exposure is half as clear."""
+    curve = predict_signal_to_noise(target, [150.0, 600.0, 2400.0], config)
+
+    # Setup A holds 600 s and is the deepest stack.
+    assert curve == pytest.approx([0.5, 1.0, 2.0])
+
+
+def test_the_curve_keeps_the_noise_floor_for_fewer_frames_too(target: Target, config: Any) -> None:
+    """Twice the predicted noise: fewer frames lose less than the root."""
+    target.stacks[1]._runs.noise = StackNoise(noise_over_predicted=2.0)
+
+    curve = predict_signal_to_noise(
+        target, [150.0, 2400.0], config, configuration_id="A", filter=FilterType.L
+    )
+
+    assert curve == pytest.approx([
+        1.0 / noise_ratio_after(600.0, added, noise_over_predicted=2.0) for added in (-450.0, 1800.0)
+    ])
+    assert curve[0] > 0.5
+
+
+def test_there_is_no_curve_without_a_stack_of_that_setup_and_filter(target: Target, config: Any) -> None:
+    """Setup B took only Ha."""
+    assert predict_signal_to_noise(target, [60.0], config, configuration_id="B", filter=FilterType.L) is None
 
 
 @pytest.mark.parametrize("wrong", [{"count": 0}, {"exposure_s": 0.0}, {"sky_rate_e_per_s_per_px": -1.0}])

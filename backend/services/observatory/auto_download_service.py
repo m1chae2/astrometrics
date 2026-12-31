@@ -218,7 +218,7 @@ class AutoDownloadService:
             last = self._last_log_sync_start
             if respect_interval and last is not None and now - last < GUIDE_LOG_MINIMUM_INTERVAL_SECONDS:
                 return
-        reply = self._sync_service.start_log_sync()
+        reply = self._sync_service.start_automatic_log_sync()
         if reply.get("started"):
             with self._lock:
                 self._last_log_sync_start = now
@@ -260,7 +260,7 @@ class AutoDownloadService:
             if last is not None and now - last < MINIMUM_INTERVAL_SECONDS:
                 self._schedule(target, MINIMUM_INTERVAL_SECONDS - (now - last))
                 return
-            reply = self._sync_service.start_sync(target, on_finished=self._on_finished)
+            reply = self._sync_service.start_automatic_sync(target, on_finished=self._on_finished)
             if not reply.get("started"):
                 # A sync of this target still runs; look again soon.
                 self._schedule(target, BUSY_RECHECK_SECONDS)

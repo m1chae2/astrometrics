@@ -2,7 +2,8 @@
  * @file StarShapeChart.tsx
  * @description The frame status timeline of a target: when each frame was taken (x) and what happened to
  * it (y). Each status that has frames is a lane, listed top to bottom as set aside (cloud, trailed, out of
- * focus, off field, other), flagged, then included. Each frame is one small square in its lane at its time, so a
+ * focus, off field, other), flagged, the problems of pictures in no stack yet, not stacked yet, then included,
+ * with the words of the File Browser's Status column. Each frame is one small square in its lane at its time, so a
  * cloud passage shows as a run of marks in the cloud lane. Hovering a mark gives the file name and time. The frame picked in the File Browser has a ring around it, and clicking a mark
  * picks that frame. The time axis is broken: each night gets its own section, spread over that night's
  * real capture times, so no frame hides behind another. Each night is labeled with its date, written flat;
@@ -21,11 +22,12 @@ import { BasePlot } from '../../common/components/plotting/BasePlot';
 import { buildLayout } from '../../common/utils/plotTools';
 import type { PlotlyTrace } from '../../common/utils/plotTools';
 import type { FrameStatus } from '../../common/types/backendTypes';
-import { setAsideCategory, type FrameStatusInfo } from '../../common/utils/frameStatus';
+import { LIVE_PROBLEM_WORDS, setAsideCategory, type FrameStatusInfo } from '../../common/utils/frameStatus';
 
 /** The lanes, top to bottom. */
 export const LANES = [
-    'Set aside: cloud', 'Set aside: trailed', 'Set aside: out of focus', 'Set aside: off field', 'Set aside: other', 'Flagged', 'Included',
+    'Set aside: cloud', 'Set aside: trailed', 'Set aside: out of focus', 'Set aside: off field', 'Set aside: other', 'Flagged',
+    'Clouded', 'Stretched', 'Out of focus', 'Drifting', 'Not stacked yet', 'Included',
 ] as const;
 
 /** One lane name. */
@@ -163,6 +165,10 @@ export function describeFrameCounts(counts: Partial<Record<Lane, number>>): stri
         parts.push(`${setAside} set aside (${kinds.map((lane) => `${counts[lane]} ${lane.slice('Set aside: '.length)}`).join(', ')})`);
     }
     if (counts.Flagged) parts.push(`${counts.Flagged} flagged`);
+    for (const lane of Object.values(LIVE_PROBLEM_WORDS) as Lane[]) {
+        if (counts[lane]) parts.push(`${counts[lane]} ${lane.toLowerCase()}`);
+    }
+    if (counts['Not stacked yet']) parts.push(`${counts['Not stacked yet']} not stacked yet`);
     return `${total} ${total === 1 ? 'frame' : 'frames'}: ${parts.join(', ')}`;
 }
 
@@ -307,8 +313,11 @@ export function buildStarShapeChart(
     for (const { path, date, kind: setAsideKind } of frames) {
         const time = parseStatusDate(date);
         if (time === null) continue;
-        const kind = statuses.get(path)?.kind ?? 'included';
+        const status = statuses.get(path);
+        const kind = status?.kind ?? 'included';
         let lane: Lane = kind === 'flagged' ? 'Flagged' : 'Included';
+        if (kind === 'not-stacked') lane = 'Not stacked yet';
+        if (kind === 'problem') lane = status?.label as Lane;
         if (kind === 'set-aside') lane = `Set aside: ${setAsideCategory(setAsideKind)}` as Lane;
         const seconds = options.exposureS?.get(path) ?? typicalSeconds;
         all.push({ path, time, lane, durationMs: seconds * 1000, x: 0, xEnd: 0, nightIndex: 0 });
@@ -333,8 +342,11 @@ export function buildStarShapeChart(
         }),
     });
     const colorOf = (lane: Lane): string => {
-        if (lane === 'Flagged') return readThemeToken('--plot-orange', '#e95420');
+        if (lane === 'Flagged' || Object.values(LIVE_PROBLEM_WORDS).includes(lane)) {
+            return readThemeToken('--plot-orange', '#e95420');
+        }
         if (lane === 'Included') return readThemeToken('--plot-green', '#26a269');
+        if (lane === 'Not stacked yet') return readThemeToken('--plot-blue', '#3584e4');
         return readThemeToken('--plot-red', '#e01b24');
     };
     const traces: PlotlyTrace[] = lanes.map((lane) => ({

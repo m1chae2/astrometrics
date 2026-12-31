@@ -454,13 +454,16 @@ def test_a_second_run_with_the_same_answers_changes_nothing(fixture: Fixture) ->
 
 
 def test_a_new_answer_changes_the_suggestion(fixture: Fixture) -> None:
-    """The same record gets the new exposures."""
+    """The same record gets the new exposures and reason."""
     judged(fixture, worth_it("M 81"))
     [before] = refresh(fixture).observations
     judged(fixture, worth_it("M 81", count=120))
     [after] = refresh(fixture).observations
     assert (after.id, after.revision) == (before.id, 1)
     assert after.plan.exposures[0].count == 120
+    # The stack and so the evidence are the same, and the text still changes,
+    # as after a change of the rule.
+    assert after.suggestion.reason == "120 more pictures of M 81 help."
 
 
 def test_missing_data_changes_nothing_and_is_named(fixture: Fixture) -> None:

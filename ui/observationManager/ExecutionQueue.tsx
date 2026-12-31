@@ -2,18 +2,23 @@
  * @file ExecutionQueue.tsx
  * @description The Observation Schedule row: tonight's cards in the order they run, the night's times at
  * its two ends and the buttons of the session. A finished target has no card here; the Complete tab lists
- * it. It stays in the night's plan, and a new order still names it.
+ * it. An observation that plans only dark frames has none either: the Darks card stands for it. Both stay
+ * in the night's plan, and a new order still names them. The night may hold dark frames of its own, with no
+ * target: Add Darks sets them, and their line of the Darks card changes them.
  */
 import React, { useState } from 'react';
 import { DarksCard, formatTotalTime, ImagingCard } from './ImagingCard';
 import { NightPanel } from './NightPanel';
 import { GapCard } from './GapCard';
 import { SetupCard } from './SetupCard';
+import { DarksForm, DarkValues } from './DarksForm';
 import { liveCardId } from './liveCard';
 import { beforeTargets } from './nightEvents';
-import { darkLines, formatAsOfTime, plainMessage } from './observationModel';
+import {
+    darkLines, darkRowSource, formatAsOfTime, isDarksOnly, isOfDarkLine, isOwnDarkLine, plainMessage,
+} from './observationModel';
 import type { ObservingSession } from '../common/hooks/useObservingSession';
-import { Observation, ObservationSchedule } from '../common/types/backendTypes';
+import { DarkRow, FrameType, Observation, ObservationSchedule } from '../common/types/backendTypes';
 import { SectionPanel } from '../common/components/SectionPanel';
 import { useAstrometrics } from '../common/context/AstrometricsContext';
 import { tellRefusal } from '../common/utils/sessionFailures';
@@ -27,6 +32,9 @@ import './observationManagerLayout.css';
 import './queueProgress.css';
 import { Button } from '../common/components/Button';
 
+/** What the darks form starts with when tonight has no pictures to match: one minute, 20 frames. */
+const NEW_DARKS: DarkValues = { exposureS: 60, count: 20 };
+
 /** How near an end of the row a dragged card scrolls it, and by how much. */
 const SCROLL_EDGE_PX = 40;
 const SCROLL_STEP_PX = 20;
@@ -38,8 +46,12 @@ interface Props {
     readAt?: number;
     /** Takes an observation out of the package. */
     onRemove: (id: string) => void;
-    /** Takes the dark rows out of every observation of tonight. */
+    /** Takes the night's darks out: its own and the dark rows of every observation. */
     onRemoveDarks?: () => void;
+    /** Adds dark frames to the night, or changes a line of the Darks card. Left out, neither is offered. */
+    onSaveDarks?: (values: DarkValues, line: DarkRow | null) => void;
+    /** Takes one line of the Darks card out. */
+    onRemoveDarkLine?: (line: DarkRow) => void;
     /** Loads an exposure row of an observation into the Image Planner. */
     onEditRow?: (observation: Observation, index: number) => void;
     /** The exposure row loaded into the Image Planner, or null. */
@@ -75,15 +87,16 @@ interface Props {
  * Writes the line of the title bar about time, from the totals the backend sends with the session.
  * A backend that does not send the time left for an observation gets the time the package was read.
  * @param observations Tonight's observations.
+ * @param hasDarks True when the night holds dark frames.
  * @param readAt When the package was read, in milliseconds since 1970.
  * @param session The session, with tonight's totals.
  * @return Text such as "Done about 2:40 AM" or "6 h 10 min planned", or null to show nothing.
  */
 function queueTimeText(
-    observations: Observation[], readAt: number | undefined, session: ObservingSession | null
+    observations: Observation[], hasDarks: boolean, readAt: number | undefined, session: ObservingSession | null
 ): string | null {
-    if (observations.length === 0) return null;
-    if (observations.every((item) => item.remaining === undefined)) {
+    if (observations.length === 0 && !hasDarks) return null;
+    if (observations.length > 0 && observations.every((item) => item.remaining === undefined)) {
         const asOfTime = formatAsOfTime(readAt);
         return asOfTime ? `as of ${asOfTime}` : null;
     }
@@ -95,12 +108,14 @@ function queueTimeText(
 }
 
 /**
- * Says whether a target has a card in the row. A finished one has none, unless the session is still on it.
+ * Says whether an observation has a card in the row. One that plans only darks has none, because no
+ * picture of its target is planned. A finished one has none either, unless the session is still on it.
  * @param item The observation.
  * @param liveId The id of the card under way, if any.
  * @return True when its card is shown.
  */
 function hasCard(item: Observation, liveId: string | undefined): boolean {
+    if (isDarksOnly(item)) return false;
     return item.status !== 'complete' || item.id === liveId;
 }
 
@@ -117,7 +132,7 @@ export const ExecutionQueue: React.FC<Props> = ({
     tonight, readAt, onRemove, onEdit, onReorder, selectedId = null, isSaving = false, orderResets = 0, failedRemovals, addStates,
     onSchedule, scheduleState = 'idle', onUndoSchedule = null, nothingFits = false,
     isLoading = false, loadError = null, onRetry,
-    onRemoveDarks, onEditRow, editingRow = null,
+    onRemoveDarks, onEditRow, editingRow = null, onSaveDarks, onRemoveDarkLine,
 }) => {
     const observations = React.useMemo(() => tonight?.observations ?? [], [tonight]);
 
@@ -127,12 +142,20 @@ export const ExecutionQueue: React.FC<Props> = ({
     const [asking, setAsking] = useState<'skip' | 'stop' | null>(null);
     const { session = null } = useAstrometrics();
     const can = session?.can ?? { start: false, pause: false, skip: false, stop: true, park: true };
-    const timeText = queueTimeText(observations, readAt, session);
     /** While a session runs or is paused, tonight's order and exposures cannot change. */
     const isLocked = !!session?.controls_locked;
     /** The target shown when Next target was pressed, so a late confirm cannot end another one. */
     const [skipTargetId, setSkipTargetId] = useState<string | null>(null);
     const darks = tonight?.night_darks ?? [];
+    const timeText = queueTimeText(observations, darks.length > 0, readAt, session);
+    /** The night's own dark rows. A backend that knows none names none. */
+    const ownDarks = tonight?.calibration ?? [];
+    /** False for a plan from a backend that cannot keep darks of the night's own. */
+    const canKeepDarks = !!onSaveDarks && !(tonight && tonight.calibration === undefined);
+    /** The darks form in the title bar: null when closed, else the line it changes, or none when it adds. */
+    const [darkForm, setDarkForm] = useState<{ line: DarkRow | null } | null>(null);
+    /** The line being changed in the form, which closes when a session takes the controls. */
+    const formLine = isLocked ? null : darkForm?.line ?? null;
     /** What the session does with the darks: it names them "Darks". */
     let darkState: 'waiting' | 'taking' | null = null;
     const isDarks = session?.target_name === 'Darks';
@@ -149,6 +172,16 @@ export const ExecutionQueue: React.FC<Props> = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps -- a drag that ends takes no order by itself
     }, [observations, orderResets]);
 
+    /** For each row of the Darks card, whether the night's own darks hold what it says. */
+    const isOwnLine = darks.map((dark) => canKeepDarks && isOwnDarkLine(dark, observations, ownDarks));
+    /** For each row of the Darks card, the plan row that it edits, or null when none can change. */
+    const darkSources = darks.map((dark, line) => (isOwnLine[line] ? null : darkRowSource(dark, observations)));
+    /** The row of the Darks card that is being changed, in the form or in the Image Planner, or -1. */
+    const pickedDarkLine = formLine
+        ? darks.findIndex((dark) => isOfDarkLine({ ...formLine, frame_type: FrameType.DARK }, dark))
+        : darkSources.findIndex(
+            (source) => !!source && source.observation.id === editingRow?.id && source.index === editingRow?.index
+        );
     /** The gap and setup before each target. */
     const before = beforeTargets(tonight?.night_events, observations);
     /** The darkness left after the last target, or nothing. */
@@ -244,13 +277,28 @@ export const ExecutionQueue: React.FC<Props> = ({
     };
 
     /**
+     * Opens a row of the Darks card: the night's own in the form of the title bar, else the plan row
+     * behind it in the Image Planner.
+     * @param line The row of the card.
+     */
+    const editDarkRow = (line: number) => {
+        if (isOwnLine[line]) {
+            setDarkForm({ line: darks[line] });
+            return;
+        }
+        setDarkForm(null);
+        const source = darkSources[line];
+        if (source) onEditRow?.(source.observation, source.index);
+    };
+
+    /**
      * Moves one card one place earlier or later, by keyboard, and saves the new order.
      * @param index The observation's place now, counting those with no card.
      * @param step -1 for earlier, 1 for later.
      */
     const moveEntry = (index: number, step: -1 | 1) => {
         let target = index + step;
-        // A finished target has no card, so the move passes over it.
+        // An observation with no card is passed over.
         while (localQueue[target] && !hasCard(localQueue[target], liveId)) target += step;
         if (target < 0 || target >= localQueue.length) return;
         const next = [...localQueue];
@@ -283,10 +331,16 @@ export const ExecutionQueue: React.FC<Props> = ({
         await send(() => beginImagingSession(session), 'Could not start');
     };
 
-    const hasTargets = observations.length > 0;
+    // Darks alone leave the night without a target.
+    const hasTargets = observations.some((item) => !isDarksOnly(item));
     let scheduleLabel = hasTargets ? 'Auto sort' : 'Auto schedule';
     if (scheduleState === 'busy') scheduleLabel = hasTargets ? 'Sorting' : 'Scheduling';
     if (scheduleState === 'failed') scheduleLabel = 'Try again';
+
+    /** The longest exposure of tonight's pictures, which new darks most likely match; 0 with none. */
+    const longestLightS = Math.max(0, ...observations.flatMap((item) => (item.plan?.exposures ?? [])
+        .filter((row) => (row.frame_type ?? FrameType.LIGHT) === FrameType.LIGHT)
+        .map((row) => row.exposure_s)));
 
     const startLabel = session?.state === 'paused' || session?.state === 'pausing' ? 'Resume' : 'Start';
 
@@ -317,6 +371,30 @@ export const ExecutionQueue: React.FC<Props> = ({
                     )}
                     {onUndoSchedule && !isLocked && (
                         <Button size="small" onClick={onUndoSchedule} disabled={isSaving}>Undo</Button>
+                    )}
+                    {canKeepDarks && darkForm && !isLocked && (
+                        <DarksForm
+                            // A new line starts the fields again.
+                            key={formLine ? `${formLine.exposure_s}-${formLine.count}` : 'new'}
+                            initial={formLine
+                                ? { exposureS: formLine.exposure_s, count: formLine.count }
+                                : { ...NEW_DARKS, exposureS: longestLightS || NEW_DARKS.exposureS }}
+                            isEditing={!!formLine}
+                            onSave={(values) => { onSaveDarks?.(values, formLine); setDarkForm(null); }}
+                            onRemove={formLine && onRemoveDarkLine
+                                ? () => { onRemoveDarkLine(formLine); setDarkForm(null); }
+                                : undefined}
+                            onCancel={() => setDarkForm(null)}
+                        />
+                    )}
+                    {canKeepDarks && (!darkForm || isLocked) && (
+                        <Button
+                            size="small"
+                            onClick={() => setDarkForm({ line: null })}
+                            disabled={isLocked || isSaving || isLoading || !!loadError}
+                        >
+                            Add Darks
+                        </Button>
                     )}
                     <Button variant="primary" size="small" onClick={handleStart} disabled={!can.start}>
                         {startLabel}
@@ -446,6 +524,11 @@ export const ExecutionQueue: React.FC<Props> = ({
                             isNotTaken={isDarks && session.state === 'idle'}
                             isLocked={isLocked}
                             onRemove={() => onRemoveDarks?.()}
+                            onPickRow={onEditRow || canKeepDarks ? editDarkRow : undefined}
+                            pickedLine={pickedDarkLine < 0 ? null : pickedDarkLine}
+                            fixedLines={new Set(
+                                darkSources.flatMap((source, line) => (source || isOwnLine[line] ? [] : [line]))
+                            )}
                         />
                     )}
                 </div>

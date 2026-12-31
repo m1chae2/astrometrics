@@ -6,9 +6,23 @@
 
 import type { JobLogLine, JobSummary, ProcessingJob } from '../../types/backendTypes';
 
-/** What `jobs:query` adds to each job: `"stack_naming"` for a stack's star-naming job, else `null`. */
+/** What `jobs:query` adds to each job. An older backend sends only `kind`. */
 export interface JobKind {
+    /** `"stack_naming"` for a stack's star-naming job, else `null`. */
     kind?: string | null;
+    /** The word for the job's kind, such as "Download". */
+    label?: string;
+    /** `false` for a job that no job list shows: a test run, or a download the app started by itself. */
+    is_listed?: boolean;
+}
+
+/**
+ * Says whether a job list shows a job. The backend decides; without its word, every job shows.
+ * @param job A job record.
+ * @return `true` unless the backend left it out of the lists.
+ */
+export function isListedJob(job: JobKind): boolean {
+    return job.is_listed !== false;
 }
 
 /**
@@ -33,6 +47,8 @@ export function toProcessingJob(job: JobSummary & JobKind): ProcessingJob & JobK
         input_metrics: job.input_metrics ?? null,
         output_metrics: job.output_metrics ?? null,
         kind: job.kind ?? null,
+        label: job.label,
+        is_listed: job.is_listed,
     };
 }
 

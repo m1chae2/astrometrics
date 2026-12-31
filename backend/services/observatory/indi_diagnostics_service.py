@@ -44,6 +44,10 @@ class IndiDiagnosticsService:
     def set_property(self, device: str, name: str, value: Any, element: str | None = None) -> bool:
         """Modify a property element on an INDI device.
 
+        A Connect of the guide camera or the mount also has PHD2 connect its
+        equipment again, and raises `HardwareError`, to be shown to the user,
+        when PHD2 does not.
+
         Returns
         -------
         success : `bool`

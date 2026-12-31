@@ -3,16 +3,25 @@
  * @description Words the Status column of a picture table shows for each frame. The backend decides the
  * status (the library's rule): Included, Flagged (in the stack, but its stars are stretched: at least the
  * warning level, below the set-aside threshold), Set aside (the stacker moved it to an `_excluded` folder) or Not stacked yet (taken
- * after the last stack). This file only gives each status a short word, a tone for its chip, and the
+ * after the last stack). Until a stack judges such a picture, a problem that the check of each new picture
+ * found stands there: Clouded, Stretched, Out of focus or Drifting. This file only gives each status a short word, a tone for its chip, and the
  * reason shown when the pointer rests on it. These are plain functions, so they can be tested without
  * a screen.
  */
 
-import type { FrameStatus, FrameStatusReport } from '../types/backendTypes';
+import type { FrameStatus, FrameStatusReport, LiveFrameChecks } from '../types/backendTypes';
 import type { StatusChipStatus } from '../components/StatusChip';
 
-/** The four things the Status column can say. */
-export type FrameStatusKind = 'included' | 'flagged' | 'set-aside' | 'not-stacked';
+/** The kinds of thing the Status column can say. `problem` is the live check's word on an unstacked picture. */
+export type FrameStatusKind = 'included' | 'flagged' | 'set-aside' | 'not-stacked' | 'problem';
+
+/** The words for each problem the check of a new picture finds, by the backend's code. */
+export const LIVE_PROBLEM_WORDS: Readonly<Record<string, string>> = {
+    clouded: 'Clouded',
+    trailed: 'Stretched',
+    out_of_focus: 'Out of focus',
+    drifting: 'Drifting',
+};
 
 /** The kinds of set-aside frame the Status column names. */
 export type SetAsideCategory = 'trailed' | 'out of focus' | 'cloud' | 'off field' | 'other';
@@ -56,10 +65,13 @@ export function setAsideCategory(kind: string | null | undefined): SetAsideCateg
  * @param report The backend's per-frame statuses, or `null` when not read yet.
  * @return The statuses by frame path.
  */
-export function buildFrameStatusLookup(report: FrameStatusReport | null): Map<string, FrameStatusInfo> {
+export function buildFrameStatusLookup(
+    report: (FrameStatusReport & LiveFrameChecks) | null,
+): Map<string, FrameStatusInfo> {
     const lookup = new Map<string, FrameStatusInfo>();
     for (const frame of report?.frames ?? []) {
-        lookup.set(frame.path, describeFrameStatus(frame, report?.stacked_at ?? null));
+        const verdict = report?.live_verdicts?.[frame.path];
+        lookup.set(frame.path, describeFrameStatus(frame, report?.stacked_at ?? null, verdict));
     }
     return lookup;
 }
@@ -68,9 +80,12 @@ export function buildFrameStatusLookup(report: FrameStatusReport | null): Map<st
  * Describes one frame's status.
  * @param frame The backend's status for the frame.
  * @param stackedAt When the last stack was written, or `null` when the target has no stack.
+ * @param liveVerdict What the check of each new picture found, for a picture in no stack yet.
  * @return The label, tone, hover text and filter text.
  */
-export function describeFrameStatus(frame: FrameStatus, stackedAt: number | null): FrameStatusInfo {
+export function describeFrameStatus(
+    frame: FrameStatus, stackedAt: number | null, liveVerdict?: string,
+): FrameStatusInfo {
     const restorable = frame.restorable ?? false;
     const restoreNote = frame.restore_note ?? '';
     if (frame.state === 'set_aside') {
@@ -85,6 +100,17 @@ export function describeFrameStatus(frame: FrameStatus, stackedAt: number | null
         };
     }
     if (frame.state === 'not_stacked') {
+        const problem = LIVE_PROBLEM_WORDS[liveVerdict ?? ''];
+        if (problem) {
+            return {
+                kind: 'problem',
+                label: problem,
+                tone: 'warning',
+                filterText: `not-stacked ${problem.toLowerCase().replace(/ /g, '-')}`,
+                restorable: false,
+                restoreNote: '',
+            };
+        }
         return {
             kind: 'not-stacked',
             label: 'Not stacked yet',

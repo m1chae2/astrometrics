@@ -36,9 +36,13 @@ pytestmark = pytest.mark.anyio
 COMMAND_TOOL_CLASSES = frozenset({"actuate", "safe-stop"})
 """Manifest classes of hardware commands (``safe-stop``: the stops)."""
 
-ALLOWED_IN_MONITOR_MODE = frozenset({"observatory_equipment_connect"})
+ALLOWED_IN_MONITOR_MODE = frozenset({
+    "observatory_equipment_connect",
+    "observatory_equipment_connect_after_start",
+})
 """Commands that are not refused in monitor mode. Connect only opens the
-connection to listen and switches no device on (issue #185)."""
+connection to listen and switches no device on (issue #185). Connecting after
+a start returns without a command in monitor mode."""
 
 CALLER_SUPPLIED_STEP_TOOLS: frozenset[str] = frozenset()
 """Commands that run steps the caller hands in. They are private methods

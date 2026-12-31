@@ -122,7 +122,13 @@ from backend.services.data.image_quality import ImageQuality
 from backend.services.data.image_service import TargetPicture, ViewerImage
 from backend.services.data.offline_catalog_status import OfflineCatalogEntry, OfflineCatalogReport
 from backend.services.data.star_transfer import StarTransfer
-from backend.services.data.target_service import ListedFile, ListedStack, TargetFileList, TargetLookup
+from backend.services.data.target_service import (
+    ListedFile,
+    ListedStack,
+    LiveFrameChecks,
+    TargetFileList,
+    TargetLookup,
+)
 from backend.services.data.target_transfer import SetAsideFrameTransfer, TargetTransfer
 from backend.services.infrastructure.system_status_service import (
     FrameCopyPulse,
@@ -136,13 +142,12 @@ from backend.services.observatory.guiding_judgment import GuidingVerdict
 from backend.services.observatory.plan_views import Observation, ObservationSchedule
 from backend.services.observatory.session_rules import SessionActions, SessionExposure, SessionState
 from backend.services.processing.calibration_service import CalibrationQueryResult
-from backend.services.processing.job_history_service import JobQueryResult
+from backend.services.processing.job_history_service import AppJob, JobQueryResult
 from backend.services.processing.stack_review_service import PreviewRemakeResult, StackReviewStart
 from wayfindinglib import Wayfinder
 from wayfindinglib.models.control_status import SafetyStatus
 from wayfindinglib.models.equipment_and_site.camera_noise import CameraNoiseSetting
 from wayfindinglib.models.equipment_and_site.equipment_limits import EquipmentLimits
-from wayfindinglib.models.equipment_and_site.performance_envelope import TrackingRiskMap
 from wayfindinglib.models.planning.framing import MosaicPanel, SkyCorner
 from wayfindinglib.models.planning.observation import ExposureRequest
 from wayfindinglib.models.planning.sky_source import SkySource
@@ -499,8 +504,8 @@ FIELD_TYPE_OVERRIDES: dict[str, dict[str, Any]] = {
         "stretch_parameters": StretchParameters | None,
     },
     "JobQueryResult": {
-        "jobs": list[JobSummary] | None,
-        "job": JobSummary | None,
+        "jobs": list[AppJob] | None,
+        "job": AppJob | None,
         "log_lines": list[JobLogLine] | None,
         "warnings": list[JobMeasurement] | None,
     },
@@ -865,6 +870,7 @@ def render_types() -> str:
         generate_interface(FrameStatus, "FrameStatus"),
         generate_interface(FrameStatusReport, "FrameStatusReport"),
         generate_interface(GuidingVerdict, "GuidingVerdict"),
+        generate_interface(LiveFrameChecks, "LiveFrameChecks"),
         generate_interface(SystemAlert, "SystemAlert"),
         generate_interface(SessionExposure, "SessionExposure"),
         generate_interface(SessionActions, "SessionActions"),
@@ -875,7 +881,6 @@ def render_types() -> str:
         generate_interface(AlignmentTrackPoint, "AlignmentTrackPoint"),
         generate_interface(Alignment, "Alignment"),
         generate_interface(PointingModel, "PointingModel"),
-        generate_interface(TrackingRiskMap, "TrackingRiskMap"),
         generate_interface(EquipmentLimits, "EquipmentLimits"),
         generate_interface(GuidingSpectrumPeak, "GuidingSpectrumPeak"),
         generate_interface(GuidingSpectrumAnalysis, "GuidingSpectrumAnalysis"),
@@ -949,6 +954,7 @@ def render_types() -> str:
                 CalibrationSet,
                 JobQueryResult,
                 JobSummary,
+                AppJob,
                 JobLogLine,
                 JobMeasurement,
                 StackSummary,

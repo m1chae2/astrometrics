@@ -63,7 +63,6 @@ vi.mock('../hooks/useAlignmentSessionData', () => ({
     activeAlignmentTargets: [], activePolarAlignment: null,
   }),
 }));
-vi.mock('../hooks/useTrackingRiskMap', () => ({ useTrackingRiskMap: () => ({ trackingRisk: null }) }));
 
 vi.mock('../hooks/useSourceMerging', () => ({
   useSourceMerging: () => ({

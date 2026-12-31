@@ -17,10 +17,10 @@ from typing import Literal
 
 from pydantic import AliasChoices, BaseModel, Field
 
-from wayfindinglib.models.planning.observation import ObservationPlan
+from wayfindinglib.models.planning.observation import ExposureRequest, ObservationPlan
 from wayfindinglib.models.planning.observation_schedule import ChecklistItem, Fault, WeatherSample
 
-__all__ = ["ObservationRun", "StoredObservation", "StoredSchedule", "SuggestionRecord"]
+__all__ = ["CarriedCalibration", "ObservationRun", "StoredObservation", "StoredSchedule", "SuggestionRecord"]
 
 
 class ObservationRun(BaseModel):
@@ -116,6 +116,14 @@ class StoredObservation(BaseModel):
     revision: int = Field(default=0, ge=0)
 
 
+class CarriedCalibration(BaseModel):
+    """A `calibration` row that earlier nights did not finish."""
+
+    row: ExposureRequest = Field(description="The settings the row is counted by.")
+    since_night: str = Field(description="The first night whose dark frames count for it.")
+    credited: int = Field(description="How many of the frames since then the earlier nights kept.")
+
+
 class StoredSchedule(BaseModel):
     """One row of the table ``night_schedules``."""
 
@@ -125,6 +133,20 @@ class StoredSchedule(BaseModel):
     state: Literal["suggested", "planned"] = "planned"
     reason: str = Field(default="", description="Why the last run ended early. Empty when it did not.")
     observation_ids: list[str] = Field(default_factory=list, description="In the order to take them.")
+    calibration: list[ExposureRequest] = Field(
+        default_factory=list,
+        description="The night's own calibration frames, today only dark frames. "
+        "A record without any has none.",
+    )
+    carried_calibration: list[CarriedCalibration] = Field(
+        default_factory=list, description="The rows of `calibration` that came from earlier nights."
+    )
+    calibration_moved_on: int | None = Field(
+        default=None,
+        description="Set once the night is over and its darks were dealt with: the dark frames that moved on "
+        "to a later night, 0 when all were taken. `calibration` then holds what the night took, and is "
+        "not counted again.",
+    )
     checklist: list[ChecklistItem] = Field(default_factory=list)
     weather: list[WeatherSample] = Field(default_factory=list)
     faults: list[Fault] = Field(default_factory=list)

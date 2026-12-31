@@ -4,6 +4,7 @@
  * error states, the set times, the frames taken, and the Add Target search.
  */
 import React from 'react';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -528,5 +529,50 @@ describe('ObservationLibraryPanel notes and who made it', () => {
         expect(rows[1]).toMatch(/^M 57, suggested/);
         expect(chipsOf('M 57')).toEqual(['Suggested']);
         expect(screen.getByRole('button', { name: /^Sort:/ })).toHaveTextContent('Newest first');
+    });
+});
+
+describe('ObservationLibraryPanel columns', () => {
+    const css = readFileSync('ui/observationManager/observationLibrary.css', 'utf8');
+    /** The rules of a narrow list, from its container query to its end. */
+    const narrow = css.slice(css.indexOf('@container observation-list'), css.indexOf('.observation-row__time {\n    color'));
+    /** The body of the first rule in a stylesheet text with exactly this selector. */
+    const rule = (sheet: string, selector: string) => {
+        const escaped = selector.replace(/[.*+?^${}()|[\]\\>]/g, '\\$&');
+        return new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(sheet)?.[1] ?? '';
+    };
+
+    it('writes the set time and the total in places of their own, in every row', () => {
+        visibility.loaded = true;
+        visibility.visibleTargets = [
+            { id: 'Vega', observable_kind: 'not_tonight' } as Partial<ObjectVisibility>,
+        ];
+        const empty = { id: 'v1', target_id: 'Vega', status: 'planned', plan: { exposures: [] } } as Observation;
+        renderPanel({ lists: { suggested: [], planned: [empty], complete: [] } });
+        const slots = screen.getByRole('button', { name: /^Vega/ }).querySelector('.observation-row__slots')!;
+        expect(Array.from(slots.children, (slot) => [slot.className, slot.textContent])).toEqual([
+            ['observation-row__time observation-row__set', 'Not tonight'],
+            ['observation-row__time observation-row__total', 'No exposures'],
+            ['observation-row__label', ''],
+        ]);
+        visibility.loaded = false;
+        visibility.visibleTargets = [];
+    });
+
+    it('gives the total column room for its longest words, and clips a time rather than let it spill', () => {
+        // "No exposures" is 84 px wide in the app's font at the compact size.
+        expect(Number(/--observation-total-width:\s*(\d+)px/.exec(css)![1])).toBeGreaterThanOrEqual(90);
+        const time = rule(css, '.observation-row__slots > .observation-row__time');
+        expect(time).toMatch(/overflow:\s*hidden/);
+        expect(time).toMatch(/min-width:\s*0/);
+    });
+
+    it('puts the two in separate columns of a narrow list', () => {
+        expect(rule(narrow, '.observation-row .card__header'))
+            .toMatch(/grid-template-columns:\s*max-content minmax\(0, 1fr\) var\(--observation-end-columns\)/);
+        expect(rule(narrow, '.observation-row__total')).toMatch(/grid-area:\s*2 \/ 1;/);
+        const set = rule(narrow, '.observation-row__slots > .observation-row__set');
+        expect(set).toMatch(/grid-area:\s*2 \/ 2 \/ 3 \/ 4/);
+        expect(set).toMatch(/white-space:\s*normal/);
     });
 });

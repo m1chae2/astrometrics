@@ -5,7 +5,7 @@
 
 import { PlanetariumSource, PlanetariumTarget, ConstellationLineSegment, StackSkyPicture } from '../../common/types/planetariumTypes';
 import type { FramingPanelCorners } from './FramingOverlay';
-import { PolarAlignmentStatus, SunPlace, TrackingRiskMap } from '../../common/types/backendTypes';
+import { PolarAlignmentStatus, SunPlace } from '../../common/types/backendTypes';
 import type { PlacedAlignment } from '../../common/types/planetariumTypes';
 import type { SkylineView } from '../hooks/useSkylineMap';
 import type { SkyCap, UnitVector } from '../utils/viewCull';
@@ -61,8 +61,8 @@ export interface ProjectionContext {
   telescopeRa?: number | null;
   telescopeDec?: number | null;
   showTelescope?: boolean;
-  /** Show alignment pointing vectors and polar alignment overlay. */
-  showAlignment?: boolean;
+  /** Mark where the telescope pointed, when "Sync Markers" is chosen under Layers. */
+  showSyncMarkers?: boolean;
   /** Plate solves grouped by target, with tracking statistics from the library. */
   alignmentTargets?: PlacedAlignment[];
   /** Polar Alignment Assistant (PAA) status and coordinates. */
@@ -73,10 +73,6 @@ export interface ProjectionContext {
   sensorFovWidthDeg?: number;
   /** Sensor FOV height in degrees from active equipment configuration. */
   sensorFovHeightDeg?: number;
-  /** Show mount tracking mechanical risk heatmap. */
-  showTrackingRisk?: boolean;
-  /** The backend's tracking-risk grid over hour angle and declination. */
-  trackingRisk?: TrackingRiskMap | null;
   /** Where the Sun stands around the shown time, a day apart. */
   sunPlaces?: SunPlace[];
   /** The shown moment (clock or planning time, moved by the time slider), in ms since 1970. */

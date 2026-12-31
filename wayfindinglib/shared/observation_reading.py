@@ -82,6 +82,7 @@ __all__ = [
     "IMAGING_NOW_WINDOW_SECONDS",
     "ObservationReader",
     "PerformanceMeasure",
+    "camera_history",
     "current_night",
     "fold_target_id",
     "record_captured_observations",
@@ -280,6 +281,57 @@ def _whole(value: object) -> int | None:
     """
     number = None if value is None else read_number(value)
     return None if number is None or number < 0 else int(number)
+
+
+def camera_history(
+    astrometrics: Astrometrics, cameras: Iterable[str]
+) -> tuple[int | None, int | None, float | None]:
+    """Say how a camera has taken its light frames: its usual settings.
+
+    The planner does not command the camera, so what it is set to is taken
+    from its newest light frame.
+
+    Parameters
+    ----------
+    astrometrics : `Astrometrics`
+        The science library handle, for the frames.
+    cameras : `~collections.abc.Iterable` [`str`]
+        Every name of the camera.
+
+    Returns
+    -------
+    gain, offset : `int` or `None`
+        Those of the newest light frame.
+    temperature_c : `float` or `None`
+        The median sensor temperature on the night of that frame. An older
+        night may have been taken at another setting.
+    """
+    names = {normalize_name(name) for name in cameras}
+    try:
+        targets = astrometrics.targets.query().items
+        captures = [
+            frame.capture
+            for target in targets
+            for frame in target.frames
+            if normalize_name(str(frame.capture.camera)) in names
+        ]
+    except (AttributeError, AstrometricsError, OSError) as error:
+        logger.debug("The past frames of a camera could not be read: %s", error)
+        captures = []
+    dated = [capture for capture in captures if capture.started_at is not None]
+    newest = max(dated, key=lambda capture: capture.started_at, default=None)
+    night = None if newest is None else observing_night_id(newest.started_at.timestamp())
+    temperatures = [
+        capture.sensor_temperature_c
+        for capture in dated
+        if capture.sensor_temperature_c is not None
+        and observing_night_id(capture.started_at.timestamp()) == night
+    ]
+    return (
+        None if newest is None else _whole(newest.gain),
+        None if newest is None else _whole(newest.offset),
+        median(temperatures) if temperatures else None,
+    )
 
 
 def _light_counts(observation: Observation) -> tuple[int, int, float]:
@@ -619,6 +671,8 @@ class ObservationReader:
             return "running", "The app is taking it now."
         if _is_done(observation, share):
             return "complete", "Every planned exposure was taken."
+        if self._has_all_darks(observation):
+            return "complete", "Every dark frame was taken."
         if observation.skipped_at is not None:
             return "incomplete", "Skipped"
         telescope = self._telescope
@@ -784,32 +838,7 @@ class ObservationReader:
             older night may have been taken at another setting.
         """
         if cameras not in self._histories:
-            names = {normalize_name(name) for name in cameras}
-            try:
-                targets = self._frames.astrometrics.targets.query().items
-                captures = [
-                    frame.capture
-                    for target in targets
-                    for frame in target.frames
-                    if normalize_name(str(frame.capture.camera)) in names
-                ]
-            except (AttributeError, AstrometricsError, OSError) as error:
-                logger.debug("The past frames of a camera could not be read: %s", error)
-                captures = []
-            dated = [capture for capture in captures if capture.started_at is not None]
-            newest = max(dated, key=lambda capture: capture.started_at, default=None)
-            night = None if newest is None else observing_night_id(newest.started_at.timestamp())
-            temperatures = [
-                capture.sensor_temperature_c
-                for capture in dated
-                if capture.sensor_temperature_c is not None
-                and observing_night_id(capture.started_at.timestamp()) == night
-            ]
-            self._histories[cameras] = (
-                None if newest is None else _whole(newest.gain),
-                None if newest is None else _whole(newest.offset),
-                median(temperatures) if temperatures else None,
-            )
+            self._histories[cameras] = camera_history(self._frames.astrometrics, cameras)
         return self._histories[cameras]
 
     def _match_settings(self, settings: list[CaptureSetting]) -> list[Any]:
@@ -867,6 +896,46 @@ class ObservationReader:
             logger.warning("The calibration could not be matched, so none is called missing: %s", error)
             return []
 
+    def _has_all_darks(self, observation: StoredObservation) -> bool:
+        """Say whether an observation of darks alone has all of them.
+
+        Dark frames never join the target, so the calibration library's darks
+        of its night decide, by the same rule as for a night's own darks.
+
+        Parameters
+        ----------
+        observation : `StoredObservation`
+            The observation.
+
+        Returns
+        -------
+        has_all : `bool`
+            `False` also for a plan with anything but dark rows.
+        """
+        rows = observation.plan.exposures
+        night = observation.night
+        return (
+            night is not None
+            and bool(rows)
+            and all(row.frame_type == FrameType.DARK for row in rows)
+            and all(self._frames.darks_taken(night, row) >= row.count for row in rows)
+        )
+
+    def _night_darks(self, observation: StoredObservation) -> list[ExposureRequest]:
+        """Give the dark rows that the observation's night holds of its own.
+
+        Returns
+        -------
+        rows : `list` [`ExposureRequest`]
+            Empty for an observation that is in no schedule of its night.
+        """
+        if observation.night is None:
+            return []
+        schedule = self.records.schedule_for_night(observation.night)
+        if schedule is None or observation.id not in schedule.observation_ids:
+            return []
+        return list(schedule.calibration)
+
     def _missing_rows(
         self,
         observation: StoredObservation,
@@ -886,7 +955,7 @@ class ObservationReader:
             The missing dark and flat rows.
         """
         return missing_calibration(
-            observation.plan.exposures,
+            [*observation.plan.exposures, *self._night_darks(observation)],
             cameras,
             temperature_c,
             self._match_settings,
@@ -993,9 +1062,12 @@ class ObservationReader:
         counted = observation.telescope_rows is not None or (
             telescope is not None and observation.night == telescope.night
         )
-        if not missing and counted and observation.plan.exposures and not _is_done(observation, share):
+        has_all_darks = self._has_all_darks(observation)
+        is_full = has_all_darks or (not missing and counted and not _is_done(observation, share))
+        if is_full and observation.plan.exposures:
             # Status and counts come from the same reading: every row is full,
-            # though the library does not hold the pictures yet.
+            # though the library does not hold the pictures yet, or files darks
+            # apart from the target.
             rows = [
                 RemainingExposure(
                     filter=row.filter,
@@ -1031,6 +1103,61 @@ class ObservationReader:
         made.light_frames, made.light_frames_taken, made.light_left_s = _light_counts(made)
         return made
 
+    def _own_darks_status(
+        self, schedule: StoredSchedule, observations: Sequence[Observation], night_over: bool
+    ) -> tuple[str, str] | None:
+        """Name the status that a night has from its own darks.
+
+        They decide when no picture of the sky is planned: a night of darks
+        alone. With pictures planned the observations decide, as the dark rows
+        of a light observation do not change its status.
+
+        Parameters
+        ----------
+        schedule : `StoredSchedule`
+            The stored schedule.
+        observations : `~collections.abc.Sequence` [`Observation`]
+            Its observations, as read.
+        night_over : `bool`
+            Whether its night is past.
+
+        Returns
+        -------
+        status : `tuple` [`str`, `str`] or `None`
+            The status and its sentence. `None` when the observations decide,
+            also once the night's darks are taken and there are observations.
+        """
+        rows = [item.plan.exposures for item in observations]
+        only_darks = all(plan and all(row.frame_type == FrameType.DARK for row in plan) for plan in rows)
+        if not schedule.calibration or not only_darks:
+            return None
+        status, reason = self._darks_status(schedule, night_over)
+        return None if status == "complete" and observations else (status, reason)
+
+    def _darks_status(self, schedule: StoredSchedule, night_over: bool) -> tuple[str, str]:
+        """Name the status of a night from how many of its darks are there.
+
+        Parameters
+        ----------
+        schedule : `StoredSchedule`
+            The stored schedule.
+        night_over : `bool`
+            Whether its night is past.
+
+        Returns
+        -------
+        status, reason : `str`, `str`
+            The status, and one sentence for the user. A night is never
+            incomplete for its own darks: those not taken move to a later one.
+        """
+        if schedule.calibration_moved_on:
+            return "complete", "Dark frames not taken moved on to a later night."
+        asked = sum(row.count for row in schedule.calibration)
+        taken = sum(self._frames.own_darks_taken(schedule, row) for row in schedule.calibration)
+        if taken >= asked:
+            return "complete", "Every dark frame was taken."
+        return "planned", "The dark frames not taken move on to the next night." if night_over else ""
+
     def read_schedule(self, schedule: StoredSchedule) -> ObservationSchedule:
         """Build the schedule a caller gets.
 
@@ -1057,8 +1184,12 @@ class ObservationReader:
             status, reason = "suggested", "These fit into the dark hours of the night."
         elif "running" in statuses:
             status, reason = "running", ""
+        elif (own := self._own_darks_status(schedule, observations, night_over)) is not None:
+            status, reason = own
         elif statuses == {"complete"}:
             status, reason = "complete", "Every observation is complete."
+        elif schedule.calibration_moved_on and not observations:
+            status, reason = "complete", "Its dark frames moved on to a later night."
         elif night_over and not observations:
             status, reason = "incomplete", "The night passed with nothing planned."
         elif night_over or "incomplete" in statuses:
@@ -1079,6 +1210,7 @@ class ObservationReader:
             status=status,
             reason=(schedule.reason if status != "complete" else "") or reason,
             observations=observations,
+            calibration=[row.model_copy() for row in schedule.calibration],
             checklist=checklist,
             weather=list(schedule.weather),
             faults=list(schedule.faults),

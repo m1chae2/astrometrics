@@ -8,6 +8,8 @@ import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { callBackend } from '../../common/services/backendApi';
 import { ExecutionQueue } from '../ExecutionQueue';
 import { DarksCard, ImagingCard } from '../ImagingCard';
 import { formatTotalTime } from '../ImagingCard';
@@ -16,6 +18,11 @@ import { emitToast } from '../../common/utils/emitToast';
 import { FilterType, FrameType, Observation, ObservationChip, ObservationSchedule } from '../../common/types/backendTypes';
 
 vi.mock('../../common/utils/emitToast', () => ({ emitToast: vi.fn() }));
+
+vi.mock('../../common/services/backendApi', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../common/services/backendApi')>()),
+    callBackend: vi.fn(),
+}));
 
 vi.mock('../../common/services/sequencerService', () => ({ beginImagingSession: vi.fn() }));
 
@@ -365,10 +372,41 @@ describe('ImagingCard count of pictures with a problem', () => {
     it.each([
         [{ good: 12, clouded: 3 }, '3 clouded'],
         [{ out_of_focus: 1 }, '1 out of focus'],
-        [{ clouded: 3, drifting: 2 }, '5 with problems'],
+        [{ clouded: 2, trailed: 1 }, '2 clouded, 1 stretched'],
+        [{ clouded: 3, drifting: 2 }, '3 clouded, 2 drifting'],
     ])('writes %o as "%s"', (verdicts, text) => {
         render(<ImagingCard observation={observation(verdicts)} onRemove={vi.fn()} onEdit={vi.fn()} />);
-        expect(screen.getByText(text)).toHaveClass('queue-card__problems');
+        expect(screen.getByRole('button', { name: text })).toHaveClass('queue-card__problems');
+    });
+
+    /** The count opens the pictures, the ones with a problem at the top, without picking the card. */
+    it('opens the pictures with the problems first', async () => {
+        const taken = { started_at: '2026-10-25T20:00:00', ended_at: '2026-10-25T21:00:00', frame_count: 2 };
+        vi.mocked(callBackend).mockImplementation(async (method) => (method === 'target:get_files'
+            ? { files: [
+                { path: '/a.fits', name: 'good.fits', date: '2026-10-25 20:50:00', filter: 'L' },
+                { path: '/b.fits', name: 'cloud.fits', date: '2026-10-25 20:10:00', filter: 'L' },
+            ] }
+            : { stacked_at: null, live_verdicts: { '/b.fits': 'clouded' }, frames: [
+                { path: '/a.fits', name: 'good.fits', state: 'not_stacked' },
+                { path: '/b.fits', name: 'cloud.fits', state: 'not_stacked' },
+            ] }) as never);
+        const onEdit = vi.fn();
+        render(
+            <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+                <ImagingCard
+                    observation={{ ...observation({ clouded: 1 }), captured: taken } as unknown as Observation}
+                    onRemove={vi.fn()} onEdit={onEdit}
+                />
+            </QueryClientProvider>,
+        );
+        fireEvent.click(screen.getByRole('button', { name: '1 clouded' }));
+        const table = await screen.findByRole('group', { name: 'Pictures of M 81' });
+        await waitFor(() => expect(within(table).getByText('Clouded')).toBeInTheDocument());
+        const names = within(table).getAllByRole('row').slice(1).map((row) => row.querySelector('td')?.textContent);
+        expect(names).toEqual(['cloud.fits', 'good.fits']);
+        expect(within(table).getByText('Not stacked yet')).toBeInTheDocument();
+        expect(onEdit).not.toHaveBeenCalled();
     });
 
     it.each<[Record<string, number> | undefined]>([[undefined], [{}], [{ good: 12 }]])('writes nothing on a good night (%o)', (verdicts) => {

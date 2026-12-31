@@ -25,6 +25,7 @@ from backend.services.infrastructure import phone_motion, session_auth
 from backend.services.infrastructure.frontend_log import log_frontend_message
 from backend.services.infrastructure.heavy_lane import run_heavy, run_sky, unless_given_up, user_call
 from backend.services.infrastructure.rpc_timing import RpcTiming
+from backend.services.observatory.session_rules import connects_device
 from backend.services.rpc_protocol import (
     RPCMethodNotFoundError,
     RPCRequest,
@@ -116,8 +117,6 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "telescope:alignment_start": ("alignment_service", "start_alignment"),
     "telescope:alignment_stop": ("alignment_service", "cancel_alignment"),
     "telescope:sync_logs": ("sync_service", "sync_telescope_logs"),
-    # The equipment's limits, with the sky's tracking-risk grid that the
-    # planetarium colors.
     # Equipment set-up and control mode
     "observatory:list_cameras": ("equipment_service", "list_camera_profiles"),
     "observatory:get_equipment_configuration": ("equipment_service", "get_equipment_configuration"),
@@ -162,6 +161,12 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # every frame, so the service runs it as a background job. Nothing is
     # stacked, moved, stored or saved.
     "processing:check_stack": ("stack_review_service", "start_stack_check"),
+    # Whether more frames still help one stack: a sentence and a chart, from
+    # stored numbers. Nothing is measured or written.
+    "processing:stacking_gain": ("stacking_gain_service", "get_stacking_gain"),
+    # Measures that curve from the stack's frames (a background job of some
+    # minutes). It keeps the result in the app's data folder, not the library.
+    "processing:measure_stacking_gain": ("stacking_gain_service", "measure_stacking_gain"),
     # The frames the stacker set aside for a target, each with the reason.
     # Nothing is moved, measured or written.
     "quality:set_aside_frames": ("target_service", "get_set_aside_frames"),
@@ -295,6 +300,7 @@ HEAVY_METHODS = frozenset({
     "planetarium:get_sources",
     "planetarium:get_catalog_sources",
     "stars:query_filtered",
+    "processing:stacking_gain",
 })
 
 #: The heavy methods that read the sky map. Together they get one place
@@ -626,6 +632,29 @@ class RpcOutcome:
     rpc_code: int = 0
 
 
+async def _is_reconnect(method: str, params: dict[str, Any]) -> bool:
+    """Say whether a request is the one Connect that a session allows.
+
+    Only for that one write is the device read, in a worker thread.
+
+    Parameters
+    ----------
+    method : `str`
+        The RPC method name.
+    params : `dict` [`str`, `~typing.Any`]
+        The parameters of the call.
+
+    Returns
+    -------
+    is_reconnect : `bool`
+        As `TelescopeService.is_reconnect`.
+    """
+    service = container.telescope_service
+    if service is None or connects_device(method, params) is None:
+        return False
+    return await run_in_threadpool(service.is_reconnect, method, params)
+
+
 async def dispatch_rpc(
     method: str, params: dict[str, Any], encode: Callable[[Any], Any] | None = None
 ) -> RpcOutcome:
@@ -663,9 +692,11 @@ async def dispatch_rpc(
             # Before any check: a stop also ends an arrow held on a phone.
             phone_motion.note_request(method, params)
             _refuse_library_write_if_read_only(method)
-            # While a session runs, only Park and Stop command the equipment.
-            if container.target_imaging_executor is not None:
-                container.target_imaging_executor.refuse_if_locked(method, params)
+            # While a session runs, only Park and Stop command the equipment,
+            # and a device that dropped out may be connected again.
+            executor = container.target_imaging_executor
+            if executor is not None and not await _is_reconnect(method, params):
+                executor.refuse_if_locked(method, params)
             # Before it runs, so that a slow command is already known.
             if container.telescope_service is not None:
                 container.telescope_service.note_request(method, params)

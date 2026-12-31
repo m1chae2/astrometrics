@@ -248,7 +248,10 @@ export interface ClassificationDescription {
     badgeText: string;
     /** Longer hover text. */
     hoverText: string;
-    /** The class letter, with "e" when emission lines were found, for example "K" or "Be". */
+    /**
+     * The class letter, with "e" when emission lines were found, for example "K" or "Be". A "?" follows when
+     * the type is not certain: an emission-line star with no probability ("Fe?").
+     */
     spectralClass: string;
     /** How likely it is that the class letter is right, for example "92%", or null when not given. */
     probabilityText: string | null;
@@ -273,13 +276,13 @@ export function formatSpectralTypeRange(range: readonly string[] | null | undefi
 /**
  * Words the second line of a star-list row: the star's class and how sure that class is.
  *
- * An emission-line star (type "Be", "Ae") has a measured class but no probability by design, because its
- * type comes from the line pattern, not the continuum fit.
+ * An emission-line star (type "Be", "Ae") has no probability by design: its class comes from the shape of the
+ * continuum, which the gas around the star changes, so the class is marked "?" as not certain.
  *
  * @param spectralClass The class letter our own spectrum gave, or empty when none.
  * @param probability The class probability from 0 to 1, or null/undefined when there is none.
  * @param isEmission True for an emission-line star.
- * @returns "B · 92% likely", "B · emission-line star", "B", or "not yet classified" when there is no class.
+ * @returns "B · 92% likely", "B? · emission-line star", "B", or "not yet classified" when there is no class.
  */
 export function formatClassSubtitle(
     spectralClass: string | null | undefined,
@@ -291,7 +294,7 @@ export function formatClassSubtitle(
     if (typeof probability === 'number' && Number.isFinite(probability)) {
         return `${letter} · ${Math.round(probability * 100)}% likely`;
     }
-    return isEmission ? `${letter} · emission-line star` : letter;
+    return isEmission ? `${letter}? · emission-line star` : letter;
 }
 
 /**
@@ -308,9 +311,11 @@ export function describeClassification(
 ): ClassificationDescription | null {
     const measuredType = spectroscopy?.self_determined_spectral_type;
     if (!measuredType || measuredType === 'Unknown') return null;
-    const spectralClass = measuredSpectralClass(measuredType);
     const probability = spectroscopy?.class_probability;
     const hasProbability = typeof probability === 'number' && Number.isFinite(probability);
+    const letters = measuredSpectralClass(measuredType);
+    // Emission lines speak against a type read from the continuum shape, so it is not stated as certain.
+    const spectralClass = !hasProbability && letters.endsWith('e') ? `${letters}?` : letters;
     const rangeText = formatSpectralTypeRange(spectroscopy?.spectral_type_range);
     const parts = [
         "A comparison of this spectrum's shape with reference spectra, not a measurement of the star.",

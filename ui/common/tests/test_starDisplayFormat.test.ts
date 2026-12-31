@@ -103,8 +103,9 @@ describe('formatClassSubtitle', () => {
         expect(formatClassSubtitle('B', 0.924, false)).toBe('B · 92% likely');
     });
 
-    it('says emission-line star when the class has no probability by design', () => {
-        expect(formatClassSubtitle('B', null, true)).toBe('B · emission-line star');
+    /** Emission lines speak against a type read from the continuum, so the class is marked as not certain. */
+    it('marks the class of an emission-line star with no probability as not certain', () => {
+        expect(formatClassSubtitle('B', null, true)).toBe('B? · emission-line star');
     });
 
     it('gives just the class when there is no probability and no emission', () => {
@@ -234,6 +235,14 @@ describe('spectral type and verdict helpers', () => {
         } as never);
         expect(description?.badgeText).toBe('Spectrum: G');
         expect(description?.hoverText).not.toContain('catalog');
+    });
+
+    /** The library gives an emission-line star no probability: its continuum type must not read as certain. */
+    it('marks the measured type of an emission-line star as not certain', async () => {
+        const { describeClassification } = await import('../utils/starDisplayFormat');
+        const description = describeClassification({ self_determined_spectral_type: 'Fe' } as never);
+        expect(description?.spectralClass).toBe('Fe?');
+        expect(description?.badgeText).toBe('Spectrum: Fe?');
     });
 
     it('describes nothing when no type was determined', async () => {

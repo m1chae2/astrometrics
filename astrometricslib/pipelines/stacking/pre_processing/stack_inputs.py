@@ -157,6 +157,8 @@ SETTINGS_THAT_DO_NOT_CHANGE_A_STACK = (
     "get_preview_star_width_match_enabled",
     "get_preview_colour_calibration_enabled",
     "get_preview_colour_calibration_method",
+    # Read by its key with ``get_value``.
+    "preview_sharpening_enabled",
     "get_prefetch_frames",
     "get_prefetch_workers",
 )

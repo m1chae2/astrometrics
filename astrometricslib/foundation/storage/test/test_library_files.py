@@ -310,6 +310,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("pipelines/stacking/post_processing/masked_stretch.py", "apply_masked_stretch_in_file"): "scratch",
     ("pipelines/stacking/post_processing/preview_cosmic_clarity.py", "*"): "Cosmic Clarity work folders",
     ("pipelines/stacking/post_processing/preview_graxpert.py", "*"): "GraXpert work folder",
+    ("pipelines/stacking/post_processing/preview_sharpen.py", "*"): "StarNet and Siril work folder",
     ("pipelines/stacking/post_processing/sky_levelling.py", "level_sky_in_file"): "scratch picture",
     ("pipelines/stacking/post_processing/sky_plane.py", "subtract_sky_plane_in_file"): "scratch picture",
     ("pipelines/stacking/post_processing/stack_crop.py", "crop_file"): "raw only for a scratch copy",

@@ -6,15 +6,17 @@ with the states a test puts in files and notes each call.
 """
 
 import os
-import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
+import sys
 from pathlib import Path
 
 import pytest
 
 from wayfindinglib.drivers.ekos.dawn_files import write_dawn_script
 
-pytestmark = pytest.mark.skipif(shutil.which("sh") is None, reason="needs a shell")
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="The script runs on the telescope computer, which is Linux."
+)
 
 _SEND = "20261002T200000_abc"
 

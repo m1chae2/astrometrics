@@ -1,19 +1,19 @@
 """Checks frames for clouds and for alignment on the target.
 
-This is a cloud and target alignment check. The cloud check looks for few
-stars, an uneven sky with dimmer stars, and stars smeared into streaks. The
-target alignment check looks for a pointing off the session's field or at
-another field. Siril's stack filters have no
-uneven-sky or off-field check, give no reason for each frame and do not move
-frames where the user can see and restore them, so the project keeps this step.
+This is a cloud and target alignment check. The cloud check looks for dimmed
+starlight, few stars, an uneven sky with dimmer stars, and stars smeared into
+streaks. The target alignment check looks for a pointing off the session's
+field or at another field. Siril's stack filters have no uneven-sky or
+off-field check, give no reason for each frame and do not move frames where the
+user can see and restore them, so the project keeps this step.
 
-A frame shot through cloud has few stars or an uneven sky, a frame shot while
-the mount drifted has stars smeared into streaks, a frame with stars far wider
-than the target's other frames (out of focus, or poor seeing) blurs the stack
-where it is the only frame at a pixel, and a frame that points far
-from the rest of the session forces the stack to be cut down to the area all
-frames share. Stacking any of them adds noise or loses image area, and the
-stacker's own weighting only reduces the damage. This
+A frame shot through cloud gives less light from the same stars (see
+`star_light`), a frame shot while the mount drifted has stars smeared into
+streaks, a frame with stars far wider than the target's other frames (out of
+focus, or poor seeing) blurs the stack where it is the only frame at a pixel,
+and a frame that points far from the rest of the session forces the stack to
+be cut down to the area all frames share. Stacking any of them adds noise or
+loses image area, and the stacker's own weighting only reduces the damage. This
 step finds those frames before the stack runs and moves them into a folder
 named `_excluded`, next to where they were. The stack then uses only the
 sound frames.
@@ -41,7 +41,7 @@ The step is built to be undone:
   `excluded_frames.json`, so a limit that does not suit the equipment is
   easy to see.
 
-The star count, sky level, sky grid and star positions come from
+The star count, sky level, sky grid and star positions and fluxes come from
 `raw_frame_check`, the same code that checks frames during an observing
 session. Trailing is judged on the frame's stored star elongation
 (`frame.star_elongation`) and width on its stored star width
@@ -102,6 +102,7 @@ from astrometricslib.pipelines.shared.quality.metrics import (
 )
 from astrometricslib.pipelines.shared.quality.star_shapes import StarShapes, measure_star_shapes
 from astrometricslib.pipelines.shared.set_aside_path import SET_ASIDE_FOLDER_NAME
+from astrometricslib.pipelines.stacking.pre_processing import star_light
 from astrometricslib.pipelines.stacking.pre_processing.assess_input_quality import (
     SET_ASIDE_EXCLUSION_REASON_PREFIX,
 )
@@ -656,14 +657,17 @@ def parse_set_aside_action(action_taken: str | None) -> tuple[str, str] | None:
 
 
 VERDICT_WORDS = {
+    "dim_stars": "clouded",
     "few_stars": "clouded",
     "uneven_sky": "clouded",
     "trailed": "trailed",
+    "smeared_stars": "trailed",
     "wide_stars": "out_of_focus",
 }
 """The word a frame's ``quality.verdict`` gets for each rule, worst first.
-Few stars under a normal sky is "clouded" here, though the record of the
-move files it under "trailed". Pointing at another field has no word."""
+Few stars under a normal sky, with no measure of the starlight, is "clouded"
+here, though the record of the move files it under "trailed". Pointing at
+another field has no word."""
 
 
 @dataclass(frozen=True)
@@ -673,9 +677,9 @@ class RuleFinding:
     Attributes
     ----------
     rule : `str`
-        ``"trailed"``, ``"wide_stars"``, ``"few_stars"``, ``"uneven_sky"``,
-        ``"off_field"``, or ``"uneven_sky_kept"`` for a frame kept with a
-        warning.
+        ``"trailed"``, ``"wide_stars"``, ``"dim_stars"``, ``"few_stars"``,
+        ``"smeared_stars"``, ``"uneven_sky"``, ``"off_field"``, or
+        ``"uneven_sky_kept"`` for a frame kept with a warning.
     kind : `str`
         The stored kind: ``"clouded"``, ``"trailed"``, ``"out_of_focus"`` or
         ``"off_field"``, or
@@ -1225,13 +1229,14 @@ def judge_batch_in_full(
     measurements: Sequence[dict[str, Any]],
     typical_width_px: float | None = None,
     minimum_frames: int | None = None,
+    judge_pointing: bool = True,
 ) -> tuple[list[SetAsideDecision], list[SetAsideDecision], list[str]]:
     """Pick the batch frames that fail the cloud and alignment check.
 
-    The cloud rules are few stars, an uneven sky and trailed stars. The
-    target alignment rule is a center off the session's field. Five rules are
-    tried on every frame, and a frame that breaks several is reported for each
-    (see `RuleFinding`):
+    The cloud rules are dimmed starlight, few stars, an uneven sky and trailed
+    stars. The target alignment rule is a center off the session's field. The
+    rules are tried on every frame, and a frame that breaks several is
+    reported for each (see `RuleFinding`):
 
     - Trailed stars: the frame's stored star elongation is above both
       `TRAILED_ELONGATION_LIMIT` and the batch median plus the rise
@@ -1244,7 +1249,13 @@ def judge_batch_in_full(
       stored as ``"trailed"``, because the trailed rule is tried first and
       the frame takes the kind of the first rule it broke; both reasons are
       kept in the reason text.
-    - Few stars: fewer than `CLOUD_STAR_FRACTION` of the batch median.
+    - Dim stars: the same stars give less than
+      `star_light.CLOUD_STAR_LIGHT_FRACTION` of the light they give in the
+      clearest frames (see `star_light.measure_star_light`). Not tried on a
+      frame that is already trailed or too wide, whose light is spread out.
+    - Few stars: fewer than `CLOUD_STAR_FRACTION` of the batch median. A
+      frame whose starlight is normal, under a normal sky, is not clouded: it
+      is reported as smeared stars.
     - Uneven sky: the sky pattern differs from the session's by more than
       `UNEVEN_SKY_SIGMAS` robust spreads above the typical difference, and
       by at least `UNEVEN_SKY_MINIMUM` (see `measure_sky_unevenness`). It is
@@ -1270,6 +1281,7 @@ def judge_batch_in_full(
         One entry per frame, in time order: ``path``, ``star_count``,
         ``star_elongation`` (or `None`), ``sky_median_adu``, ``sky_grid_adu``,
         ``_stars``, ``width_px``, ``height_px``, and optionally
+        ``airmass``, ``offset``, ``binning`` (see `star_light.light_inputs`),
         ``bright_star_flux_adu``, ``star_width_px`` (or `None`) and
         ``colour_camera`` (a colour camera gets the wider
         `COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN`).
@@ -1278,6 +1290,9 @@ def judge_batch_in_full(
         `None` uses the median of this batch's widths.
     minimum_frames : `int`, optional
         The fewest frames to judge. `MINIMUM_FRAMES_TO_JUDGE` when left out.
+    judge_pointing : `bool`, optional
+        `False` leaves the off-field rule out, for a caller that has no use
+        for it.
 
     Returns
     -------
@@ -1327,16 +1342,31 @@ def judge_batch_in_full(
     if unevenness_limit is None:
         notes.append("The sky was not checked for unevenness: too few frames had a sky grid.")
 
-    pointing_offsets, other_field_sizes, pointing_note = measure_pointing_offsets(measurements)
+    pointing_offsets, other_field_sizes, pointing_note = (
+        measure_pointing_offsets(measurements)
+        if judge_pointing
+        else ([None] * len(measurements), [0] * len(measurements), None)
+    )
     if pointing_note:
         notes.append(pointing_note)
     pointing_limit = resolve(OFF_FIELD_POINTING_FRACTION).value
+    light_shares = star_light.measure_star_light(
+        measurements, minimum_frames or resolve(MINIMUM_FRAMES_TO_JUDGE).value
+    )
+    light_limit = resolve(star_light.CLOUD_STAR_LIGHT_FRACTION).value
 
     transparency_limit = resolve(UNEVEN_SKY_TRANSPARENCY_FRACTION).value
     decisions: list[SetAsideDecision] = []
     flagged: list[SetAsideDecision] = []
-    for measurement, elongation, width, uneven, offset, other_field_size in zip(
-        measurements, elongations, widths, unevenness, pointing_offsets, other_field_sizes, strict=True
+    for measurement, elongation, width, uneven, offset, other_field_size, light_share in zip(
+        measurements,
+        elongations,
+        widths,
+        unevenness,
+        pointing_offsets,
+        other_field_sizes,
+        light_shares,
+        strict=True,
     ):
         measurement["sky_unevenness"] = uneven
         measurement["pointing_offset_fraction"] = offset
@@ -1366,20 +1396,38 @@ def judge_batch_in_full(
                     f"limit {width_limit:.2f} px",
                 )
             )
+        cloudy_sky = typical_sky > 0 and sky > cloud_sky_multiple * typical_sky
+        # A trailed or blurred star spreads its light past the box it is
+        # measured in, so its frame is not judged by light.
+        smeared = bool(findings)
+        if light_share is not None and light_share < light_limit and not smeared:
+            findings.append(
+                RuleFinding(
+                    "dim_stars",
+                    "clouded",
+                    f"Dim stars: the same stars give {light_share:.0%} of their light in the clearest "
+                    f"frames, limit {light_limit:.0%}"
+                    + (f", sky {sky / typical_sky:.1f} times normal" if cloudy_sky else ""),
+                )
+            )
         if star_count < CLOUD_STAR_FRACTION * typical_stars:
-            cloudy_sky = typical_sky > 0 and sky > cloud_sky_multiple * typical_sky
+            words = f"Few stars: {star_count} against a typical {typical_stars:.0f}" + (
+                f", sky {sky / typical_sky:.1f} times normal" if cloudy_sky else ", sky level normal"
+            )
             # Few stars under a normal sky is stored as "trailed" too. The
             # name is kept, because it is stored in the quality rows and in
             # `excluded_frames.json`; readers word it as "stars smeared, or far
             # fewer than usual".
-            findings.append(
-                RuleFinding(
-                    "few_stars",
-                    "clouded" if cloudy_sky else "trailed",
-                    f"Few stars: {star_count} against a typical {typical_stars:.0f}"
-                    + (f", sky {sky / typical_sky:.1f} times normal" if cloudy_sky else ", sky level normal"),
+            if light_share is not None and light_share >= light_limit and not cloudy_sky:
+                findings.append(
+                    RuleFinding(
+                        "smeared_stars",
+                        "trailed",
+                        f"{words}, but the same stars give {light_share:.0%} of their light",
+                    )
                 )
-            )
+            else:
+                findings.append(RuleFinding("few_stars", "clouded" if cloudy_sky else "trailed", words))
         uneven_finding = None
         if uneven is not None and unevenness_limit is not None and uneven > unevenness_limit:
             # Against the session's own median, as the limit was derived.
@@ -1468,7 +1516,9 @@ def judge_batch(measurements: Sequence[dict[str, Any]]) -> list[SetAsideDecision
 RULE_WORDS = {
     "trailed": "trailed",
     "wide_stars": "wide stars",
+    "dim_stars": "dim stars",
     "few_stars": "few stars",
+    "smeared_stars": "smeared stars",
     "uneven_sky": "uneven sky",
     "off_field": "off field",
 }
@@ -1788,6 +1838,9 @@ def find_frames_to_set_aside(
                 f"(at least {minimum_frames_to_judge} needed to judge); none moved."
             )
             continue
+        frames_by_path = {frame.path: frame for frame in batch}
+        for measurement in measurements:
+            measurement.update(star_light.light_inputs(frames_by_path[measurement["path"]]))
         measured_batches.append((width_comparison_key(batch[0]), measurements))
     widths_by_key: dict[tuple[str, str, str], list[float | None]] = defaultdict(list)
     for key, measurements in measured_batches:

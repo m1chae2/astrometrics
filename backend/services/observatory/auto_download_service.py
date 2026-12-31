@@ -1,16 +1,18 @@
 """Purpose: Copy finished frames and guide logs into the library by itself.
 
 Description: The camera runs on the observatory computer (KStars/Ekos on a
-StellarMate). The telescope status poll reports the camera state about every
-2 seconds. This module watches that state. `FrameEndDetector`, which
+StellarMate). The telescope status poll reports the camera state about every 2
+seconds. This module watches that state. `FrameEndDetector`, which
 `wayfindinglib` owns, is a small pure class that says when one frame has
-ended. `AutoDownloadService` then waits a moment for the file to be
-written and starts the same sync as the "Download Frames" button, never more
-than one at a time per target. The same service also starts the guide log
-sync: once when the telescope is first reached, so that a night the app
-was closed for is copied, after a frame sync ends, at most every
-`GUIDE_LOG_MINIMUM_INTERVAL_SECONDS`, and once more after imaging has
-stopped. It is the only scheduler of both downloads, and both use the
+ended. `AutoDownloadService` then waits a moment for the file to be written
+and starts the same sync as the "Download Frames" button, never more than one
+at a time per target. The same service also starts the guide log sync: once
+when the telescope is first reached, so that a night the app was closed for is
+copied, after a frame sync ends, at most every
+`GUIDE_LOG_MINIMUM_INTERVAL_SECONDS`, and once more after imaging has stopped.
+A file can appear later than the wait allows. So a sync that brings nothing is
+repeated a few times, and the last target is synced once more after imaging
+has stopped. It is the only scheduler of both downloads, and both use the
 library's one copy code.
 """
 
@@ -31,6 +33,13 @@ logger = logging.getLogger(__name__)
 # file to disk in the same second as the camera download finishes (seen on
 # 2026-12-29). A design estimate.
 FILE_WRITE_DELAY_SECONDS = 2.0
+
+# Seconds until the app looks again, one after the other, when the sync after a
+# frame brought nothing. In a simulated evening on a slow computer KStars wrote
+# the file more than 2 seconds after the frame had ended (2026-12-31). With no
+# later frame to start a sync, that picture would never be copied. A design
+# estimate.
+LOOK_AGAIN_SECONDS = (5.0, 30.0)
 
 # Fewest seconds between two automatic sync starts for one target. Focus and
 # alignment frames start one too, which finds nothing and takes a third of a
@@ -87,10 +96,14 @@ class AutoDownloadService:
     `MINIMUM_INTERVAL_SECONDS` ago; in the last two cases it sets the timer
     again, so the frame is not lost.
 
+    A frame sync that brings nothing is repeated after each of
+    `LOOK_AGAIN_SECONDS`; a new frame starts that count again.
+
     When a frame sync that this service started ends, a guide log sync
     starts if `GUIDE_LOG_MINIMUM_INTERVAL_SECONDS` have passed since the last
     one started. Each frame end also sets one idle timer. If the camera is
-    still Idle `IDLE_FINAL_LOG_SYNC_SECONDS` later, one last log sync runs.
+    still Idle `IDLE_FINAL_LOG_SYNC_SECONDS` later, one last log sync and one
+    last sync of the last target run.
     A log sync that is busy, or that fails, is skipped quietly and never
     stops the frame downloads.
     """
@@ -124,6 +137,9 @@ class AutoDownloadService:
         self._lock = threading.Lock()
         self._timers: dict[str, TimerLike] = {}
         self._last_start: dict[str, float] = {}
+        # By target, how often the app has looked again since its last frame.
+        self._looks_again: dict[str, int] = {}
+        self._last_target: str | None = None
         self._last_log_sync_start: float | None = None
         self._computer_was_reached = False
         self._idle_timer: TimerLike | None = None
@@ -148,6 +164,9 @@ class AutoDownloadService:
             if not target_name:
                 logger.debug("A camera frame ended with no current target; not downloading.")
                 return
+            with self._lock:
+                self._looks_again[target_name] = 0
+                self._last_target = target_name
             self._schedule(target_name, FILE_WRITE_DELAY_SECONDS)
             self._restart_idle_timer()
         except AstrometricsError as error:
@@ -207,7 +226,7 @@ class AutoDownloadService:
         timer.start()
 
     def _fire_idle(self) -> None:
-        """Run when imaging has been quiet long enough: one last log sync."""
+        """Run when imaging has been quiet long enough: the last syncs."""
         with background_log_context("auto-download"):
             try:
                 with self._lock:
@@ -215,8 +234,11 @@ class AutoDownloadService:
                     if self._stopped or not self._detector.is_idle:
                         # Not idle: a new frame runs and will set the timer.
                         return
+                    last_target = self._last_target
                 if not self._is_enabled():
                     return
+                if last_target is not None:
+                    self._schedule(last_target, 0.0)
                 self._start_log_sync(respect_interval=False)
             except AstrometricsError as error:
                 log_failure(logger, error, "The last guide log download could not start")
@@ -291,6 +313,21 @@ class AutoDownloadService:
         except Exception:  # a timer thread must log, never die silently
             logger.exception("Automatic frame download of %s failed to start", target)
 
+    def _look_again(self, target: str) -> None:
+        """Set the timer for the next look at a target that brought nothing.
+
+        Parameters
+        ----------
+        target : `str`
+            The target that was synced.
+        """
+        with self._lock:
+            looks = self._looks_again.get(target, 0)
+            if looks >= len(LOOK_AGAIN_SECONDS):
+                return
+            self._looks_again[target] = looks + 1
+        self._schedule(target, LOOK_AGAIN_SECONDS[looks])
+
     def _on_finished(self, target: str, result: Any) -> None:
         """Log an automatic sync's result.
 
@@ -306,6 +343,8 @@ class AutoDownloadService:
         """
         added = int(getattr(result, "transferred", 0) or 0)
         logger.info("Automatic download of %s finished: %d new frames.", target, added)
+        if not added:
+            self._look_again(target)
         try:
             if self._is_enabled() and not self._stopped:
                 self._start_log_sync(respect_interval=True)

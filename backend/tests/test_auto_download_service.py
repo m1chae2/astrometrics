@@ -259,6 +259,59 @@ def test_final_log_sync_runs_after_imaging_stops() -> None:
     assert rig.sync.log_syncs == 1
 
 
+def _finish(rig: Rig, added: int | None) -> None:
+    """Fire the newest timer and finish its sync with this many new frames."""
+    rig.timers[-1].fire()
+    on_finished = rig.sync.started[-1][1]
+    assert on_finished is not None
+    rig.sync.running.clear()
+    on_finished("M 31", None if added is None else SimpleNamespace(transferred=added))
+
+
+@pytest.mark.parametrize("nothing", [0, None])
+def test_a_file_that_comes_late_is_fetched_by_a_later_look(nothing: int | None) -> None:
+    """The last frame of a target has no later frame to start a sync."""
+    rig = Rig()
+    rig.frame()
+    _finish(rig, nothing)
+
+    rig.now += 100.0
+    assert [timer.interval for timer in rig.timers[1:]] == [module.LOOK_AGAIN_SECONDS[0]]
+    _finish(rig, 1)
+
+    assert len(rig.sync.started) == 2
+    assert len(rig.timers) == 2
+
+
+def test_the_app_stops_looking_until_the_next_frame() -> None:
+    """A focus picture is never saved, so the looks must come to an end."""
+    rig = Rig()
+    rig.frame()
+    for _ in range(1 + len(module.LOOK_AGAIN_SECONDS)):
+        _finish(rig, 0)
+        rig.now += 100.0
+    waits = [module.FILE_WRITE_DELAY_SECONDS, *module.LOOK_AGAIN_SECONDS]
+    assert [timer.interval for timer in rig.timers] == waits
+
+    rig.frame()
+    _finish(rig, 0)
+
+    assert rig.timers[-1].interval == module.LOOK_AGAIN_SECONDS[0]
+
+
+def test_the_last_target_is_synced_once_more_after_imaging_stops() -> None:
+    """It fetches a last frame that came later than every look."""
+    rig = Rig()
+    rig.frame()
+    _finish(rig, 1)
+    rig.now += module.IDLE_FINAL_LOG_SYNC_SECONDS
+    rig.idle_timers[-1].fire()
+
+    _finish(rig, 1)
+
+    assert [target for target, _ in rig.sync.started] == ["M 31", "M 31"]
+
+
 def test_final_log_sync_waits_while_a_frame_is_exposing() -> None:
     """A camera that is exposing again is not the end of imaging."""
     rig = Rig()

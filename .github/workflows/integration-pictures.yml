@@ -101,8 +101,9 @@ jobs:
         timeout-minutes: 15
         run: |
           set -o pipefail
-          # dbus-daemon has dbus-run-session, which the check uses.
-          sudo apt-get install -y flatpak dbus-daemon
+          # dbus-daemon has dbus-run-session, and xvfb the virtual screen. The
+          # check uses both.
+          sudo apt-get install -y flatpak dbus-daemon xvfb
           sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           sudo flatpak install -y --noninteractive flathub org.siril.Siril
           sudo flatpak update -y --noninteractive --commit="$SIRIL_FLATHUB_COMMIT" org.siril.Siril

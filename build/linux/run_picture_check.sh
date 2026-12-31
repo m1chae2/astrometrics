@@ -35,20 +35,30 @@ SIRIL_COMMAND="flatpak run --command=siril-cli org.siril.Siril"
 
 die() { echo "[run_picture_check] ERROR: $*" >&2; exit 1; }
 
-# A machine without a desktop has neither a runtime folder nor a session bus.
-# Flatpak puts sockets in the runtime folder, and a socket's path may hold only
-# 107 characters, so the folder is a short one in /tmp. Siril starts the star
-# removal program through the session bus.
-if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+# A machine without a desktop has no session bus. Siril starts the star removal
+# program through it, so the check starts a bus of its own. That bus always gets
+# its own runtime folder: Flatpak mounts a folder there, and when the bus ends,
+# the mount of a desktop that uses the same folder would go with it. Flatpak also
+# puts sockets there, and a socket's path may hold only 107 characters, so the
+# folder is a short one in /tmp.
+if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
     MADE_RUNTIME_DIR="$(mktemp -d /tmp/picture-check.XXXXXX)"
     export XDG_RUNTIME_DIR="${MADE_RUNTIME_DIR}"
-    # With a session bus of its own, this runs after the bus has ended, so
-    # nothing still holds a mount in the folder.
+    # A Wayland screen is a socket in the folder that was just replaced.
+    unset WAYLAND_DISPLAY
+    # This runs after the bus has ended, so nothing still holds a mount in the
+    # folder.
     trap 'rm -rf "${MADE_RUNTIME_DIR}" 2>/dev/null || true' EXIT
-fi
-if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
     status=0
     dbus-run-session -- "${BASH_SOURCE[0]}" "$@" || status=$?
+    exit "${status}"
+fi
+# The stack runs in Siril's window program, which stops at once without a
+# screen, so a machine without one gets a virtual screen.
+if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    command -v xvfb-run > /dev/null || die "No screen, and xvfb-run is not installed (package xvfb)."
+    status=0
+    xvfb-run --auto-servernum "${BASH_SOURCE[0]}" "$@" || status=$?
     exit "${status}"
 fi
 

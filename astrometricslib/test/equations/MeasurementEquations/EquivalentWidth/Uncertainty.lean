@@ -1,149 +1,74 @@
 import Mathlib
+import MeasurementEquations.EquivalentWidth.Measurement
 
 /-!
-# The equivalent width W of a spectral line
 
-W is the width of a fully dark strip that removes as much light as the line
-does. This file says when the measured W is the true one, by how much it is
-wrong otherwise, and how large its error is.
+# Uncertainty of the measured equivalent width
+
+## i. Overview
+
+The equivalent width of a spectral line is the width of a completely dark band that removes as much
+light as the line. Noise in the samples on the line and beside it gives the measured width an error.
+This file proves how that error follows from the noise.
+
+## ii. Key results
+
+- `measuredWidth_hasFDerivAt` gives the first-order change of the measured width with the flux.
+- `variance_width` gives the variance of the first-order error, with the covariance between the line
+  window and the continuum bands.
+- `measuredWidth_small_noise` and `variance_measuredWidth_small_noise` show that these are the
+  limits for small noise.
+
+## iii. Table of contents
+
+- A. Weights of the samples
+- B. Variance of the weighted noise
+- C. The limit of small noise
+
+## iv. References
+
+* JCGM 100:2008, Guide to the expression of uncertainty in measurement, clause 5.2, Correlated input
+  quantities.
+  https://www.bipm.org/documents/20126/2071204/JCGM_100_2008_E.pdf
+* K. Vollmann and T. Eversberg, "Remarks on statistical errors in equivalent widths", Astronomische
+  Nachrichten 327 (2006), section 2, equation (1).
+  https://arxiv.org/abs/astro-ph/0606341
+
 -/
 
 open MeasureTheory ProbabilityTheory Matrix
 
 namespace MeasurementEquations
 
-/-! ## The definition, and the camera's blur -/
-
-/-- W: the missing part of the light, added up over all wavelengths.
-`continuum` is the light the star would show without the line. -/
-noncomputable def equivalentWidth (spectrum continuum : ℝ → ℝ) : ℝ :=
-  ∫ wavelength, (1 - spectrum wavelength / continuum wavelength)
-
-/-- The spectrum after the camera has blurred it. -/
-noncomputable def blur (kernel spectrum : ℝ → ℝ) (wavelength : ℝ) : ℝ :=
-  ∫ shift, kernel shift * spectrum (wavelength - shift)
-
-/-- **Statement 4.** A blur that loses no light does not change W, where the continuum is flat. -/
-theorem equivalentWidth_blur {kernel spectrum : ℝ → ℝ} {level : ℝ} (hlevel : level ≠ 0)
-    (kernel_integrable : Integrable kernel) (no_light_lost : ∫ shift, kernel shift = 1)
-    (line_integrable : Integrable fun wavelength => level - spectrum wavelength) :
-    equivalentWidth (blur kernel spectrum) (fun _ => level) =
-      equivalentWidth spectrum (fun _ => level) := by
-  set dip := fun wavelength => level - spectrum wavelength with dip_def
-  -- The blur of the dip exists at almost every wavelength, which is all the integral needs.
-  have exists_ae := kernel_integrable.ae_convolution_exists (ContinuousLinearMap.mul ℝ ℝ) line_integrable
-  have blurred : (fun wavelength => 1 - blur kernel spectrum wavelength / level) =ᵐ[volume]
-      fun wavelength =>
-        convolution kernel dip (ContinuousLinearMap.mul ℝ ℝ) volume wavelength / level := by
-    filter_upwards [exists_ae] with x exists_at
-    have product_integrable : Integrable fun shift => kernel shift * dip (x - shift) := exists_at
-    have blur_eq : blur kernel spectrum x = level - ∫ shift, kernel shift * dip (x - shift) := by
-      have split : (fun shift => kernel shift * spectrum (x - shift)) =
-          fun shift => kernel shift * level - kernel shift * dip (x - shift) := by
-        funext shift
-        simp only [dip_def]
-        ring
-      rw [blur, split, integral_sub (kernel_integrable.mul_const level) product_integrable,
-        integral_mul_const, no_light_lost, one_mul]
-    rw [blur_eq, convolution_def]
-    simp only [ContinuousLinearMap.mul_apply']
-    field_simp
-    ring
-  have unblurred : (fun wavelength => 1 - spectrum wavelength / level) =
-      fun wavelength => dip wavelength / level := by
-    funext x
-    simp only [dip_def]
-    field_simp
-  unfold equivalentWidth
-  rw [integral_congr_ae blurred, unblurred, integral_div, integral_div,
-    integral_convolution _ kernel_integrable line_integrable, ContinuousLinearMap.mul_apply',
-    no_light_lost, one_mul]
-
-/-! ## The measurement on samples, as the pipeline does it
-
-`band` numbers the samples beside the line and `window` those on it. The powers
-of the wavelength of each sample stand in `bandPowers` and `windowPowers`
-(three columns for the pipeline's quadratic). -/
-
 variable {band window power : Type*} [Fintype band] [Fintype window] [Fintype power]
   [DecidableEq power]
 
-/-- The least-squares fit of a polynomial to the samples beside the line. -/
-noncomputable def fitContinuum (bandPowers : Matrix band power ℝ) (bandLight : band → ℝ) : power → ℝ :=
-  (bandPowersᵀ * bandPowers)⁻¹ *ᵥ (bandPowersᵀ *ᵥ bandLight)
-
-/-- The measured W: the fitted continuum is carried across the line, and the
-missing part of the light is added up over the window. -/
-noncomputable def measuredWidth (bandPowers : Matrix band power ℝ) (windowPowers : Matrix window power ℝ)
-    (spacing : window → ℝ) (bandLight : band → ℝ) (windowLight : window → ℝ) : ℝ :=
-  ∑ i, spacing i * (1 - windowLight i / (windowPowers *ᵥ fitContinuum bandPowers bandLight) i)
-
-/-- W with the true continuum, on the same samples. -/
-noncomputable def sampledWidth (spacing windowLight trueContinuum : window → ℝ) : ℝ :=
-  ∑ i, spacing i * (1 - windowLight i / trueContinuum i)
-
 variable {bandPowers : Matrix band power ℝ} {windowPowers : Matrix window power ℝ}
-  {spacing windowLight : window → ℝ} {continuum : power → ℝ}
+  {spacing windowLight : window → ℝ}
 
-/-- The fit of a sum is the sum of the fits. -/
-lemma fitContinuum_add (first second : band → ℝ) :
-    fitContinuum bandPowers (first + second) =
-      fitContinuum bandPowers first + fitContinuum bandPowers second := by
-  simp only [fitContinuum, mulVec_add]
+/-!
 
-/-- Light that is exactly a polynomial is fitted by that polynomial. -/
-lemma fitContinuum_exact (enough_samples : IsUnit (bandPowersᵀ * bandPowers)) :
-    fitContinuum bandPowers (bandPowers *ᵥ continuum) = continuum := by
-  rw [fitContinuum, mulVec_mulVec continuum bandPowersᵀ, mulVec_mulVec,
-    nonsing_inv_mul _ ((isUnit_iff_isUnit_det _).1 enough_samples), one_mulVec]
+## A. Weights of the samples
 
-omit [Fintype window] in
-/-- The continuum carried into the window is one matrix times the light beside the line. -/
-lemma window_fit_eq (bandLight : band → ℝ) :
-    windowPowers *ᵥ fitContinuum bandPowers bandLight =
-      (windowPowers * (bandPowersᵀ * bandPowers)⁻¹ * bandPowersᵀ) *ᵥ bandLight := by
-  simp only [fitContinuum, mulVec_mulVec, Matrix.mul_assoc]
+The continuum bands are the samples on both sides of the line. The line window holds the samples on
+the line.
 
-/-- **Statement 5.** Without noise, and with nothing but the continuum in the bands, the measured W
-is the true one. -/
-theorem measuredWidth_eq (enough_samples : IsUnit (bandPowersᵀ * bandPowers)) :
-    measuredWidth bandPowers windowPowers spacing (bandPowers *ᵥ continuum) windowLight =
-      sampledWidth spacing windowLight (windowPowers *ᵥ continuum) := by
-  rw [measuredWidth, sampledWidth, fitContinuum_exact enough_samples]
+-/
 
-/-- **Statement 6.** If the bands also contain something else (`other`, such as the oxygen of the air),
-W is wrong by exactly this amount. -/
-theorem measuredWidth_error (enough_samples : IsUnit (bandPowersᵀ * bandPowers)) (other : band → ℝ)
-    (true_nonzero : ∀ i, (windowPowers *ᵥ continuum) i ≠ 0)
-    (fitted_nonzero :
-      ∀ i, (windowPowers *ᵥ (continuum + fitContinuum bandPowers other)) i ≠ 0) :
-    measuredWidth bandPowers windowPowers spacing (bandPowers *ᵥ continuum + other) windowLight -
-        sampledWidth spacing windowLight (windowPowers *ᵥ continuum) =
-      ∑ i, spacing i * windowLight i * (windowPowers *ᵥ fitContinuum bandPowers other) i /
-        ((windowPowers *ᵥ continuum) i *
-          (windowPowers *ᵥ (continuum + fitContinuum bandPowers other)) i) := by
-  rw [measuredWidth, sampledWidth, fitContinuum_add, fitContinuum_exact enough_samples,
-    ← Finset.sum_sub_distrib]
-  refine Finset.sum_congr rfl fun i _ => ?_
-  have true_at := true_nonzero i
-  have fitted_at := fitted_nonzero i
-  rw [mulVec_add, Pi.add_apply] at fitted_at ⊢
-  field_simp
-  ring
-
-/-! ## The error bar -/
-
-/-- How much W changes when one sample in the window changes. -/
+/-- The derivative of the measured equivalent width with respect to the flux of one sample in the
+line window. `fitted` is the fitted continuum in the line window. -/
 noncomputable def windowWeight (spacing fitted : window → ℝ) (i : window) : ℝ :=
   -(spacing i / fitted i)
 
-/-- How much W changes when one sample beside the line changes. -/
+/-- The derivative of the measured equivalent width with respect to the flux of one sample in the
+continuum bands. `fitted` is the fitted continuum in the line window. -/
 noncomputable def bandWeight (bandPowers : Matrix band power ℝ) (windowPowers : Matrix window power ℝ)
     (spacing windowLight fitted : window → ℝ) (j : band) : ℝ :=
   ∑ i, spacing i * windowLight i / fitted i ^ 2 *
     (windowPowers * (bandPowersᵀ * bandPowers)⁻¹ * bandPowersᵀ) i j
 
-/-- **Statement 7.** For small changes of the light, W changes by exactly these weights. -/
+/-- To first order, a change of the flux changes the measured equivalent width by the weighted sum
+of the changes in the line window and in the continuum bands. -/
 theorem measuredWidth_hasFDerivAt (bandLight : band → ℝ)
     (fitted_nonzero : ∀ i, (windowPowers *ᵥ fitContinuum bandPowers bandLight) i ≠ 0) :
     ∃ change : ((band → ℝ) × (window → ℝ)) →L[ℝ] ℝ,
@@ -157,7 +82,7 @@ theorem measuredWidth_hasFDerivAt (bandLight : band → ℝ)
   simp only [measuredWidth, bandWeight, windowWeight, window_fit_eq] at fitted_nonzero ⊢
   set carry := windowPowers * (bandPowersᵀ * bandPowers)⁻¹ * bandPowersᵀ with carry_def
   set point : (band → ℝ) × (window → ℝ) := (bandLight, windowLight) with point_def
-  -- The change of the fitted continuum at window sample `i`, and of the light at that sample.
+  -- The change of the fitted continuum and of the flux at line window sample `i`.
   let fittedChange : window → ((band → ℝ) × (window → ℝ)) →L[ℝ] ℝ := fun i =>
     ∑ j, carry i j • (ContinuousLinearMap.proj j).comp (ContinuousLinearMap.fst ℝ _ _)
   let lightChange : window → ((band → ℝ) × (window → ℝ)) →L[ℝ] ℝ := fun i =>
@@ -195,7 +120,12 @@ theorem measuredWidth_hasFDerivAt (bandLight : band → ℝ)
   rw [split]
   ring
 
-/-- The covariance of two weighted sums is the weighted double sum of the covariances. -/
+/-!
+
+## B. Variance of the weighted noise
+
+-/
+
 lemma covariance_weighted_sums {Ω first second : Type*} [MeasurableSpace Ω] {P : Measure Ω}
     [IsProbabilityMeasure P] [Fintype first] [Fintype second]
     {X : first → Ω → ℝ} {Y : second → Ω → ℝ} (X_finite : ∀ i, MemLp (X i) 2 P)
@@ -207,8 +137,8 @@ lemma covariance_weighted_sums {Ω first second : Type*} [MeasurableSpace Ω] {P
   simp only [covariance_const_mul_left, covariance_const_mul_right]
   exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun k _ => by ring
 
-/-- **Statement 8.** The scatter squared of W has three parts: the noise in the window, the noise
-beside the line, and twice what the two share. -/
+/-- The variance of a weighted sum of the sample noise is the line window part, the continuum band
+part and twice the covariance between them. -/
 theorem variance_width {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
     {bandNoise : band → Ω → ℝ} {windowNoise : window → Ω → ℝ}
     (band_finite : ∀ j, MemLp (bandNoise j) 2 P) (window_finite : ∀ i, MemLp (windowNoise i) 2 P)
@@ -229,13 +159,16 @@ theorem variance_width {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsPro
     covariance_weighted_sums window_finite window_finite]
   ring
 
-/-! ## The link between the weights and the scatter -/
+/-!
+
+## C. The limit of small noise
+
+-/
 
 open Filter Topology
 
-/-- **Statement 9.** Add noise of size `e` to every sample. For every outcome of the noise, the
-change of W per unit of `e` tends, as `e` goes to zero, to the weighted sum that Statement 8 is
-about, with the weights of Statement 7. -/
+/-- For vanishing noise, the change of the measured equivalent width per unit noise tends to the
+weighted sum of the noise. -/
 theorem measuredWidth_small_noise {Ω : Type*} (bandLight : band → ℝ)
     (fitted_nonzero : ∀ i, (windowPowers *ᵥ fitContinuum bandPowers bandLight) i ≠ 0)
     (bandNoise : band → Ω → ℝ) (windowNoise : window → Ω → ℝ) (ω : Ω) :
@@ -259,11 +192,9 @@ theorem measuredWidth_small_noise {Ω : Type*} (bandLight : band → ℝ)
   rw [smul_eq_mul, ← div_eq_inv_mul]
   rfl
 
-/-- **Statement 10.** Add noise of size `e` to every sample. The scatter squared of the measured W,
-divided by `e ^ 2`, tends to the three parts of Statement 8, with the weights of Statement 7, as `e`
-goes to zero. The noise has to be bounded (no sample moves by more than `bound` times `e`): W
-divides by the fitted continuum, so with unbounded noise such as a Gaussian the average of W need
-not exist. -/
+/-- For small bounded noise, the variance of the measured equivalent width approaches the
+first-order error formula, with the covariance of the line window and the continuum bands. The
+noise must be bounded, because the variance of the width need not exist for Gaussian noise. -/
 theorem variance_measuredWidth_small_noise {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω}
     [IsProbabilityMeasure P] (bandLight : band → ℝ)
     (fitted_nonzero : ∀ i, (windowPowers *ᵥ fitContinuum bandPowers bandLight) i ≠ 0)
@@ -285,7 +216,7 @@ theorem variance_measuredWidth_small_noise {Ω : Type*} [MeasurableSpace Ω] {P 
         ∑ j, ∑ j', bandWeights j * bandWeights j' * cov[bandNoise j, bandNoise j'; P] +
         2 * ∑ j, ∑ i, bandWeights j * windowWeights i * cov[bandNoise j, windowNoise i; P])) := by
   intro fitted windowWeights bandWeights
-  -- W as a function of all the light, the noise, and the change of W per unit of noise.
+  -- `W` as a function of the flux, the noise, the change of `W` per unit noise and its linear part.
   set W : (band → ℝ) × (window → ℝ) → ℝ :=
     fun light => measuredWidth bandPowers windowPowers spacing light.1 light.2 with W_def
   set point : (band → ℝ) × (window → ℝ) := (bandLight, windowLight) with point_def
@@ -314,7 +245,7 @@ theorem variance_measuredWidth_small_noise {Ω : Type*} [MeasurableSpace Ω] {P 
     · exact ((contDiff_apply ℝ (fun _ => ℝ) i).comp contDiff_snd).contDiffAt
     · exact ContDiffAt.sum fun j _ =>
         contDiffAt_const.mul ((contDiff_apply ℝ (fun _ => ℝ) j).comp contDiff_fst).contDiffAt
-  -- Near the noiseless light, W changes at most `steepness` times as fast as the light.
+  -- Near the noiseless flux, `W` changes at most `steepness` times as fast as the flux.
   obtain ⟨steepness, near, near_point, lipschitz⟩ := W_smooth.exists_lipschitzOnWith
   obtain ⟨radius, radius_pos, ball_near⟩ := Metric.mem_nhds_iff.1 near_point
   set size := max bound 0 with size_def
@@ -354,7 +285,7 @@ theorem variance_measuredWidth_small_noise {Ω : Type*} [MeasurableSpace Ω] {P 
     ((W_measurable.comp ((noise_measurable.const_smul e).const_add point)).sub_const _).div_const _
   have slope_limit : ∀ ω, Tendsto (fun e => slope e ω) (𝓝[≠] 0) (𝓝 (linear ω)) := fun ω =>
     measuredWidth_small_noise bandLight fitted_nonzero bandNoise windowNoise ω
-  -- The averages of the slope and of its square tend to those of the weighted sum.
+  -- The means of the slope and of its square tend to those of the linear part.
   have mean_limit : Tendsto (fun e => ∫ ω, slope e ω ∂P) (𝓝[≠] 0) (𝓝 (∫ ω, linear ω ∂P)) := by
     refine tendsto_integral_filter_of_dominated_convergence (fun _ => steepness * size)
       (Eventually.of_forall fun e => (slope_measurable e).aestronglyMeasurable) ?_
@@ -387,7 +318,7 @@ theorem variance_measuredWidth_small_noise {Ω : Type*} [MeasurableSpace Ω] {P 
     rfl
   rw [linear_def, variance_width band_finite window_finite] at variance_limit
   refine variance_limit.congr fun e => ?_
-  -- The scatter of the slope is the scatter of W divided by `e ^ 2`.
+  -- The variance of the slope is the variance of `W` divided by `e ^ 2`.
   have scaled : slope e = fun ω => e⁻¹ * (W (point + e • noise ω) - W point) := by
     funext ω
     rw [slope_def]

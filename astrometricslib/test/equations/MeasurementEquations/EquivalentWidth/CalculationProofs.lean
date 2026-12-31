@@ -1,13 +1,41 @@
 import Mathlib
-import MeasurementEquations.EquivalentWidth
-import MeasurementEquations.Calculate
+import MeasurementEquations.EquivalentWidth.Basic
+import MeasurementEquations.EquivalentWidth.Measurement
+import MeasurementEquations.EquivalentWidth.Uncertainty
+import MeasurementEquations.EquivalentWidth.Calculation
 
 /-!
-# The formulas a computer runs equal the definitions
 
-Over the real numbers, each formula of `Calculate.lean` equals its definition in
-`EquivalentWidth.lean`, for the quadratic the pipeline fits. The samples are numbered `0, 1, ...`.
-Nothing here covers the rounding of `Float`.
+# Correctness of the equivalent width calculation
+
+## i. Overview
+
+The equivalent width of a spectral line is the width of a completely dark band that removes as much
+light as the line. This file proves that the calculation of the width and its error matches their
+definitions, apart from rounding.
+
+## ii. Key results
+
+- `width_eq`, `windowWeight_eq` and `bandWeight_eq` show that the calculated width and weights equal
+  the defined ones.
+- `variance_eq` shows that the calculated parts add up to the variance of the error.
+- `lineResult_eq` shows that one continuum fit per line gives the same results.
+- `blurSteps_eq` shows that the calculated broadening equals the broadening integral.
+
+## iii. Table of contents
+
+- A. Samples as matrices
+- B. Continuum fit
+- C. Width and weights
+- D. Parts of the variance
+- E. One fit per line
+- F. Total variance
+- G. Instrumental broadening
+
+## iv. References
+
+None.
+
 -/
 
 open MeasureTheory ProbabilityTheory Matrix
@@ -18,27 +46,39 @@ open Calculate
 
 variable {nb nw : ℕ} (band : Fin nb → Sample ℝ) (window : Fin nw → Sample ℝ)
 
-/-- The powers 1, x and x squared of every sample, one row per sample. -/
+/-!
+
+## A. Samples as matrices
+
+The continuum bands are the samples on both sides of the line. The line window holds the samples on
+the line.
+
+-/
+
+/-- The matrix with a row 1, `x`, `x ^ 2` for the wavelength offset `x` of each sample. -/
 def quadratic {n : ℕ} (samples : Fin n → Sample ℝ) : Matrix (Fin n) (Fin 3) ℝ :=
   Matrix.of fun i k => (samples i).offset ^ (k : ℕ)
 
-/-- Three numbers as a column of the matrix world. -/
+/-- The three numbers of a quadratic as a vector. -/
 def asColumn (t : Three ℝ) : Fin 3 → ℝ := ![t.one, t.linear, t.square]
 
-/-- A row of the powers matrix is the three terms of a quadratic. -/
 lemma quadratic_row {n : ℕ} (samples : Fin n → Sample ℝ) (i : Fin n) :
     (quadratic samples i) = asColumn (powers (samples i).offset) := by
   funext k
   fin_cases k <;> simp [quadratic, asColumn, powers, pow_two]
 
-/-- Adding up a list made from numbered things is the sum over the numbers. -/
 lemma total_map_ofFn {β : Type*} {n : ℕ} (items : Fin n → β) (value : β → ℝ) :
     total ((List.ofFn items).map value) = ∑ i, value (items i) := by
   have total_eq : ∀ values : List ℝ, total values = values.sum := fun values => rfl
   rw [total_eq, List.map_ofFn, List.sum_ofFn]
   rfl
 
-/-- The six sums of `normalMatrix` are the matrix of the normal equations. -/
+/-!
+
+## B. Continuum fit
+
+-/
+
 lemma normal_eq :
     (quadratic band)ᵀ * quadratic band =
       !![(normalMatrix (List.ofFn band)).a, (normalMatrix (List.ofFn band)).b,
@@ -53,7 +93,6 @@ lemma normal_eq :
   fin_cases k <;> fin_cases l <;> simp [quadratic, powers] <;>
     exact Finset.sum_congr rfl fun j _ => by ring
 
-/-- The cofactor solution does solve the normal equations, if the matrix can be inverted. -/
 lemma normal_mul_solve (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
     (right : Three ℝ) :
     ((quadratic band)ᵀ * quadratic band) *ᵥ asColumn (solve (normalMatrix (List.ofFn band)) right) =
@@ -75,7 +114,6 @@ lemma normal_mul_solve (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic
       div_eq_iff determinant_nonzero] <;>
     ring
 
-/-- The cofactor solution is the inverse matrix applied to the right side. -/
 lemma inverse_mulVec (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
     (right : Three ℝ) :
     ((quadratic band)ᵀ * quadratic band)⁻¹ *ᵥ asColumn right =
@@ -83,7 +121,7 @@ lemma inverse_mulVec (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic b
   conv_lhs => rw [← normal_mul_solve band enough_samples right]
   rw [mulVec_mulVec, nonsing_inv_mul _ ((isUnit_iff_isUnit_det _).1 enough_samples), one_mulVec]
 
-/-- The computed fit is the least-squares fit of `EquivalentWidth.lean`. -/
+/-- The calculated continuum fit is the least-squares fit of the continuum. -/
 theorem fit_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band)) :
     fitContinuum (quadratic band) (fun j => (band j).light) = asColumn (fit (List.ofFn band)) := by
   have right_side : (quadratic band)ᵀ *ᵥ (fun j => (band j).light) =
@@ -96,7 +134,7 @@ theorem fit_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band)) 
   rw [fitContinuum, right_side, inverse_mulVec band enough_samples]
   rfl
 
-/-- The computed continuum at a window sample is the fitted continuum carried there. -/
+/-- The calculated continuum at a sample in the line window is the fitted continuum there. -/
 theorem fitted_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band)) (i : Fin nw) :
     (quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)) i =
       fitted (List.ofFn band) (window i) := by
@@ -105,7 +143,13 @@ theorem fitted_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band
   rw [quadratic_row]
   simp [dotProduct, Fin.sum_univ_three, asColumn, fitted, dot]
 
-/-- **The computed width is `measuredWidth`.** -/
+/-!
+
+## C. Width and weights
+
+-/
+
+/-- The calculated equivalent width is the measured equivalent width. -/
 theorem width_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band)) :
     Calculate.width (List.ofFn band) (List.ofFn window) =
       measuredWidth (quadratic band) (quadratic window) (fun i => (window i).spacing)
@@ -113,7 +157,7 @@ theorem width_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band)
   rw [Calculate.width, total_map_ofFn, measuredWidth]
   exact Finset.sum_congr rfl fun i _ => by rw [fitted_eq band window enough_samples]
 
-/-- **The computed window weight is `windowWeight`.** -/
+/-- The calculated weight of a sample in the line window equals the defined weight. -/
 theorem windowWeight_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
     (i : Fin nw) :
     Calculate.windowWeight (List.ofFn band) (window i) =
@@ -122,7 +166,7 @@ theorem windowWeight_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadrati
   rw [Calculate.windowWeight, MeasurementEquations.windowWeight, fitted_eq band window enough_samples,
     zero_sub]
 
-/-- **The computed band weight is `bandWeight`.** -/
+/-- The calculated weight of a sample in the continuum bands equals the defined weight. -/
 theorem bandWeight_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
     (j : Fin nb) :
     Calculate.bandWeight (List.ofFn band) (List.ofFn window) (band j) =
@@ -145,7 +189,14 @@ theorem bandWeight_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic 
     simp [dotProduct, Fin.sum_univ_three, asColumn, dot]
   rw [fitted_eq band window enough_samples, carried, pow_two]
 
-/-- **The window part is the first term of Statement 8**, when `covariance` gives the covariances. -/
+/-!
+
+## D. Parts of the variance
+
+-/
+
+/-- The calculated line window part of the variance is the weighted sum of the covariances in the
+line window. -/
 theorem windowPart_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
     (covariance : Sample ℝ → Sample ℝ → ℝ) :
     let fitted := quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)
@@ -156,7 +207,8 @@ theorem windowPart_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic 
   simp only [Calculate.windowPart, pairSum, total_map_ofFn,
     windowWeight_eq band window enough_samples, weights, fitted]
 
-/-- **The band part is the second term of Statement 8.** -/
+/-- The calculated continuum band part of the variance is the weighted sum of the covariances in the
+continuum bands. -/
 theorem bandPart_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
     (covariance : Sample ℝ → Sample ℝ → ℝ) :
     let fitted := quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)
@@ -168,7 +220,8 @@ theorem bandPart_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic ba
   simp only [Calculate.bandPart, pairSum, total_map_ofFn,
     bandWeight_eq band window enough_samples, weights, fitted]
 
-/-- **The cross part is the third term of Statement 8.** -/
+/-- The calculated cross term is twice the weighted sum of the covariances between the continuum
+bands and the line window. -/
 theorem crossPart_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
     (covariance : Sample ℝ → Sample ℝ → ℝ) :
     let fitted := quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)
@@ -182,8 +235,14 @@ theorem crossPart_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic b
     windowWeight_eq band window enough_samples, bandWeight_eq band window enough_samples,
     windowWeights, bandWeights, fitted, one_add_one_eq_two]
 
-/-- **Computing once per line changes nothing.** `lineResult` gives exactly the width and the three
-parts above, for any kind of number, so for `Float` too. -/
+/-!
+
+## E. One fit per line
+
+-/
+
+/-- Fitting the continuum once per line gives the same equivalent width and variance parts as
+fitting it for every sample. The equality also holds in floating-point arithmetic. -/
 theorem lineResult_eq {α : Type*} [Add α] [Sub α] [Mul α] [Div α] [OfNat α 0] [OfNat α 1]
     (band window : List (Sample α)) (covariance : Sample α → Sample α → α) :
     lineResult band window covariance =
@@ -195,8 +254,14 @@ theorem lineResult_eq {α : Type*} [Add α] [Sub α] [Mul α] [Div α] [OfNat α
     Calculate.crossPart, pairSum, pairSumOf, Calculate.windowWeight, Calculate.bandWeight,
     Calculate.fitted, List.map_map, Function.comp_def]
 
-/-- **The three computed parts add up to the variance of Statement 8**, for noise whose covariances
-are the ones given to the computation. -/
+/-!
+
+## F. Total variance
+
+-/
+
+/-- For noise with the given covariances, the three calculated parts add up to the variance of the
+first-order error of the equivalent width. -/
 theorem variance_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
     {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
     {bandNoise : Fin nb → Ω → ℝ} {windowNoise : Fin nw → Ω → ℝ}
@@ -219,8 +284,14 @@ theorem variance_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic ba
     bandPart_eq band window enough_samples, crossPart_eq band window enough_samples]
   simp only [band_shared, window_shared, both_shared, windowWeights, bandWeights, fitted]
 
-/-- **The computed blur is `blur`**, for a blur made of flat steps and a spectrum that is flat over
-each step it is read at. `start` is where the first step begins. -/
+/-!
+
+## G. Instrumental broadening
+
+-/
+
+/-- For a kernel and a spectrum that are constant over each wavelength step, the calculated sum
+equals the instrumental broadening integral. -/
 theorem blurSteps_eq {n : ℕ} (step start wavelength : ℝ) (step_pos : 0 < step)
     (weights samples : Fin n → ℝ) (spectrum : ℝ → ℝ)
     (flat : ∀ m : Fin n, ∀ shift ∈ Set.Ico (start + m * step) (start + (m + 1) * step),

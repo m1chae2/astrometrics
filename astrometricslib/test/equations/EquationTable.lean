@@ -1,56 +1,56 @@
 import Lean.Data.Json
-import MeasurementEquations.Calculate
+import MeasurementEquations.CameraPixel.Moments
+import MeasurementEquations.EquivalentWidth.Calculation
 
 /-!
-# The equation table: numbers computed by Lean
+
+# Tables of pixel values and equivalent widths
+
+## i. Overview
+
+A camera pixel value has a mean and a variance, and a spectral line has an equivalent width with an
+error. This program calculates them for each row of a table.
 
 ```
 lake exe equation_table pixels INPUT OUTPUT
 lake exe equation_table lines INPUT OUTPUT
 ```
 
-Both files are plain text, tab separated, with one header line.
-Columns are found by name, so their order does not matter. Numbers are written like `1`, `-2.5` or
-`1.5e-3`. Results have 17 significant digits, enough to read back the very same `Float`.
+Both files are plain text, tab separated, with one header line. Columns are found by name, so their
+order does not matter. Numbers are written like `1`, `-2.5` or `1.5e-3`. Results have 17 significant
+digits.
 
-## pixels
+## ii. Key results
 
-One row per pixel.
+- `pixelRow` calculates one row of a pixel table.
+- `lineRow` calculates one row of a spectral line table.
+- `main` runs the program.
 
-* In: `name`, `electrons`, `read_noise`, `twinkling` (all in electrons), `gain` (electrons per
-  step), `bias` (steps).
-* Out: `name`, `mean` (steps), `variance` (steps squared).
+## iii. Table of contents
 
-These are computed by `MeasurementEquations.pixelMean` and `MeasurementEquations.pixelVariance` themselves.
+- A. Number format
+- B. Table rows
+- C. Pixel tables
+- D. Spectral line tables
+- E. The program
 
-## lines
+## iv. References
 
-One row per spectral line. `correlation`, `wavelengths`, `light` and `sigma` are lists with commas.
+None.
 
-* In: `name`, `center`, `window_half_width`, `band_inner`, `band_outer` (all in the unit of the
-  wavelengths), `correlation` (of samples 1, 2, ... apart; may be empty), `wavelengths`
-  (increasing), `light`, `sigma` (the noise of each sample).
-* Out: `name`, `width`, `error`, `window_part`, `band_part`, `cross_part`, `window_samples`,
-  `band_samples`. `width` and `error` are in the unit of the wavelengths, the three parts in its
-  square, and `error` is the square root of their sum.
-
-These are computed by `MeasurementEquations.Calculate.lineResult`, proved equal (`CalculateProofs.lean`) to
-the definitions of `EquivalentWidth.lean` over the real numbers. Rounding, the square root and the
-choices below are not proved:
-
-* on the line: samples at most `window_half_width` from `center`;
-* beside the line: samples farther than `band_inner` and at most `band_outer` from `center`;
-* the width of a sample on the line: half the distance between its two neighbors there, and the
-  distance to its one neighbor at either end;
-* the place of a sample, for the correlation: counted in median wavelength steps;
-* the quadratic is fitted in `(wavelength - center) / band_outer`, which keeps the numbers small.
 -/
 
 open Lean MeasurementEquations MeasurementEquations.Calculate
 
 namespace MeasurementEquations.Table
 
-/-- A `Float` written with 17 significant digits, computed exactly from its bits. -/
+/-!
+
+## A. Number format
+
+-/
+
+/-- A `Float` written with 17 significant digits. -/
 def formatFloat (x : Float) : String :=
   let bits := x.toBits.toNat
   let sign := if bits ≥ 2 ^ 63 then "-" else ""
@@ -81,31 +81,47 @@ def formatFloat (x : Float) : String :=
       let kept := (digits ++ List.replicate 17 '0').take 17
       sign ++ String.ofList (kept.take 1) ++ "." ++ String.ofList (kept.drop 1) ++ "e" ++ toString tens
 
-/-- One row of a table: each column's name with its cell. -/
+/-!
+
+## B. Table rows
+
+-/
+
+/-- A table row, each cell with its column name. -/
 abbrev Row := List (String × String)
 
-/-- The cell of a named column. -/
+/-- The cell in column `column`. -/
 def cell (row : Row) (column : String) : Except String String :=
   match row.lookup column with
   | some text => .ok text
   | none => .error s!"there is no column '{column}'"
 
-/-- Read one number. -/
+/-- The number written in `text`. -/
 def parseNumber (text : String) : Except String Float :=
   match Json.parse text with
   | .ok (.num value) => .ok value.toFloat
   | _ => .error s!"'{text}' is not a number"
 
-/-- The number in a named column. -/
+/-- The number in column `column`. -/
 def number (row : Row) (column : String) : Except String Float := do
   parseNumber (← cell row column)
 
-/-- The list of numbers in a named column, separated by commas. -/
+/-- The comma-separated numbers in column `column`. -/
 def numbers (row : Row) (column : String) : Except String (List Float) := do
   let text ← cell row column
   if text.isEmpty then pure [] else (text.splitOn ",").mapM parseNumber
 
-/-- The results for one pixel. -/
+/-!
+
+## C. Pixel tables
+
+A pixel table has the columns `name`, `electrons`, `read_noise`, `twinkling` (all in electrons),
+`gain` (electrons per ADU) and `bias` (ADU). The result has `name`, `mean` (ADU) and `variance` (ADU
+squared).
+
+-/
+
+/-- The mean and variance of the pixel value for one row of a pixel table. -/
 def pixelRow (row : Row) : Except String (List String) := do
   let electrons ← number row "electrons"
   let readNoise ← number row "read_noise"
@@ -115,10 +131,42 @@ def pixelRow (row : Row) : Except String (List String) := do
   pure [← cell row "name", formatFloat (pixelMean electrons gain bias),
     formatFloat (pixelVariance electrons readNoise twinkling gain)]
 
-/-- The distance from each value to the next one. -/
+/-!
+
+## D. Spectral line tables
+
+A line table has one spectral line in each row. `correlation`, `wavelengths`, `light` and `sigma`
+are lists with commas.
+
+* `name`, a label for the line
+* `center`, `window_half_width`, `band_inner` and `band_outer`, in the unit of the wavelengths
+* `correlation` of the noise of samples 1, 2, ... apart, which may be empty
+* `wavelengths`, increasing
+* `light`, the flux of each sample
+* `sigma`, the standard deviation of the noise of each sample
+
+The result has `name`, `width`, `error`, `window_part`, `band_part`, `cross_part`, `window_samples`
+and `band_samples`. `width` and `error` are in the unit of the wavelengths and the three parts of
+the variance in its square. `error` is the square root of their sum.
+
+`CalculationProofs.lean` proves the calculation of the width and the variance, apart from rounding.
+The choice of samples is not proved.
+
+* The line window holds the samples at most `window_half_width` from `center`.
+* The continuum bands hold the samples farther than `band_inner` and at most `band_outer` from
+  `center`.
+* The width of a sample in the line window is half the distance between its neighbors. At either end
+  it is the distance to the one neighbor.
+* The place of a sample, for the noise correlation, is counted in median wavelength steps.
+* The quadratic is fitted in `(wavelength - center) / band_outer`.
+
+-/
+
+/-- The differences between neighboring values. -/
 def steps (values : List Float) : List Float := List.zipWith (· - ·) (values.drop 1) values
 
-/-- The width of each sample: half the distance between its neighbors, one-sided at the ends. -/
+/-- The wavelength width of each sample, half the distance between its neighbors, and at either end
+the distance to the one neighbor. -/
 def sampleWidths (wavelengths : List Float) : List Float :=
   let gaps := steps wavelengths
   match gaps.head?, gaps.getLast? with
@@ -126,7 +174,7 @@ def sampleWidths (wavelengths : List Float) : List Float :=
     first :: List.zipWith (fun before after => (before + after) / 2) gaps (gaps.drop 1) ++ [last]
   | _, _ => []
 
-/-- Each sample's place in the spectrum, counted in median wavelength steps. -/
+/-- The place of each sample in the spectrum, counted in median wavelength steps. -/
 def places (wavelengths : List Float) : List Nat :=
   let gaps := steps wavelengths
   let sorted := (gaps.toArray.qsort (· < ·))
@@ -137,7 +185,7 @@ def places (wavelengths : List Float) : List Nat :=
     (found.headD 0 + max (gap / median).round.toUInt64.toNat 1) :: found
   found.reverse
 
-/-- The results for one spectral line. -/
+/-- The equivalent width of a spectral line and its error, for one row of a line table. -/
 def lineRow (row : Row) : Except String (List String) := do
   let center ← number row "center"
   let halfWidth ← number row "window_half_width"
@@ -174,7 +222,13 @@ def lineRow (row : Row) : Except String (List String) := do
     formatFloat result.window, formatFloat result.band, formatFloat result.cross,
     toString window.length, toString beside.length]
 
-/-- Read a table, compute one output row per input row, and write the result. -/
+/-!
+
+## E. The program
+
+-/
+
+/-- Writes one result row for each row of the table in `input`. -/
 def convert (input output : String) (header : List String)
     (compute : Row → Except String (List String)) : IO UInt32 := do
   let lines := (← IO.FS.lines input).toList.filter fun line => !line.isEmpty
@@ -198,7 +252,7 @@ def convert (input output : String) (header : List String)
 end MeasurementEquations.Table
 
 open MeasurementEquations.Table in
-/-- `pixels INPUT OUTPUT` or `lines INPUT OUTPUT`. -/
+/-- Runs `pixels INPUT OUTPUT` or `lines INPUT OUTPUT`. -/
 def main (arguments : List String) : IO UInt32 := do
   match arguments with
   | ["pixels", input, output] => convert input output ["name", "mean", "variance"] pixelRow

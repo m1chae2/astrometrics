@@ -1,15 +1,36 @@
-import MeasurementEquations.PixelNoise
-import MeasurementEquations.EquivalentWidth
-import MeasurementEquations.CalculateProofs
+import MeasurementEquations
 
 /-!
-# Which axioms each proof rests on
 
-Run with `lake env lean MeasurementEquations/Axioms.lean` after `lake build`. Only `propext`,
-`Classical.choice` and `Quot.sound` (the three standard ones) may appear.
+# Axioms used by the proofs
+
+## i. Overview
+
+The results on pixel noise and equivalent width are proofs only if they rest on Lean's standard
+axioms, `propext`, `Classical.choice` and `Quot.sound`. This file lists the axioms of each theorem.
+
+## ii. Key results
+
+- `lake env lean AxiomCheck.lean`, after `lake build`, prints the axioms of each theorem.
+
+## iii. Table of contents
+
+- A. Camera pixel and equivalent width
+- B. Consistency and small noise
+- C. Calculation
+
+## iv. References
+
+None.
+
 -/
 
--- Statements 1 to 8
+/-!
+
+## A. Camera pixel and equivalent width
+
+-/
+
 #print axioms MeasurementEquations.mean_pixelValue
 #print axioms MeasurementEquations.variance_pixelValue
 #print axioms MeasurementEquations.rounding_error
@@ -19,12 +40,22 @@ Run with `lake env lean MeasurementEquations/Axioms.lean` after `lake build`. On
 #print axioms MeasurementEquations.measuredWidth_hasFDerivAt
 #print axioms MeasurementEquations.variance_width
 
--- The assumptions about a pixel can all hold, and Statements 9 and 10
+/-!
+
+## B. Consistency and small noise
+
+-/
+
 #print axioms MeasurementEquations.pixelAssumptions_possible
 #print axioms MeasurementEquations.measuredWidth_small_noise
 #print axioms MeasurementEquations.variance_measuredWidth_small_noise
 
--- The formulas a computer runs equal the definitions
+/-!
+
+## C. Calculation
+
+-/
+
 #print axioms MeasurementEquations.fit_eq
 #print axioms MeasurementEquations.fitted_eq
 #print axioms MeasurementEquations.width_eq

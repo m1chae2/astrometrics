@@ -55,8 +55,8 @@ jobs:
         run: |
           set -o pipefail
           # Lean breaks long lines, so each answer is joined to one line first.
-          lake env lean MeasurementEquations/Axioms.lean | tr '\n' ' ' | sed "s/ '/\n'/g" | tr -s ' ' | tee axioms.txt
-          asked=$(grep -c '^#print axioms' MeasurementEquations/Axioms.lean)
+          lake env lean AxiomCheck.lean | tr '\n' ' ' | sed "s/ '/\n'/g" | tr -s ' ' | tee axioms.txt
+          asked=$(grep -c '^#print axioms' AxiomCheck.lean)
           allowed='(propext|Classical\.choice|Quot\.sound)'
           standard=$(grep -cE "depends on axioms: \[$allowed(, $allowed)*\]|does not depend on any axioms" axioms.txt)
           rm axioms.txt

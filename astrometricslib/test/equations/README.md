@@ -7,9 +7,9 @@ Lean is a program that accepts a proof only when every step follows. This folder
 ## What is proved
 
 - **One pixel.** Its average is the electrons over the gain (electrons per step), plus the bias (a fixed offset). Its variance (scatter squared) holds photon noise, read noise and twinkling only. Rounding moves a value by half a step at most.
-- **Line width W**, the width of a dark strip that removes as much light as the line. A blur that loses no light keeps W. With no noise, and only the continuum (light without the line) beside the line, the measured W is right for those samples. Otherwise the proof gives the exact error.
+- **Equivalent width W** of a line, the width of a completely dark band that removes as much light as the line. A blur that loses no light keeps W. With no noise, and only the continuum (light without the line) beside the line, the measured W is right for those samples. Otherwise the proof gives the exact error.
 - **Error of W.** As noise shrinks, the variance of W approaches three parts: noise on the line, noise beside it, and what they share.
-- **Computer formulas** equal these in exact arithmetic.
+- **The formulas used for calculating** equal the definitions, apart from rounding.
 
 ## Conditions
 
@@ -33,12 +33,16 @@ One proof shows that the pixel conditions can all hold.
 
 | File | Holds |
 | --- | --- |
-| `MeasurementEquations/PixelNoise.lean` | Pixel proofs |
-| `MeasurementEquations/EquivalentWidth.lean` | W proofs |
-| `MeasurementEquations/Calculate.lean` | Computer formulas |
-| `MeasurementEquations/CalculateProofs.lean` | Their proofs |
-| `MeasurementEquations/PoissonMoments.lean` | Photon count facts |
-| `MeasurementEquations/Axioms.lean` | What proofs rest on |
+| `MeasurementEquations/CameraPixel/Moments.lean` | Pixel mean and variance formulas |
+| `MeasurementEquations/CameraPixel/Basic.lean` | Pixel proofs |
+| `MeasurementEquations/CameraPixel/Consistency.lean` | Proof that the pixel conditions can hold |
+| `MeasurementEquations/EquivalentWidth/Basic.lean` | Definition of W and the blur proof |
+| `MeasurementEquations/EquivalentWidth/Measurement.lean` | Proofs on measuring W |
+| `MeasurementEquations/EquivalentWidth/Uncertainty.lean` | Proofs on the error of W |
+| `MeasurementEquations/EquivalentWidth/Calculation.lean` | Computer formulas |
+| `MeasurementEquations/EquivalentWidth/CalculationProofs.lean` | Their proofs |
+| `MeasurementEquations/Mathematics/PoissonMoments.lean` | Photon count facts |
+| `AxiomCheck.lean` | What proofs rest on |
 | `EquationTable.lean` | Table program |
 | `tables/` | Made-up lines, and what Lean computed for them |
 | `make_lines_table.py` | Makes up the lines |
@@ -53,7 +57,7 @@ Install Lean with its installer, `elan`. In this folder, run:
 ```bash
 lake exe cache get    # get Mathlib, the math library (about 8 GB)
 lake build            # check every proof
-lake env lean MeasurementEquations/Axioms.lean
+lake env lean AxiomCheck.lean
 lake exe equation_table lines tables/lines.tsv tables/lines_by_lean.tsv
 ```
 

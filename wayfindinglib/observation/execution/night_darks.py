@@ -918,7 +918,8 @@ def _describe_flats(
     Returns
     -------
     state : `NightSessionState`
-        ``paused`` while they wait for you, else ``running``.
+        ``paused`` while they wait for you, with a sentence that says what
+        for, or after a pause of yours, with no sentence. Else ``running``.
     """
     memory = context.night_session
     is_paused = night.capture_status == CAPTURE_PAUSED
@@ -947,7 +948,9 @@ def _describe_flats(
             memory.darks_message = why
             running = False
     if not running:
-        message = memory.darks_message or PUT_LIGHT
+        # After a pause of yours the flats wait for nothing but Resume.
+        is_yours = is_paused and memory.darks_message is None
+        message = None if is_yours else memory.darks_message or PUT_LIGHT
         return state_of(context, "paused", step="waiting", target_name=CALIBRATION, message=message)
     exposure, remaining = exposure_of(transport)
     if exposure is not None:

@@ -12,6 +12,7 @@ import org.astrometrics.remote.desktop.NightPlan
 import org.astrometrics.remote.desktop.NightRequest
 import org.astrometrics.remote.desktop.PlannedObservation
 import org.astrometrics.remote.desktop.RunState
+import org.astrometrics.remote.desktop.SessionPhase
 import org.astrometrics.remote.desktop.SessionStep
 
 /** The question before the next target: what is lost, and where the telescope goes. */
@@ -66,7 +67,10 @@ fun nightMessage(plan: NightPlan): String? {
  */
 fun startMessage(plan: NightPlan, words: Words): String {
     if (plan.isAtDarks) {
-        val needsLight = plan.session?.message in LIGHT_SENTENCES
+        // A paused calibration with no sentence is your own pause during the flats.
+        val session = plan.session
+        val needsLight = session != null &&
+            (session.message in LIGHT_SENTENCES || session.phase == SessionPhase.PAUSED && session.message == null)
         return words.text(if (needsLight) R.string.light_first else R.string.cover_first)
     }
     // Otherwise the question itself says so.

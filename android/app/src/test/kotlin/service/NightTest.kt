@@ -106,6 +106,9 @@ class NightTest {
         val message = "Too dim. Brighten the light, then press Resume."
         val atLight = night.copy(session = DesktopSession(SessionPhase.PAUSED, message = message))
         assertEquals("Put the light on the telescope first.", startMessage(atLight, TestWords))
+        // A pause of yours during the flats comes with no sentence.
+        val paused = night.copy(session = DesktopSession(SessionPhase.PAUSED))
+        assertEquals("Put the light on the telescope first.", startMessage(paused, TestWords))
         assertEquals("The telescope will move.", startMessage(night.copy(currentId = "1"), TestWords))
         // Over, but not all done.
         val over = night.copy(run = RunState.FINISHED, observations = listOf(first.copy(taken = 30)), currentId = null)

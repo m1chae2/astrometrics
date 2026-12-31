@@ -354,6 +354,26 @@ def test_the_flats_come_first_then_the_cover(rig: Rig, monkeypatch: pytest.Monke
     _assert_still_connected(rig)
 
 
+def test_a_pause_of_yours_during_the_flats_asks_for_no_light(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The session says it is paused, with no sentence; Resume goes on."""
+    schedule = _flats_started(rig, monkeypatch, _flat(2))
+    rig.ekos.picture_ends = True
+
+    rig.observatory.pause()
+    rig.state()
+
+    state = rig.state()
+    assert (state.state, state.step, state.message) == ("paused", "waiting", None)
+    assert (state.target_name, state.exposure) == ("Calibration", None)
+
+    rig.observatory.start(schedule)
+
+    assert rig.ekos.log.count("Capture.toggleSequence") == 1
+    assert rig.state().state == "running"
+
+
 def test_flats_alone_end_the_night_without_a_cover(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     """A part with nothing to take is left out, with its pause."""
     _flats_started(rig, monkeypatch, _flat(2))

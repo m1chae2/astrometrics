@@ -188,6 +188,18 @@ describe('the darks of the night in the Observation Schedule', () => {
         expect(within(darksCard()).getByText(message.slice(0, -1))).toBeInTheDocument();
     });
 
+    it('reads paused, with no sentence, after a pause of yours', () => {
+        session = {
+            controls_locked: true, state: 'paused', step: 'waiting', target_name: 'Calibration', message: null,
+            can: {},
+        };
+        renderQueue({ tonight: night({ night_darks: calibrationLines }) });
+        const card = within(darksCard());
+        expect(card.getByText('Paused')).toBeInTheDocument();
+        expect(card.queryByText('After the targets')).not.toBeInTheDocument();
+        expect(card.queryByText(/then press Resume/)).not.toBeInTheDocument();
+    });
+
     it('tells a flat line by its filter and a bias line by its type alone', () => {
         const [flats, , bias] = calibrationLines;
         const flat = { frame_type: FrameType.FLAT, filter: 'Luminance', exposure_s: null, count: 30 };

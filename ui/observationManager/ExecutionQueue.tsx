@@ -179,13 +179,16 @@ export const ExecutionQueue: React.FC<Props> = ({
     /** The line being changed in the form, which closes when a session takes the controls. */
     const formLine = isLocked ? null : darkForm?.line ?? null;
     /** What the session does with the calibration: it names it "Calibration", and after it says to uncover. */
-    let darkState: 'waiting' | 'taking' | 'uncover' | null = null;
+    let darkState: 'waiting' | 'paused' | 'taking' | 'uncover' | null = null;
     const isDarks = session?.target_name === CALIBRATION_NAME;
     /** What the card says while the session waits: for the light, or else for the cover. */
     const waitingText = LIGHT_SENTENCES.includes(session?.message ?? '')
         ? session!.message!.slice(0, -1) : 'Cover the telescope, then press Resume';
-    // Named with nothing going on, the calibration was not taken.
-    if (isDarks && session.state !== 'idle') darkState = session.state === 'paused' ? 'waiting' : 'taking';
+    // Named with nothing going on, the calibration was not taken. Paused with no sentence, the pause is
+    // yours; with one, the session waits for you.
+    if (isDarks && session.state !== 'idle') {
+        darkState = session.state !== 'paused' ? 'taking' : session.message ? 'waiting' : 'paused';
+    }
     if (session?.state === 'paused' && session.message === UNCOVER_SENTENCE) darkState = 'uncover';
     /** The id of the card under way, if any. None while the dark frames are taken. */
     const liveId = darkState ? undefined : liveCardId(observations, tonight?.night_events, session?.target_id);

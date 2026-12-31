@@ -226,10 +226,11 @@ interface DarksProps {
     taken: number;
     asked: number;
     /**
-     * What the session does with them now, or null before and after. 'uncover' is after them, while a
-     * target added meanwhile waits for the cover to come off.
+     * What the session does with them now, or null before and after. 'waiting' is for you to do something,
+     * 'paused' is a pause of yours, and 'uncover' is after them, while a target added meanwhile waits for the
+     * cover to come off.
      */
-    state?: 'waiting' | 'taking' | 'uncover' | null;
+    state?: 'waiting' | 'paused' | 'taking' | 'uncover' | null;
     /** What to do while the session waits: put the light on the telescope, or cover it. */
     waitingText?: string;
     /** True when the session ended without taking them. */
@@ -258,7 +259,7 @@ export const DarksCard: React.FC<DarksProps> = ({
 }) => {
     const [showConfirm, setShowConfirm] = useState(false);
     let chip: CardChip | null = null;
-    const isWaiting = state === 'waiting' || state === 'uncover';
+    const isWaiting = state === 'waiting' || state === 'paused' || state === 'uncover';
     if (isWaiting) chip = { status: 'warning', word: 'Paused' };
     if (state === 'taking') chip = { status: 'info', word: 'Taking pictures' };
     if (state === null && isNotTaken) chip = { status: 'warning', word: 'Not taken' };
@@ -269,7 +270,9 @@ export const DarksCard: React.FC<DarksProps> = ({
             // A card that asks for something is not dimmed.
             isDone={state !== 'uncover' && asked > 0 && taken >= asked}
             chip={chip}
+            // A pause of yours says nothing more than its chip.
             timeText={state === 'waiting' ? waitingText
+                : state === 'paused' ? ''
                 : state === 'uncover' ? 'Uncover the telescope, then press Resume' : 'After the targets'}
             rows={(
                 <ExposureRows

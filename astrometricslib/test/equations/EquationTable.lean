@@ -1,12 +1,12 @@
 import Lean.Data.Json
-import GoldDisc.Calculate
+import MeasurementEquations.Calculate
 
 /-!
-# The gold table: numbers computed by Lean
+# The equation table: numbers computed by Lean
 
 ```
-lake exe gold_table pixels INPUT OUTPUT
-lake exe gold_table lines INPUT OUTPUT
+lake exe equation_table pixels INPUT OUTPUT
+lake exe equation_table lines INPUT OUTPUT
 ```
 
 Both files are plain text, tab separated, with one header line.
@@ -21,7 +21,7 @@ One row per pixel.
   step), `bias` (steps).
 * Out: `name`, `mean` (steps), `variance` (steps squared).
 
-These are computed by `GoldDisc.pixelMean` and `GoldDisc.pixelVariance` themselves.
+These are computed by `MeasurementEquations.pixelMean` and `MeasurementEquations.pixelVariance` themselves.
 
 ## lines
 
@@ -34,8 +34,8 @@ One row per spectral line. `correlation`, `wavelengths`, `light` and `sigma` are
   `band_samples`. `width` and `error` are in the unit of the wavelengths, the three parts in its
   square, and `error` is the square root of their sum.
 
-These are computed by `GoldDisc.Calculate.lineResult`, proved equal (`CalculateProofs.lean`) to
-the definitions of `LineWidth.lean` over the real numbers. Rounding, the square root and the
+These are computed by `MeasurementEquations.Calculate.lineResult`, proved equal (`CalculateProofs.lean`) to
+the definitions of `EquivalentWidth.lean` over the real numbers. Rounding, the square root and the
 choices below are not proved:
 
 * on the line: samples at most `window_half_width` from `center`;
@@ -46,9 +46,9 @@ choices below are not proved:
 * the quadratic is fitted in `(wavelength - center) / band_outer`, which keeps the numbers small.
 -/
 
-open Lean GoldDisc GoldDisc.Calculate
+open Lean MeasurementEquations MeasurementEquations.Calculate
 
-namespace GoldDisc.Table
+namespace MeasurementEquations.Table
 
 /-- A `Float` written with 17 significant digits, computed exactly from its bits. -/
 def formatFloat (x : Float) : String :=
@@ -195,9 +195,9 @@ def convert (input output : String) (header : List String)
   IO.FS.writeFile output ("\n".intercalate results.toList ++ "\n")
   return 0
 
-end GoldDisc.Table
+end MeasurementEquations.Table
 
-open GoldDisc.Table in
+open MeasurementEquations.Table in
 /-- `pixels INPUT OUTPUT` or `lines INPUT OUTPUT`. -/
 def main (arguments : List String) : IO UInt32 := do
   match arguments with
@@ -206,5 +206,5 @@ def main (arguments : List String) : IO UInt32 := do
     convert input output ["name", "width", "error", "window_part", "band_part", "cross_part",
       "window_samples", "band_samples"] lineRow
   | _ =>
-    IO.eprintln "use: lake exe gold_table pixels|lines INPUT OUTPUT"
+    IO.eprintln "use: lake exe equation_table pixels|lines INPUT OUTPUT"
     return 2

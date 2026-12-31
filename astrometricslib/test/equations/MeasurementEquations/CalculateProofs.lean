@@ -1,18 +1,18 @@
 import Mathlib
-import GoldDisc.LineWidth
-import GoldDisc.Calculate
+import MeasurementEquations.EquivalentWidth
+import MeasurementEquations.Calculate
 
 /-!
 # The computable formulas are the frozen ones
 
 Over the real numbers, each formula of `Calculate.lean` equals its frozen definition in
-`LineWidth.lean`, for the quadratic the pipeline fits. The samples are numbered `0, 1, ...`.
+`EquivalentWidth.lean`, for the quadratic the pipeline fits. The samples are numbered `0, 1, ...`.
 Nothing here covers the rounding of `Float`.
 -/
 
 open MeasureTheory ProbabilityTheory Matrix
 
-namespace GoldDisc
+namespace MeasurementEquations
 
 open Calculate
 
@@ -83,7 +83,7 @@ lemma inverse_mulVec (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic b
   conv_lhs => rw [← normal_mul_solve band enough_samples right]
   rw [mulVec_mulVec, nonsing_inv_mul _ ((isUnit_iff_isUnit_det _).1 enough_samples), one_mulVec]
 
-/-- The computed fit is the least-squares fit of `LineWidth.lean`. -/
+/-- The computed fit is the least-squares fit of `EquivalentWidth.lean`. -/
 theorem fit_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band)) :
     fitContinuum (quadratic band) (fun j => (band j).light) = asColumn (fit (List.ofFn band)) := by
   have right_side : (quadratic band)ᵀ *ᵥ (fun j => (band j).light) =
@@ -117,19 +117,19 @@ theorem width_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band)
 theorem windowWeight_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
     (i : Fin nw) :
     Calculate.windowWeight (List.ofFn band) (window i) =
-      GoldDisc.windowWeight (fun i => (window i).spacing)
+      MeasurementEquations.windowWeight (fun i => (window i).spacing)
         (quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)) i := by
-  rw [Calculate.windowWeight, GoldDisc.windowWeight, fitted_eq band window enough_samples,
+  rw [Calculate.windowWeight, MeasurementEquations.windowWeight, fitted_eq band window enough_samples,
     zero_sub]
 
 /-- **The computed band weight is `bandWeight`.** -/
 theorem bandWeight_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
     (j : Fin nb) :
     Calculate.bandWeight (List.ofFn band) (List.ofFn window) (band j) =
-      GoldDisc.bandWeight (quadratic band) (quadratic window) (fun i => (window i).spacing)
+      MeasurementEquations.bandWeight (quadratic band) (quadratic window) (fun i => (window i).spacing)
         (fun i => (window i).light)
         (quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)) j := by
-  rw [Calculate.bandWeight, total_map_ofFn, GoldDisc.bandWeight]
+  rw [Calculate.bandWeight, total_map_ofFn, MeasurementEquations.bandWeight]
   refine Finset.sum_congr rfl fun i _ => ?_
   have carried : (quadratic window * ((quadratic band)ᵀ * quadratic band)⁻¹ * (quadratic band)ᵀ) i j
       = dot (powers (window i).offset)
@@ -149,7 +149,7 @@ theorem bandWeight_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic 
 theorem windowPart_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
     (covariance : Sample ℝ → Sample ℝ → ℝ) :
     let fitted := quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)
-    let weights := GoldDisc.windowWeight (fun i => (window i).spacing) fitted
+    let weights := MeasurementEquations.windowWeight (fun i => (window i).spacing) fitted
     Calculate.windowPart (List.ofFn band) (List.ofFn window) covariance =
       ∑ i, ∑ i', weights i * weights i' * covariance (window i) (window i') := by
   intro fitted weights
@@ -160,7 +160,7 @@ theorem windowPart_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic 
 theorem bandPart_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
     (covariance : Sample ℝ → Sample ℝ → ℝ) :
     let fitted := quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)
-    let weights := GoldDisc.bandWeight (quadratic band) (quadratic window)
+    let weights := MeasurementEquations.bandWeight (quadratic band) (quadratic window)
       (fun i => (window i).spacing) (fun i => (window i).light) fitted
     Calculate.bandPart (List.ofFn band) (List.ofFn window) covariance =
       ∑ j, ∑ j', weights j * weights j' * covariance (band j) (band j') := by
@@ -172,8 +172,8 @@ theorem bandPart_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic ba
 theorem crossPart_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
     (covariance : Sample ℝ → Sample ℝ → ℝ) :
     let fitted := quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)
-    let windowWeights := GoldDisc.windowWeight (fun i => (window i).spacing) fitted
-    let bandWeights := GoldDisc.bandWeight (quadratic band) (quadratic window)
+    let windowWeights := MeasurementEquations.windowWeight (fun i => (window i).spacing) fitted
+    let bandWeights := MeasurementEquations.bandWeight (quadratic band) (quadratic window)
       (fun i => (window i).spacing) (fun i => (window i).light) fitted
     Calculate.crossPart (List.ofFn band) (List.ofFn window) covariance =
       2 * ∑ j, ∑ i, bandWeights j * windowWeights i * covariance (band j) (window i) := by
@@ -207,8 +207,8 @@ theorem variance_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic ba
       cov[windowNoise i, windowNoise i'; P] = covariance (window i) (window i'))
     (both_shared : ∀ j i, cov[bandNoise j, windowNoise i; P] = covariance (band j) (window i)) :
     let fitted := quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)
-    let windowWeights := GoldDisc.windowWeight (fun i => (window i).spacing) fitted
-    let bandWeights := GoldDisc.bandWeight (quadratic band) (quadratic window)
+    let windowWeights := MeasurementEquations.windowWeight (fun i => (window i).spacing) fitted
+    let bandWeights := MeasurementEquations.bandWeight (quadratic band) (quadratic window)
       (fun i => (window i).spacing) (fun i => (window i).light) fitted
     Var[fun ω => ∑ j, bandWeights j * bandNoise j ω + ∑ i, windowWeights i * windowNoise i ω; P] =
       Calculate.windowPart (List.ofFn band) (List.ofFn window) covariance +
@@ -256,4 +256,4 @@ theorem blurSteps_eq {n : ℕ} (step start wavelength : ℝ) (step_pos : 0 < ste
     exact (integrable_indicator_iff measurableSet_Ico).2
       (integrableOn_const measure_Ico_lt_top.ne)
 
-end GoldDisc
+end MeasurementEquations

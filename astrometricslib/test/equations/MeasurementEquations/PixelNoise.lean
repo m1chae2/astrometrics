@@ -1,12 +1,12 @@
 import Mathlib
-import GoldDisc.PoissonMoments
-import GoldDisc.Calculate
+import MeasurementEquations.PoissonMoments
+import MeasurementEquations.Calculate
 
 /-!
 # The noise of one camera pixel
 
 How light becomes a pixel value, and how much that value scatters from frame
-to frame. The camera model is the one of the gold disc: electrons are counted
+to frame. This is the model of the camera: electrons are counted
 (photon noise), the electronics add read noise, the sum is divided by the gain
 and the bias is added. The light itself varies a little because the star
 twinkles.
@@ -15,7 +15,7 @@ twinkles.
 open MeasureTheory ProbabilityTheory
 open scoped NNReal ENNReal
 
-namespace GoldDisc
+namespace MeasurementEquations
 
 -- `pixelMean` and `pixelVariance`, the formulas of Statements 1 and 2, are in `Calculate.lean`,
 -- which the table program uses too.
@@ -296,4 +296,4 @@ theorem pixelAssumptions_possible (electrons readNoise twinkling : ℝ)
   · exact indepFun_prod (μ := joint) (ν := signLaw) (X := fun p : ℝ≥0 × ℕ => (p.2 : ℝ))
       (Y := noise) (by fun_prop) (measurable_of_finite noise)
 
-end GoldDisc
+end MeasurementEquations

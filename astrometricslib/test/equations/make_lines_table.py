@@ -1,8 +1,8 @@
 """Purpose: Make up the spectral lines that both Lean and the pipeline measure.
 
 Description: Writes ``tables/lines.tsv``, the input of the Lean program
-(`GoldTable.lean` describes the columns). Each row is one dark or bright line
-on a gently curved background, with even or uneven samples, a gap now and
+(`EquationTable.lean` describes the columns). Each row is one dark or bright
+line on a gently curved background, with even or uneven samples, a gap now and
 then, and noise that neighboring samples may share. Nothing here comes from
 the pipeline. Run it only to change the lines, and then let Lean compute the
 results again (see the README):

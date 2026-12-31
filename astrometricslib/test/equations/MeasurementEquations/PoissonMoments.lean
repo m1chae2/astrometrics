@@ -9,7 +9,7 @@ A Poisson count with rate `r` averages `r`, and its square averages `r ^ 2 + r`.
 open MeasureTheory ProbabilityTheory Real
 open scoped NNReal Nat
 
-namespace GoldDisc
+namespace MeasurementEquations
 
 /-- Each count times its Poisson chance adds up to the rate. -/
 lemma hasSum_poisson_count (r : ℝ≥0) :
@@ -80,4 +80,4 @@ lemma integral_poisson_count_sq (r : ℝ≥0) :
   rw [integral_poissonMeasure]
   simpa using (hasSum_poisson_count_sq r).tsum_eq
 
-end GoldDisc
+end MeasurementEquations

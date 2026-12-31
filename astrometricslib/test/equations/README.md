@@ -33,16 +33,18 @@ One proof shows that the pixel conditions can all hold.
 
 | File | Holds |
 | --- | --- |
-| `GoldDisc/Noise.lean` | Pixel proofs |
-| `GoldDisc/LineWidth.lean` | W proofs |
-| `GoldDisc/Calculate.lean` | Computer formulas |
-| `GoldDisc/CalculateProofs.lean` | Their proofs |
-| `GoldDisc/PoissonMoments.lean` | Photon count facts |
-| `GoldDisc/Axioms.lean` | What proofs rest on |
-| `GoldTable.lean` | Table program |
+| `MeasurementEquations/PixelNoise.lean` | Pixel proofs |
+| `MeasurementEquations/EquivalentWidth.lean` | W proofs |
+| `MeasurementEquations/Calculate.lean` | Computer formulas |
+| `MeasurementEquations/CalculateProofs.lean` | Their proofs |
+| `MeasurementEquations/PoissonMoments.lean` | Photon count facts |
+| `MeasurementEquations/Axioms.lean` | What proofs rest on |
+| `EquationTable.lean` | Table program |
 | `tables/` | Made-up lines, and what Lean computed for them |
 | `make_lines_table.py` | Makes up the lines |
 | `test_line_width_matches_lean.py` | Compares the pipeline with Lean |
+
+Names and files follow the [conventions of Physlib](https://github.com/leanprover-community/physlib/tree/HEAD/docs/ContributionHandbook), the Lean library for physics.
 
 ## How to run it
 
@@ -51,8 +53,8 @@ Install Lean with its installer, `elan`. In this folder, run:
 ```bash
 lake exe cache get    # get Mathlib, the math library (about 8 GB)
 lake build            # check every proof
-lake env lean GoldDisc/Axioms.lean
-lake exe gold_table lines tables/lines.tsv tables/lines_by_lean.tsv
+lake env lean MeasurementEquations/Axioms.lean
+lake exe equation_table lines tables/lines.tsv tables/lines_by_lean.tsv
 ```
 
-The third command should list only `propext`, `Classical.choice` and `Quot.sound`, Lean's standard starting rules. For pixel tables, type `pixels` instead of `lines`. `GoldTable.lean` describes the columns.
+The third command should list only `propext`, `Classical.choice` and `Quot.sound`, Lean's standard starting rules. For pixel tables, type `pixels` instead of `lines`. `EquationTable.lean` describes the columns.

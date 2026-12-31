@@ -91,6 +91,6 @@
    "inputRev": "v4.37.0",
    "inherited": true,
    "configFile": "lakefile.toml"}],
- "name": "GoldDisc",
+ "name": "MeasurementEquations",
  "lakeDir": ".lake",
  "fixedToolchain": false}

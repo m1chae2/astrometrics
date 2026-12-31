@@ -3,10 +3,10 @@
 
 The two pixel formulas are used by the theorems and by the table program alike.
 
-The definitions of `LineWidth.lean` are written with real numbers and matrices, which a computer
+The definitions of `EquivalentWidth.lean` are written with real numbers and matrices, which a computer
 cannot run. Here the measured width, its weights and the three parts of its scatter are written
 with lists and the four operations only, so they run on `Float`. `CalculateProofs.lean` proves that
-over the real numbers each of them equals the definition in `LineWidth.lean`. That proof does
+over the real numbers each of them equals the definition in `EquivalentWidth.lean`. That proof does
 **not** cover the rounding of `Float`.
 
 This file needs nothing but Lean itself, so the program compiles without Mathlib.
@@ -15,7 +15,7 @@ This file needs nothing but Lean itself, so the program compiles without Mathlib
 -- `Type*` is Mathlib's shorthand for a type in any universe. This is the same thing without it.
 local macro "Type*" : term => `(Type _)
 
-namespace GoldDisc
+namespace MeasurementEquations
 
 /-- The average pixel value: collected electrons over the gain, plus the bias. -/
 def pixelMean {α : Type*} [Add α] [Div α] (electrons gain bias : α) : α :=
@@ -27,9 +27,9 @@ def pixelVariance {α : Type*} [Add α] [Mul α] [Div α]
     (electrons readNoise twinkling gain : α) : α :=
   (electrons + readNoise * readNoise + twinkling * twinkling) / (gain * gain)
 
-end GoldDisc
+end MeasurementEquations
 
-namespace GoldDisc.Calculate
+namespace MeasurementEquations.Calculate
 
 universe u
 
@@ -113,15 +113,15 @@ def fit (band : List (Sample α)) : Three α :=
 def fitted (band : List (Sample α)) (sample : Sample α) : α :=
   dot (powers sample.offset) (fit band)
 
-/-- The measured W (`GoldDisc.measuredWidth`). -/
+/-- The measured W (`MeasurementEquations.measuredWidth`). -/
 def width (band window : List (Sample α)) : α :=
   total (window.map fun s => s.spacing * (1 - s.light / fitted band s))
 
-/-- How much W changes with one sample on the line (`GoldDisc.windowWeight`). -/
+/-- How much W changes with one sample on the line (`MeasurementEquations.windowWeight`). -/
 def windowWeight (band : List (Sample α)) (sample : Sample α) : α :=
   0 - sample.spacing / fitted band sample
 
-/-- How much W changes with one sample beside the line (`GoldDisc.bandWeight`). -/
+/-- How much W changes with one sample beside the line (`MeasurementEquations.bandWeight`). -/
 def bandWeight (band window : List (Sample α)) (beside : Sample α) : α :=
   total (window.map fun s =>
     s.spacing * s.light / (fitted band s * fitted band s) *
@@ -201,4 +201,4 @@ def lineResult (band window : List (Sample α)) (covariance : Sample α → Samp
   lineResultFrom (normalMatrix band) (window.map fun s => (s, dot (powers s.offset) coefficients))
     band covariance
 
-end GoldDisc.Calculate
+end MeasurementEquations.Calculate

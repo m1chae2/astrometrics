@@ -55,8 +55,8 @@ jobs:
         run: |
           set -o pipefail
           # Lean breaks long lines, so each answer is joined to one line first.
-          lake env lean GoldDisc/Axioms.lean | tr '\n' ' ' | sed "s/ '/\n'/g" | tr -s ' ' | tee axioms.txt
-          asked=$(grep -c '^#print axioms' GoldDisc/Axioms.lean)
+          lake env lean MeasurementEquations/Axioms.lean | tr '\n' ' ' | sed "s/ '/\n'/g" | tr -s ' ' | tee axioms.txt
+          asked=$(grep -c '^#print axioms' MeasurementEquations/Axioms.lean)
           allowed='(propext|Classical\.choice|Quot\.sound)'
           standard=$(grep -cE "depends on axioms: \[$allowed(, $allowed)*\]|does not depend on any axioms" axioms.txt)
           rm axioms.txt
@@ -65,5 +65,5 @@ jobs:
 
       - name: Compute the Table Again
         run: |
-          lake exe gold_table lines tables/lines.tsv tables/lines_by_lean.tsv
+          lake exe equation_table lines tables/lines.tsv tables/lines_by_lean.tsv
           git diff --exit-code -- tables

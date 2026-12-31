@@ -10,7 +10,7 @@ wrong otherwise, and how large its error is.
 
 open MeasureTheory ProbabilityTheory Matrix
 
-namespace GoldDisc
+namespace MeasurementEquations
 
 /-! ## The definition, and the camera's blur -/
 
@@ -397,4 +397,4 @@ theorem variance_measuredWidth_small_noise {Ω : Type*} [MeasurableSpace Ω] {P 
   rw [scaled, variance_const_mul, variance_sub_const moved_measurable, inv_pow, ← div_eq_inv_mul]
   rfl
 
-end GoldDisc
+end MeasurementEquations

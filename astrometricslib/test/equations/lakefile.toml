@@ -1,5 +1,5 @@
-name = "GoldDisc"
-defaultTargets = ["GoldDisc"]
+name = "MeasurementEquations"
+defaultTargets = ["MeasurementEquations"]
 
 [[require]]
 name = "mathlib"
@@ -7,8 +7,8 @@ git = "https://github.com/leanprover-community/mathlib4"
 rev = "v4.37.1"
 
 [[lean_lib]]
-name = "GoldDisc"
+name = "MeasurementEquations"
 
 [[lean_exe]]
-name = "gold_table"
-root = "GoldTable"
+name = "equation_table"
+root = "EquationTable"

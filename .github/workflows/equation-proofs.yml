@@ -67,4 +67,5 @@ jobs:
         run: |
           lake exe equation_table lines tables/lines.tsv tables/lines_by_lean.tsv
           lake exe equation_table pixels tables/pixels.tsv tables/pixels_by_lean.tsv
+          lake exe equation_table calibrated tables/calibrated.tsv tables/calibrated_by_lean.tsv
           git diff --exit-code -- tables

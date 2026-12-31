@@ -161,6 +161,21 @@ lemma count_moments (h : PixelAssumptions P light count read electrons readNoise
     light_square, h.light_mean]
   ring
 
+lemma pixelValue_eq (count : Ω → ℕ) (read : Ω → ℝ) (gain bias : ℝ) :
+    pixelValue count read gain bias = fun ω => gain⁻¹ * ((count ω : ℝ) + read ω) + bias := by
+  funext ω
+  exact congrArg (· + bias) (div_eq_inv_mul _ _)
+
+lemma memLp_pixelValue (h : PixelAssumptions P light count read electrons readNoise scintillation) :
+    MemLp (pixelValue count read gain bias) 2 P := by
+  rw [pixelValue_eq]
+  exact (((count_moments h).1.add h.read_finite).const_mul gain⁻¹).add (memLp_const bias)
+
+lemma indepFun_pixelValue {other : Ω → ℝ}
+    (independent : IndepFun (fun ω => ((count ω : ℝ), read ω)) other P) :
+    IndepFun (pixelValue count read gain bias) other P :=
+  independent.comp (φ := fun p : ℝ × ℝ => (p.1 + p.2) / gain + bias) (by fun_prop) measurable_id
+
 /-!
 
 ## C. Mean and variance of the pixel value

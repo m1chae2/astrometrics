@@ -13,6 +13,7 @@ error. This program calculates them for each row of a table.
 
 ```
 lake exe equation_table pixels INPUT OUTPUT
+lake exe equation_table calibrated INPUT OUTPUT
 lake exe equation_table lines INPUT OUTPUT
 ```
 
@@ -23,6 +24,7 @@ digits.
 ## ii. Key results
 
 - `pixelRow` calculates one row of a pixel table.
+- `calibratedRow` calculates one row of a calibrated pixel table.
 - `lineRow` calculates one row of a spectral line table.
 - `main` runs the program.
 
@@ -32,7 +34,8 @@ digits.
 - B. Table rows
 - C. Pixel tables
 - D. Spectral line tables
-- E. The program
+- E. Calibrated pixel tables
+- F. The program
 
 ## iv. References
 
@@ -234,7 +237,47 @@ def lineRow (row : Row) : Except String (List String) := do
 
 /-!
 
-## E. The program
+## E. Calibrated pixel tables
+
+A calibrated pixel table has one pixel and one set of master frames in each row.
+
+* `name`, a label for the row
+* `telescope_light`, the mean number of electrons the light would free with transmission 1
+* `transmission`, the share of the light that reaches the pixel
+* `dark_electrons`, the mean number of dark electrons
+* `read_noise` and `scintillation`, standard deviations in electrons
+* `gain`, in electrons per ADU
+* `bias`, in ADU
+* `master_dark`, the value subtracted, in ADU
+* `flat`, the value divided by
+* `master_dark_variance`, the variance of the master dark in ADU squared
+
+The result has `name`, `mean` in ADU and `variance` in ADU squared, computed by
+`MeasurementEquations.calibratedMean` and `MeasurementEquations.calibratedVariance`. The noise of
+the flat is left out.
+
+-/
+
+/-- The mean and variance of the calibrated pixel value for one row of a calibrated pixel table. -/
+def calibratedRow (row : Row) : Except String (List String) := do
+  let light ← number row "telescope_light"
+  let transmission ← number row "transmission"
+  let dark ← number row "dark_electrons"
+  let readNoise ← number row "read_noise"
+  let scintillation ← number row "scintillation"
+  let gain ← number row "gain"
+  let bias ← number row "bias"
+  let masterDark ← number row "master_dark"
+  let flat ← number row "flat"
+  let darkVariance ← number row "master_dark_variance"
+  pure [← cell row "name",
+    formatFloat (calibratedMean light transmission dark gain bias masterDark flat),
+    formatFloat
+      (calibratedVariance light transmission dark readNoise scintillation gain flat darkVariance)]
+
+/-!
+
+## F. The program
 
 -/
 
@@ -262,13 +305,15 @@ def convert (input output : String) (header : List String)
 end MeasurementEquations.Table
 
 open MeasurementEquations.Table in
-/-- Runs `pixels INPUT OUTPUT` or `lines INPUT OUTPUT`. -/
+/-- Runs `pixels`, `calibrated` or `lines` with an input and an output file. -/
 def main (arguments : List String) : IO UInt32 := do
   match arguments with
   | ["pixels", input, output] => convert input output ["name", "mean", "variance"] pixelRow
+  | ["calibrated", input, output] =>
+    convert input output ["name", "mean", "variance"] calibratedRow
   | ["lines", input, output] =>
     convert input output ["name", "width", "error", "window_part", "band_part", "cross_part",
       "window_samples", "band_samples"] lineRow
   | _ =>
-    IO.eprintln "use: lake exe equation_table pixels|lines INPUT OUTPUT"
+    IO.eprintln "use: lake exe equation_table pixels|calibrated|lines INPUT OUTPUT"
     return 2

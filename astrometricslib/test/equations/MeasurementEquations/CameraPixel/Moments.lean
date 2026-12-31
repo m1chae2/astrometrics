@@ -5,16 +5,19 @@
 ## i. Overview
 
 A camera pixel turns the electrons it collects into a number, and that number varies from frame to
-frame. This file defines the mean and the variance of the number.
+frame. Calibration subtracts a master dark from it and divides by a flat. This file defines the mean
+and the variance of the pixel value before and after calibration.
 
 ## ii. Key results
 
 - `pixelMean` is the mean pixel value.
 - `pixelVariance` is the variance of the pixel value.
+- `calibratedMean` and `calibratedVariance` are the mean and variance after calibration.
 
 ## iii. Table of contents
 
-- A. Mean and variance
+- A. Raw pixel
+- B. Calibrated pixel
 
 ## iv. References
 
@@ -31,7 +34,7 @@ namespace MeasurementEquations
 
 /-!
 
-## A. Mean and variance
+## A. Raw pixel
 
 -/
 
@@ -47,5 +50,26 @@ deviations of the read noise and of scintillation (twinkling) in electrons. -/
 def pixelVariance {α : Type u} [Add α] [Mul α] [Div α]
     (electrons readNoise scintillation gain : α) : α :=
   (electrons + readNoise * readNoise + scintillation * scintillation) / (gain * gain)
+
+/-!
+
+## B. Calibrated pixel
+
+-/
+
+/-- The mean calibrated pixel value in ADU. The raw pixel collects `transmission * telescopeLight`
+electrons of light and `darkElectrons` dark electrons. The master dark `masterDark` in ADU is
+subtracted and the result is divided by the normalized flat `flat`. -/
+def calibratedMean {α : Type u} [Add α] [Sub α] [Mul α] [Div α]
+    (telescopeLight transmission darkElectrons gain bias masterDark flat : α) : α :=
+  (pixelMean (transmission * telescopeLight + darkElectrons) gain bias - masterDark) / flat
+
+/-- The variance of the calibrated pixel value in ADU squared, for a master dark with variance
+`masterDarkVariance` in ADU squared. -/
+def calibratedVariance {α : Type u} [Add α] [Mul α] [Div α]
+    (telescopeLight transmission darkElectrons readNoise scintillation gain flat
+      masterDarkVariance : α) : α :=
+  (pixelVariance (transmission * telescopeLight + darkElectrons) readNoise scintillation gain +
+    masterDarkVariance) / (flat * flat)
 
 end MeasurementEquations

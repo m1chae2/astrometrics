@@ -18,6 +18,9 @@ axioms, `propext`, `Classical.choice` and `Quot.sound`. This file lists the axio
 - A. Camera pixel and equivalent width
 - B. Consistency and small noise
 - C. Calculation
+- D. Gaussian line
+- E. Calibrated pixel
+- F. Aperture flux
 
 ## iv. References
 
@@ -67,3 +70,38 @@ None.
 #print axioms MeasurementEquations.variance_eq
 #print axioms MeasurementEquations.lineResult_eq
 #print axioms MeasurementEquations.blurSteps_eq
+
+/-!
+
+## D. Gaussian line
+
+-/
+
+#print axioms MeasurementEquations.equivalentWidth_gaussianLine
+#print axioms MeasurementEquations.equivalentWidth_blur_gaussianLine
+#print axioms MeasurementEquations.equivalentWidth_two_gaussianLines
+
+/-!
+
+## E. Calibrated pixel
+
+-/
+
+#print axioms MeasurementEquations.mean_calibratedValue
+#print axioms MeasurementEquations.mean_calibratedValue_of_exact_masters
+#print axioms MeasurementEquations.variance_calibratedValue
+#print axioms MeasurementEquations.variance_calibratedValue_noisy_masterDark
+#print axioms MeasurementEquations.covariance_calibratedValue_shared_masterDark
+#print axioms MeasurementEquations.variance_mean_calibratedValue
+
+/-!
+
+## F. Aperture flux
+
+-/
+
+#print axioms MeasurementEquations.mean_netFlux
+#print axioms MeasurementEquations.variance_netFlux
+#print axioms MeasurementEquations.variance_netFlux_median_sky
+#print axioms MeasurementEquations.variance_netFlux_mean_sky
+#print axioms MeasurementEquations.sum_sq_weight_mul_le

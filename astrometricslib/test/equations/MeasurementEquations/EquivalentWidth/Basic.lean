@@ -45,6 +45,14 @@ for an emission line. -/
 noncomputable def equivalentWidth (spectrum continuum : ℝ → ℝ) : ℝ :=
   ∫ wavelength, (1 - spectrum wavelength / continuum wavelength)
 
+/-- The equivalent width of a line is the area under its depth, where the depth is the fraction of
+the continuum that the line removes. -/
+lemma equivalentWidth_continuum_mul {continuum depth : ℝ → ℝ}
+    (continuum_nonzero : ∀ wavelength, continuum wavelength ≠ 0) :
+    equivalentWidth (fun x => continuum x * (1 - depth x)) continuum = ∫ x, depth x := by
+  refine integral_congr_ae (ae_of_all _ fun x => ?_)
+  simp only [mul_div_cancel_left₀ _ (continuum_nonzero x), sub_sub_cancel]
+
 /-!
 
 ## B. Instrumental broadening

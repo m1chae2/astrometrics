@@ -159,12 +159,30 @@ def _shown_noon(context: PlanningContext, memory: ScheduleMemory, now: datetime)
     sunsets = [moment for name, moment in events if name == "sunset"]
     sunset = None if sunrise is None else max((item for item in sunsets if item < sunrise), default=None)
     if sunrise is None or sunset is None:
-        # The site is not known, or the Sun does not set: a day from now.
-        return now.replace(minute=0, second=0, microsecond=0)
+        # The Sun does not cross the horizon, as beyond the polar circle.
+        return _noon_without_sunsets(context, memory, now)
     middle = sunset + (sunrise - sunset) / 2
     noon = (middle - timedelta(hours=12)).replace(second=0, microsecond=0)
     memory.noon = (now, noon, sunrise)
     return noon
+
+
+def _noon_without_sunsets(context: PlanningContext, memory: ScheduleMemory, now: datetime) -> datetime:
+    """Give the noon of the night to show where the Sun does not set or rise.
+
+    A window that started at the present hour would hold this night's dawn
+    and the next night's dusk.
+
+    Returns
+    -------
+    noon : `datetime`
+        The Sun's last noon; after that night's dark, the next one.
+    """
+    day = timedelta(days=1)
+    noon = _noon_of(context, current_night(now))
+    noon += day * ((now - noon) // day)
+    dark_end = _night(context, memory, noon)[0].get("dark_end")
+    return noon + day if dark_end is not None and dark_end <= now else noon
 
 
 def _noon_of(context: PlanningContext, night: str) -> datetime:

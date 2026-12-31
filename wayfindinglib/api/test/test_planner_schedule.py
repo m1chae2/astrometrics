@@ -28,6 +28,7 @@ from wayfindinglib.drivers.butler import PlanRecords
 from wayfindinglib.models.planning.observation import ObservationPlan
 from wayfindinglib.models.planning.stored_plan import StoredObservation, SuggestionRecord
 from wayfindinglib.observation.planning import night_scheduling
+from wayfindinglib.shared.observation_reading import current_night
 from wayfindinglib.shared.remaining_time import TelescopeNight
 from wayfindinglib.shared.test.frame_library_helpers import NIGHT_START, SETUP
 
@@ -390,3 +391,31 @@ def test_the_suggestion_stays_on_it_for_good(placed: Night) -> None:
     placed.now = NEXT_DAY
     assert (placed.again(one).status, reason()) == ("complete", REASON)
     assert placed.again(own).suggestion is None
+
+
+@pytest.mark.parametrize(
+    ("now", "is_dark_now"),
+    [
+        (datetime(2026, 12, 31, 20, 35, tzinfo=UTC), True),
+        (datetime(2026, 12, 31, 22, 30, tzinfo=UTC), False),
+    ],
+    ids=["before dawn: this night", "after dawn: the next night"],
+)
+def test_beyond_the_polar_circle_dusk_and_dawn_are_of_one_night(
+    night: Night, now: datetime, is_dark_now: bool
+) -> None:
+    """With no sunset, the dark shown starts before it ends."""
+    night.butler.config.update_config({
+        "Observatory.Location": {"latitude": "70.0", "longitude": "135.0", "elevation": "0"}
+    })
+    night.now = now
+    tonight = current_night(now)
+    night.planner.schedules.create(tonight, [night.plan()])
+
+    shown = night.planner.schedules.get(tonight)
+
+    assert shown.sunset_at is None
+    assert shown.dark_start_at < shown.dark_end_at
+    assert shown.dark_end_at - shown.dark_start_at < timedelta(days=1)
+    assert now < shown.dark_end_at
+    assert (shown.dark_start_at <= now) is is_dark_now

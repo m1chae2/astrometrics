@@ -1373,6 +1373,35 @@ class TargetImagingExecutor:
             return "paused"
         return "offline" if state.get("state") == "offline" and self.is_locked() else None
 
+    def waits_for_time(self) -> bool:
+        """Say whether the session waits for a set time now. Reads no device.
+
+        Returns
+        -------
+        waits : `bool`
+            `True` while the night's layout, as last read, holds a gap that is
+            under way.
+        """
+        events = getattr(self._schedule, "night_events", None) or []
+        return any(event.kind == "gap" and event.state == "running" for event in events)
+
+    def reads_unasked_park(self) -> bool:
+        """Say whether the session reads "parking" with no end under way.
+
+        The step reads so once every target has ended, also the ones that were
+        given up, while the night may only wait. A real end shows as
+        ``stopping``, or is a park of this app.
+
+        Returns
+        -------
+        is_unasked : `bool`
+            `True` for such a reading. It never waits for the telescope.
+        """
+        if not self._has_read or self._is_parking:
+            return False
+        state = self._publish()
+        return state.get("step") == "parking" and state.get("state") in ("running", "pausing")
+
     def dark_folder(self) -> str | None:
         """Give the folder the session's darks come from. Reads no device.
 

@@ -15,6 +15,7 @@ import { usePlanetariumSources } from './usePlanetariumSources';
 import { useOnlineCatalogSources, LOCAL_CATALOG_QUERY_DEBOUNCE_MS } from './useOnlineCatalogSources';
 import { usePlanetariumTargets } from './usePlanetariumTargets';
 import { useDeepCatalogStatus } from './useDeepCatalogStatus';
+import { dropDeepStarsOnBrightStars } from '../utils/starDedupe';
 import { computeLimitingMagnitude, DEEP_STAR_MAX_MAGNITUDE, UNCATALOGED_STAR_MAX_FOV_DEG } from '../layers/StarOverlay';
 import { PlanetariumTarget } from '../../common/types/planetariumTypes';
 
@@ -100,10 +101,10 @@ export const useSourceMerging = (
     { debounceMilliseconds: 0 },
   );
 
-  // Faint-star query: the Gaia DR3 copy downloaded to this computer (see the
-  // deep-star catalog prompt) supplies stars fainter than the bundled Hipparcos
-  // extract, scoped to the current viewport since its per-region density is far
-  // higher. A local database read, so it takes milliseconds and never touches the
+  // Faint-star query: the Gaia DR3 stars kept on this computer (the deep-star
+  // catalog, see its prompt, or at a zoomed view the full Gaia catalog) supply
+  // stars fainter than the bundled Hipparcos extract, scoped to the current
+  // viewport since their per-region density is far higher. A local database read, so it takes milliseconds and never touches the
   // internet. Gated on showStars so toggling the background field off also stops it.
   const deepStarDrivers = useMemo(() => ['deep_stars'], []);
   const { status: deepCatalogStatus } = useDeepCatalogStatus();
@@ -139,7 +140,8 @@ export const useSourceMerging = (
       seenIds.add(source.id);
       merged.push(source);
     }
-    for (const list of [brightStarSources, deepStarSources]) {
+    // The deep catalog holds the bright stars too, under other ids.
+    for (const list of [brightStarSources, dropDeepStarsOnBrightStars(deepStarSources, brightStarSources)]) {
       for (const source of list) {
         if (seenIds.has(source.id)) continue;
         seenIds.add(source.id);

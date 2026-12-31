@@ -155,6 +155,17 @@ def test_every_point_inside_a_circle_is_in_a_chosen_pixel(
     assert needed <= chosen
 
 
+@pytest.mark.parametrize("pole", [90.0, -90.0])
+def test_a_circle_centered_on_a_pole_chooses_the_tiles_all_around_it(pole: float) -> None:
+    """Every right ascension lies inside such a circle."""
+    ra = np.linspace(0.0, 360.0, 720, endpoint=False)
+    dec = np.full(ra.shape, pole - np.sign(pole) * 0.9)
+
+    chosen = set(pixels_near_circles(7, [(0.0, pole, 1.0)]))
+
+    assert set(healpix_pixels_of_points(7, ra, dec).tolist()) <= chosen
+
+
 def test_a_small_circle_chooses_only_a_few_pixels() -> None:
     """A field-sized circle needs a few of the 3072 chunks, not thousands."""
     chosen = pixels_near_circles(4, [(250.0, 36.0, 0.8)])

@@ -28,7 +28,7 @@ Local times are changed to universal time. A damaged line is skipped, and the re
 
 | File | Purpose |
 | --- | --- |
-| `plan_files.py` | Writes the schedule and exposure files of a night; a job that a set start can break off gets a copy that finishes it |
+| `plan_files.py` | Writes the schedule and exposure files of a night, with set starts in the time of KStars's own site; a job that a set start can break off gets a copy that finishes it |
 | `dark_files.py` | Writes the files that hold a night open for its dark frames |
 | `dawn_files.py` | Writes the script that stops and parks a night when the dark ends |
 | `change_files.py` | Writes the scripts that change a running night between two targets |

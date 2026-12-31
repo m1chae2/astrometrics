@@ -6,7 +6,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md). This docum
 
 ## How it works
 
-1. **Collect the objects.** The display reads the user's own targets and stars and adds the stars of the star catalogs. A star found in both is drawn once.
+1. **Collect the objects.** The display reads the user's own targets and stars and adds the stars of the star catalogs. A star found in two of these is drawn once. At a zoomed view the faint stars come from the Gaia catalog on the computer, when it is there.
 2. **Filter them.** The left column and the map follow the same filters, so the map shows what the list shows. The text in the search box changes only the list.
 3. **Draw the sky.** The map turns each position on the sky into a position on the screen. It then draws the layers in order, with the images of the targets above the grid and under the markers and the stars. It draws again only when the sky has moved enough to see, and skips what is outside the view, which saves work.
 4. **Follow the time.** The sky turns with the clock or with the time bar. When tracking is on, the map stays on one object and the horizon moves instead.

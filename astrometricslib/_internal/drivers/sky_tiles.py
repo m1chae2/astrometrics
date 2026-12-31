@@ -27,6 +27,8 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 import numpy as np
+from astropy import units as u
+from astropy.coordinates import offset_by
 
 from astrometricslib.exceptions import InvalidArgumentError
 
@@ -233,28 +235,24 @@ def pixels_near_circles(healpix_level: int, circles: Iterable[tuple[float, float
     for center_ra, center_dec, radius in circles:
         search_radius = min(radius + spacing, 180.0)
         ring_radii = np.append(np.arange(0.0, search_radius, spacing), search_radius)
-        center_dec_radians = math.radians(center_dec)
-        sample_ras: list[np.ndarray] = []
-        sample_decs: list[np.ndarray] = []
+        position_angles: list[np.ndarray] = []
+        distances: list[np.ndarray] = []
         for ring_radius in ring_radii:
-            ring_radius_radians = math.radians(ring_radius)
             # Points on a ring get further apart as it grows, so bigger
             # rings need more points to keep the same spacing.
             # A ring of radius zero is just the center: one point.
-            points_on_ring = math.ceil(360.0 * math.sin(ring_radius_radians) / spacing) + 1
-            position_angles = np.linspace(0.0, 2 * np.pi, points_on_ring, endpoint=False)
-            sin_dec = math.sin(center_dec_radians) * math.cos(ring_radius_radians) + math.cos(
-                center_dec_radians
-            ) * math.sin(ring_radius_radians) * np.cos(position_angles)
-            sample_dec_radians = np.arcsin(np.clip(sin_dec, -1.0, 1.0))
-            ra_offset = np.arctan2(
-                np.sin(position_angles) * math.sin(ring_radius_radians) * math.cos(center_dec_radians),
-                math.cos(ring_radius_radians) - math.sin(center_dec_radians) * np.sin(sample_dec_radians),
-            )
-            sample_ras.append(center_ra + np.degrees(ra_offset))
-            sample_decs.append(np.degrees(sample_dec_radians))
+            points_on_ring = math.ceil(360.0 * math.sin(math.radians(ring_radius)) / spacing) + 1
+            position_angles.append(np.linspace(0.0, 2 * np.pi, points_on_ring, endpoint=False))
+            distances.append(np.full(points_on_ring, ring_radius))
+        # Astropy also gets this right for a circle centered on a pole.
+        sample_ras, sample_decs = offset_by(
+            center_ra * u.deg,
+            center_dec * u.deg,
+            np.concatenate(position_angles) * u.rad,
+            np.concatenate(distances) * u.deg,
+        )
         pixels = healpix_pixels_of_points(
-            healpix_level, np.concatenate(sample_ras), np.concatenate(sample_decs)
+            healpix_level, sample_ras.to_value(u.deg), sample_decs.to_value(u.deg)
         )
         chosen.update(int(pixel) for pixel in np.unique(pixels))
     return sorted(chosen)

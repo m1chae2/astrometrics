@@ -22,6 +22,7 @@ NAME = "SaveFailedAlignImages"
 SET = f"set {NAME}=true"
 STOP_NAME = "StopEkosAfterShutdown"
 STOP_SET = f"set {STOP_NAME}=false"
+WAIT_NAME = "PreemptiveShutdown"
 ROTATOR_NAME = "AstrometryUseRotator"
 ROTATOR_SET = f"set {ROTATOR_NAME}=false"
 
@@ -36,6 +37,18 @@ def test_a_start_keeps_ekos_open_after_the_night(rig: Rig, indi_status: int) -> 
     assert rig.ekos.log.count(STOP_SET) == 1
     assert rig.ekos.log.index(STOP_SET) < rig.ekos.log.index("Scheduler.start")
     assert rig.ekos.standing[STOP_NAME] is False
+
+
+@pytest.mark.parametrize("indi_status", [0, 2])
+def test_a_start_keeps_the_schedule_running_through_a_wait(rig: Rig, indi_status: int) -> None:
+    """Else Ekos closes down for a later target, and the night seems over."""
+    rig.ekos.indi_status = indi_status
+
+    rig.observatory.start(rig.tonight())
+
+    assert rig.ekos.log.count(f"set {WAIT_NAME}=false") == 1
+    assert rig.ekos.log.index(f"set {WAIT_NAME}=false") < rig.ekos.log.index("Scheduler.start")
+    assert rig.ekos.standing[WAIT_NAME] is False
 
 
 @pytest.mark.parametrize("indi_status", [0, 2])

@@ -76,9 +76,11 @@ Without a weather sensor, the app does not know the weather, so watch the sky yo
 2. Click Start. If KStars is not open, nothing starts and a message says so. If the Sun is up, the app asks first. Start also connects PHD2, the guiding program, to the guide camera and the mount if it is not. If there is nothing left to take, a message says why.
 3. Follow the highlighted card. Its chip says what the telescope is doing, such as Slewing (moving to the target), Aligning, Starting guiding or Taking pictures. The card also counts the frames and shows the time left. The title bar says when the night will be done.
 
-The telescope computer works through the schedule by itself, so it keeps going if the connection drops. While a session runs or is paused, you can still add targets and change, move or remove those the telescope has not begun. They go after the one being taken, and reach the telescope when that one ends; a paused session takes them with Resume. The target being taken and those with pictures stay as they are. A target added while the last one is being taken follows it, before the darks. If the darks already wait for you, click Resume: the new target is taken first. If they are being taken, click Start once they are done.
+The telescope computer works through the schedule by itself, so it keeps going if the connection drops. While a session runs or is paused, you can still add targets and change, move or remove those the telescope has not begun. They go after the one being taken, and reach the telescope when that one ends; a paused session takes them with Resume. The target being taken and those with pictures stay as they are. A target added while the last one is being taken follows it, before the darks. If the darks already wait for you, or are being taken, they come first, and the new target follows them (step 5).
 
 When full darkness ends, the telescope stops and parks by itself, also with this computer switched off. A picture that ends within a minute may still finish. What was not taken stays planned, and darks then wait for you. A session you start by day runs on.
+
+While a session waits for a later target, or for darkness, the telescope parks if the wait is longer than a few minutes, and starts again in time. Astrometrics turns off the Ekos setting that would otherwise close the telescope down for a wait of more than two hours and end the session.
 
 A session never asks you to turn the camera. Astrometrics turns off the Ekos setting Automatic and Manual Rotator Control, which would otherwise stop the session after each alignment.
 
@@ -100,6 +102,8 @@ Darks are taken last, once for all targets. With no target, Start goes straight 
 
 1. Cover the telescope, so that no light reaches the camera.
 2. Click Resume.
+
+If you added a target while the darks waited, the session stays paused after them, as long as that target can still be taken. The Darks card then reads Uncover the telescope, then press Resume. Nothing is taken until you click Resume. After dawn the session ends instead, and the target stays planned.
 
 The session waits for you, also into the next day. If the first dark is too bright, the app stops and says that the telescope is not covered. To end the night without the darks, click Stop. They stay in the plan, and you can start them later, also by day.
 

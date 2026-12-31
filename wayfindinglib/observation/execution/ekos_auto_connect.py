@@ -17,6 +17,9 @@ sends nothing while a night runs or is being started, or while the app may
 not command the telescope. A try that fails is made again after a longer
 pause, a few times in all.
 
+It also has the telescope computer set up, once for each start
+(`observatory.control.computer_setup`).
+
 A device that drops out later, for example with a loose cable, is left alone
 until you connect it (`set_device_property`). PHD2 loses its equipment with
 the guide camera or the mount and does not take it back by itself, so a
@@ -48,7 +51,7 @@ from wayfindinglib.observation.execution.night_reading import (
     read_property,
     transport_for,
 )
-from wayfindinglib.observatory.control import hardware_operations, observing_run
+from wayfindinglib.observatory.control import computer_setup, hardware_operations, observing_run
 from wayfindinglib.shared.camera_profiles import find_camera
 
 if TYPE_CHECKING:
@@ -130,7 +133,11 @@ def connect_after_start(context: ControlContext, *, on_connecting: Callable[[], 
         return
     say = on_connecting or (lambda: None)
     folder = context.config.get_data_path()
-    record = read_record(folder, _kstars_start(transport))
+    start = _kstars_start(transport)
+    # The first word is the id of the computer's desktop D-Bus, new at each
+    # start.
+    computer_setup.set_up(context, transport, start.partition(" ")[0])
+    record = read_record(folder, start)
     if record.devices_done and not record.guider_wanted:
         return
     if transport.run([read_property(EKOS, "indiStatus")])[0].value == CONNECTED:

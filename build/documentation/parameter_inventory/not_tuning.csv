@@ -50,6 +50,7 @@ astrometricslib/_internal/drivers/local_catalogs/gaia_catalog.py,POSITION_SCALE,
 astrometricslib/_internal/drivers/local_catalogs/gaia_catalog.py,PROPER_MOTION_SCALE,Catalog format fact: how a stored value is written
 astrometricslib/_internal/drivers/local_catalogs/gaia_catalog.py,REFERENCE_EPOCH,Catalog format fact: the epoch of the Gaia DR3 positions
 astrometricslib/_internal/drivers/local_catalogs/gaia_catalog.py,_SQL_CHUNK,Values per database query; plumbing
+astrometricslib/_internal/drivers/local_catalogs/gaia_catalog.py,_TILES_PER_CUT,Tiles read per step; changes the time only and never the stars found
 astrometricslib/_internal/drivers/local_catalogs/gaia_download.py,DECLINATION_MARGIN_DEG,Geometry margin so that a tile at the southern edge is whole
 astrometricslib/_internal/drivers/local_catalogs/gaia_download.py,DEFAULT_WORKERS,Download plumbing; affects only speed and failure handling
 astrometricslib/_internal/drivers/local_catalogs/gaia_download.py,EXPECTED_STORED_BYTES,Disk space check before a download
@@ -729,6 +730,7 @@ wayfindinglib/drivers/catalog/deep_star_catalog_builder.py,_ANONYMOUS_ASYNC_ROW_
 wayfindinglib/drivers/catalog/deep_star_catalog_builder.py,_CONSECUTIVE_FAILURE_LIMIT,Stops download after repeated failures; plumbing
 wayfindinglib/drivers/catalog/deep_star_catalog_builder.py,_RETRY_BACKOFF_BASE_SECONDS,Network retry backoff
 wayfindinglib/drivers/catalog/deep_star_catalog_builder.py,estimate_catalog_size.sample_count,Number of chunks sampled to estimate catalog size; estimate only
+wayfindinglib/drivers/catalog/deep_star_catalog_driver.py,_FULL_GAIA_MAXIMUM_RADIUS_DEG,The widest view that reads the full Gaia catalog; a choice of the user
 wayfindinglib/drivers/catalog/deep_star_catalog_driver.py,_MAXIMUM_STARS_PER_QUERY,Plumbing: query size
 wayfindinglib/drivers/catalog/deep_star_catalog_driver.py,_NO_MAGNITUDE_LIMIT,Sentinel meaning no limit
 wayfindinglib/drivers/catalog/deep_star_store.py,BRIGHT_TIER_MAX_MAGNITUDE,Storage tier split; no result change

@@ -7,6 +7,9 @@ public copy of Gaia. This module is the only one that opens the file.
 `catalog_store` puts its stars in front of the stars stored from online
 downloads, so the pipelines read it first.
 
+`find_local_gaia_stars` gives the stars of a circle of sky. It is public,
+as ``astrometricslib.drivers.find_local_gaia_stars``.
+
 The key of a star is its Gaia ``source_id``. Gaia builds that number from the
 star's place on the sky (see `sky_tiles`), so all stars of one sky tile have
 numbers in one unbroken range, and no other index is needed. To keep the file
@@ -36,6 +39,7 @@ caller then asks what it asked before.
 """
 
 import logging
+import math
 import sqlite3
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
@@ -44,8 +48,9 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import numpy as np
+from astropy.coordinates import angular_separation
 
-from astrometricslib._internal.drivers.sky_tiles import pixel_source_id_range
+from astrometricslib._internal.drivers.sky_tiles import pixel_source_id_range, tiles_for_cone
 from astrometricslib.foundation.paths import catalog_cache_directory
 
 logger = logging.getLogger(__name__)
@@ -119,6 +124,21 @@ PLACE_COLUMNS = np.dtype([
     ("pmdec", float),
 ])
 """The columns of `star_places_in_tiles`; an unknown motion is NaN."""
+
+# Only where a star is and how bright, for `find_local_gaia_stars`. A dense
+# field holds over 100,000 stars, and leaving out the motions reads them
+# about a fifth faster (measured on 2026-12-31).
+_SELECT_POSITIONS = "SELECT source_id, ra_e7 / 1e7 + 180.0, dec_e7 / 1e7, g_milli / 1e3 FROM stars WHERE "
+
+_POSITION_COLUMNS = np.dtype([("source_id", np.int64), ("ra", float), ("dec", float), ("g", float)])
+
+# How many tiles `find_local_gaia_stars` reads before it cuts to the brightest
+# stars wanted. Once it has enough, the later tiles are asked only for stars
+# at least as bright as the faintest kept one, so far fewer rows are read out
+# of a crowded field. Measured on 2026-12-31 on a 1.3 degree circle in Baade's
+# Window to G = 16, keeping 20,001 stars: 0.8 s read all at once, 0.4 s in
+# groups of 8.
+_TILES_PER_CUT = 8
 
 _IN_RANGE = "source_id >= ? AND source_id < ? AND g_milli < ?"
 
@@ -558,37 +578,46 @@ def complete_tiles(tiles: Iterable[int], level: int, folder: str | Path | None =
         Empty when there is no catalog.
     """
     wanted = [int(tile) for tile in tiles]
+    return _read(folder, lambda connection: _whole_tiles(connection, wanted, level), set())
+
+
+def _whole_tiles(connection: sqlite3.Connection, tiles: list[int], level: int) -> set[int]:
+    """Say which tiles an open catalog holds whole (see `complete_tiles`).
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        The open catalog.
+    tiles : `list` [`int`]
+        HEALPix tile numbers (nested).
+    level : `int`
+        Their HEALPix level.
+
+    Returns
+    -------
+    complete : `set` [`int`]
+        The whole ones.
+    """
     # A finer tile is whole when the stored tile holding it is; a coarser
     # one when all the stored tiles inside it are.
     finer = 2 * max(0, level - COMPLETE_TILE_LEVEL)
     coarser = 2 * max(0, COMPLETE_TILE_LEVEL - level)
-
-    def ask(connection: sqlite3.Connection) -> set[int]:
-        """Look the tiles up.
-
-        Returns
-        -------
-        complete : `set` [`int`]
-            The whole ones.
-        """
-        if coarser:
-            query = "SELECT COUNT(*) FROM complete_tiles WHERE tile >= ? AND tile < ?"
-            return {
-                tile
-                for tile in wanted
-                if connection.execute(query, (tile << coarser, (tile + 1) << coarser)).fetchone()[0]
-                == 1 << coarser
-            }
-        holders = sorted({tile >> finer for tile in wanted})
-        stored: set[int] = set()
-        for start in range(0, len(holders), _SQL_CHUNK):
-            chunk = holders[start : start + _SQL_CHUNK]
-            marks = ",".join("?" * len(chunk))
-            query = f"SELECT tile FROM complete_tiles WHERE tile IN ({marks})"  # ruff: ignore[hardcoded-sql-expression]
-            stored.update(row[0] for row in connection.execute(query, chunk))
-        return {tile for tile in wanted if tile >> finer in stored}
-
-    return _read(folder, ask, set())
+    if coarser:
+        query = "SELECT COUNT(*) FROM complete_tiles WHERE tile >= ? AND tile < ?"
+        return {
+            tile
+            for tile in tiles
+            if connection.execute(query, (tile << coarser, (tile + 1) << coarser)).fetchone()[0]
+            == 1 << coarser
+        }
+    holders = sorted({tile >> finer for tile in tiles})
+    stored: set[int] = set()
+    for start in range(0, len(holders), _SQL_CHUNK):
+        chunk = holders[start : start + _SQL_CHUNK]
+        marks = ",".join("?" * len(chunk))
+        query = f"SELECT tile FROM complete_tiles WHERE tile IN ({marks})"  # ruff: ignore[hardcoded-sql-expression]
+        stored.update(row[0] for row in connection.execute(query, chunk))
+    return {tile for tile in tiles if tile >> finer in stored}
 
 
 def stars_in_tiles(
@@ -698,6 +727,85 @@ def _rows_of_tiles(
     for tile in tiles:
         low, high = pixel_source_id_range(level, tile)
         yield from connection.execute(select + _IN_RANGE, (low, high, faintest))
+
+
+def find_local_gaia_stars(
+    ra_deg: float,
+    dec_deg: float,
+    radius_deg: float,
+    magnitude_limit: float,
+    maximum_stars: int | None = None,
+) -> list[tuple[int, float, float, float]] | None:
+    """Find the stars of a circle of sky in the Gaia catalog on this computer.
+
+    This reads the Gaia DR3 catalog that was downloaded to this computer. It
+    never goes online. The catalog holds the stars brighter than G = 18 and
+    north of declination -45 degrees. A `magnitude_limit` fainter than 18
+    therefore gives the stars to 18 only.
+
+    The time and memory it takes grow with the area of the circle. It is
+    meant for fields of a few degrees: a circle of 2 degrees in the Milky Way
+    holds over 100,000 stars.
+
+    Parameters
+    ----------
+    ra_deg, dec_deg : `float`
+        The center of the circle: right ascension and declination in degrees
+        (ICRS).
+    radius_deg : `float`
+        The radius of the circle, in degrees.
+    magnitude_limit : `float`
+        Only stars brighter than or as bright as this Gaia G magnitude.
+    maximum_stars : `int`, optional
+        Give at most this many stars, keeping the brightest. `None` gives
+        them all.
+
+    Returns
+    -------
+    stars : `list` [`tuple`] or `None`
+        One ``(source_id, ra, dec, g_magnitude)`` tuple per star, brightest
+        first: the Gaia DR3 source number, and the position at epoch 2016.0
+        in degrees. `None` when the catalog is not on this computer or does
+        not cover the whole circle, so the caller can ask elsewhere. An empty
+        list means the circle is covered and holds no such star.
+    """
+    tiles = tiles_for_cone(ra_deg, dec_deg, radius_deg, COMPLETE_TILE_LEVEL)
+    # `_rows_of_tiles` keeps the stars brighter than its limit. Half a stored
+    # unit more keeps a star that is exactly at the limit asked for.
+    faintest_g = (math.floor(magnitude_limit * MAGNITUDE_SCALE + 1e-6) + 0.5) / MAGNITUDE_SCALE
+
+    center = (math.radians(ra_deg), math.radians(dec_deg))
+
+    def ask(connection: sqlite3.Connection) -> np.ndarray | None:
+        """Read the circle's stars, if every tile under it is whole.
+
+        Returns
+        -------
+        stars : `numpy.ndarray` or `None`
+            The stars, brightest first, or `None` when a tile is not whole.
+        """
+        if len(_whole_tiles(connection, tiles, COMPLETE_TILE_LEVEL)) < len(tiles):
+            return None
+        found = np.empty(0, dtype=_POSITION_COLUMNS)
+        g_max = faintest_g
+        for start in range(0, len(tiles), _TILES_PER_CUT):
+            group = tiles[start : start + _TILES_PER_CUT]
+            rows = _rows_of_tiles(connection, _SELECT_POSITIONS, group, COMPLETE_TILE_LEVEL, g_max)
+            stars = np.fromiter(rows, dtype=_POSITION_COLUMNS)
+            # A tile sticks out past the circle: keep the stars truly inside.
+            separation = angular_separation(*center, np.radians(stars["ra"]), np.radians(stars["dec"]))
+            found = np.concatenate([found, stars[separation <= math.radians(radius_deg)]])
+            found = found[np.argsort(found["g"], kind="stable")]
+            if maximum_stars is not None and len(found) > maximum_stars:
+                found = found[:maximum_stars]
+                # Only a star as bright as the faintest one kept can get in.
+                g_max = (round(found["g"].max(initial=0.0) * MAGNITUDE_SCALE) + 0.5) / MAGNITUDE_SCALE
+        return found
+
+    stars = _read(None, ask, None)
+    if stars is None:
+        return None
+    return list(zip(*(stars[name].tolist() for name in _POSITION_COLUMNS.names), strict=True))
 
 
 def stars_by_source_id(source_ids: Iterable[int], folder: str | Path | None = None) -> list[CatalogStar]:

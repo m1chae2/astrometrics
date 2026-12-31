@@ -8,6 +8,12 @@ keeps every other setting as you have it.
 first, Ekos disconnects the devices and stops itself after the closing tasks
 of a night. The end of a session must never do that.
 
+``PreemptiveShutdown`` is turned off. With it on, as KStars has it at
+first, a wait of more than two hours for a later target runs the closing
+tasks and stops the schedule until then, so the night reads as ended. With it
+off the schedule keeps running, and Ekos parks the mount while it waits
+longer than its lead time (5 minutes as KStars has it).
+
 ``AstrometryUseRotator`` is turned off. It is "Automatic and Manual Rotator
 Control" in Ekos's Align options. With it on, Ekos takes the camera angle of
 the plan as one to be reached, so it stops after each alignment until someone
@@ -38,6 +44,7 @@ logger = logging.getLogger(__name__)
 _KSTARS = ("org.kde.kstars", "/KStars", "org.kde.kstars")
 _STANDING = {
     "AstrometryUseRotator": False,
+    "PreemptiveShutdown": False,
     "SaveFailedAlignImages": True,
     "StopEkosAfterShutdown": False,
 }

@@ -939,6 +939,47 @@ def test_no_time_is_left_while_the_mount_parks() -> None:
     assert totals["night_ends_at"] is None
 
 
+@pytest.mark.parametrize(
+    ("events", "waits"),
+    [
+        ([("gap", "running")], True),
+        ([("gap", "next"), ("target", "running")], False),
+        ([], False),
+    ],
+)
+def test_a_wait_for_a_set_time_is_read_from_the_nights_layout(
+    events: list[tuple[str, str]], waits: bool
+) -> None:
+    """Only a gap that is under way."""
+    app = _executor(_Observatory())
+    app._schedule = SimpleNamespace(
+        night_events=[SimpleNamespace(kind=kind, state=state) for kind, state in events]
+    )
+
+    assert app.waits_for_time() is waits
+
+
+@pytest.mark.parametrize(
+    ("state", "step", "is_parking", "unasked"),
+    [
+        ("running", "parking", False, True),
+        ("stopping", "parking", False, False),
+        ("running", "parking", True, False),
+        ("running", "waiting", False, False),
+    ],
+    ids=["every target given up", "Ekos closes", "a park of yours", "another step"],
+)
+def test_parking_that_nobody_asked_for_is_told_apart(
+    state: str, step: str, is_parking: bool, unasked: bool
+) -> None:
+    """Only an end that is under way counts as one."""
+    app = _executor(_Observatory())
+    app._has_read, app._is_parking = True, is_parking
+    app._publish = lambda: {"state": state, "step": step}
+
+    assert app.reads_unasked_park() is unasked
+
+
 def test_the_darks_are_downloaded_from_their_own_folder() -> None:
     """While the session takes them, not from the last target's folder."""
     executor = SimpleNamespace(_library=SimpleNamespace(reported=SessionState(target_name="Darks")))

@@ -18,7 +18,7 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 | `hipparcos_stars.py` | Bright stars from the Hipparcos catalog (VizieR I/239) |
 | `bright_star_names.py` | Names from the Yale Bright Star Catalog (VizieR V/50) |
 | `catalog_files.py` | Says where each file comes from, and downloads and checks it |
-| `gaia_catalog.py` | Keeps and reads the Gaia stars to magnitude 18, which are read before any stored or online Gaia answer |
+| `gaia_catalog.py` | Keeps and reads the Gaia stars to magnitude 18, which are read before any stored or online Gaia answer, and finds the stars of a circle of sky |
 | `gaia_download.py` | Downloads that catalog from the Space Telescope Science Institute's public copy of Gaia |
 | `status.py` | Says which catalogs are present |
 | `sky_index.py`, `column_cache.py` | Find stars near a position quickly. The saved search files are safe to delete |

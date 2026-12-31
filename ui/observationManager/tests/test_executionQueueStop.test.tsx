@@ -279,3 +279,29 @@ describe('ExecutionQueue while it waits for the darks', () => {
         expect(screen.getByRole('group', { name: 'Darks' })).toHaveTextContent('Cover the telescope, then press Resume');
     });
 });
+
+describe('ExecutionQueue after the darks, with a target added meanwhile', () => {
+    /** Draws tonight with every dark taken and the session paused with this sentence. */
+    function drawPaused(message: string | null) {
+        app.session = sessionIn('paused', {}, { message, controls_locked: true });
+        const night_darks = [{ exposure_s: 300, count: 20, frames_taken: 20 }];
+        const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations: [], night_darks, checklist: [] };
+        render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
+        return screen.getByRole('group', { name: 'Darks' });
+    }
+
+    it('asks once to uncover, on the darks card, which is not dimmed', () => {
+        const card = drawPaused('Uncover the telescope, then press Resume.');
+        expect(screen.getAllByText(/Uncover the telescope/)).toHaveLength(1);
+        expect(card).toHaveTextContent('Uncover the telescope, then press Resume');
+        expect(within(card).getByText('Paused')).toBeInTheDocument();
+        expect(card).toHaveClass('queue-event--paused');
+        expect(card).not.toHaveClass('queue-card--past');
+    });
+
+    it.each([null, 'The mount did not park.'])('does not ask it in another pause (%s)', (message) => {
+        const card = drawPaused(message);
+        expect(screen.queryByText(/ncover the telescope/)).not.toBeInTheDocument();
+        expect(card).toHaveTextContent('After the targets');
+    });
+});

@@ -89,7 +89,7 @@ The setup script installs uv and Python 3.15 for the current user, without `sudo
 
 ## Download the Gaia star catalog
 
-This step is optional. Gaia is a European Space Agency catalog of star positions and brightness. You can keep its stars down to magnitude 18 on your computer, for the sky north of declination −45 degrees. Magnitude is a brightness scale on which larger numbers are fainter, and declination is a star's angle north or south of the sky's equator. The app then names these stars without the network and downloads only fainter ones.
+This step is optional. Gaia is a European Space Agency catalog of star positions and brightness. You can keep its stars down to magnitude 18 on your computer, for the sky north of declination −45 degrees. Magnitude is a brightness scale on which larger numbers are fainter, and declination is a star's angle north or south of the sky's equator. The app then names these stars without the network and downloads only fainter ones. The Planetarium also draws its faint stars from this copy when the view is zoomed in.
 
 The download reads about 65 GB from a public copy that the Space Telescope Science Institute keeps, and about 11 GB stays on your disk. No account is needed. It takes one to several hours, depending on your connection, so keep the computer awake. Run the script without `sudo`. It reads the files with an extra tool that it sets up in a temporary place, apart from the app.
 

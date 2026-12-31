@@ -216,6 +216,7 @@ EXPECTED_MODULE_NAMES = {
         "connect_db",
         "existing_stack_path",
         "file_lock",
+        "find_local_gaia_stars",
         "get_cloud_cover",
         "get_gaia_archive",
         "get_simbad_driver",

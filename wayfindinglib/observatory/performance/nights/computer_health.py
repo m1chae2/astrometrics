@@ -6,8 +6,9 @@ Description: Three things copied from the telescope computer are read here:
   out, and restarts of the computer;
 * the names of the Ekos and PHD2 log files: each file is one start of the
   program, so a second one in a night is a restart;
-* the file of the optional recorder (``build/telescope/health_recorder.sh``):
-  supply voltage, energy used and processor temperature.
+* the file of the recorder (``drivers/health_recorder.sh``), which the app
+  puts there (`observatory.control.computer_setup`): supply voltage, energy
+  used and processor temperature.
 
 The computer has no clock of its own, so its times can be wrong until it
 reaches a time server. Each log entry also says how long the computer had been

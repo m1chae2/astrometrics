@@ -224,6 +224,19 @@ def test_old_readings_raise_nothing() -> None:
     assert night.look() == []
 
 
+@pytest.mark.parametrize("tracking", ["Idle", "Slewing"])
+def test_a_slide_while_the_mount_said_it_did_not_track_is_not_told_later(tracking: str) -> None:
+    """Tracking off explains it; it is no axis that stands."""
+    night = _Night()
+    night.status["tracking_status"] = tracking
+    assert night.slide(6) == []
+
+    night.status["tracking_status"] = "Tracking"
+
+    assert night.look() == []
+    assert night.reading(night.ra, night.dec) == []
+
+
 def test_it_takes_the_place_of_guiding_lost_and_of_the_guiders_warning() -> None:
     """One trouble, told once; other alerts of guiding come back later."""
     night = _Night()

@@ -36,6 +36,9 @@ import { Button } from '../common/components/Button';
 /** What the darks form starts with when tonight has no pictures to match: one minute, 20 frames. */
 const NEW_DARKS: DarkValues = { exposureS: 60, count: 20 };
 
+/** The backend's sentence after the darks, while a target added meanwhile waits for the cover to come off. */
+const UNCOVER_SENTENCE = 'Uncover the telescope, then press Resume.';
+
 /** How near an end of the row a dragged card scrolls it, and by how much. */
 const SCROLL_EDGE_PX = 40;
 const SCROLL_STEP_PX = 20;
@@ -158,11 +161,12 @@ export const ExecutionQueue: React.FC<Props> = ({
     const [darkForm, setDarkForm] = useState<{ line: DarkRow | null } | null>(null);
     /** The line being changed in the form, which closes when a session takes the controls. */
     const formLine = isLocked ? null : darkForm?.line ?? null;
-    /** What the session does with the darks: it names them "Darks". */
-    let darkState: 'waiting' | 'taking' | null = null;
+    /** What the session does with the darks: it names them "Darks", and after them says to uncover. */
+    let darkState: 'waiting' | 'taking' | 'uncover' | null = null;
     const isDarks = session?.target_name === 'Darks';
     // Named with nothing going on, the darks were not taken.
     if (isDarks && session.state !== 'idle') darkState = session.state === 'paused' ? 'waiting' : 'taking';
+    if (session?.state === 'paused' && session.message === UNCOVER_SENTENCE) darkState = 'uncover';
     /** The id of the card under way, if any. None while the dark frames are taken. */
     const liveId = darkState ? undefined : liveCardId(observations, tonight?.night_events, session?.target_id);
     // Takes the plan's order, except while a card is being dragged. A change that was not saved takes
@@ -205,9 +209,9 @@ export const ExecutionQueue: React.FC<Props> = ({
             ?.querySelector('[data-running="true"], [aria-current="step"]')
             ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }, [runningKey]);
-    // While the session waits for the darks, their card says what to do, so it is brought into view.
+    // While the session waits for you about the darks, their card says what to do, so it is brought into view.
     React.useEffect(() => {
-        if (darkState !== 'waiting') return;
+        if (darkState !== 'waiting' && darkState !== 'uncover') return;
         listRef.current
             ?.querySelector('[role="group"][aria-label="Darks"]')
             ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });

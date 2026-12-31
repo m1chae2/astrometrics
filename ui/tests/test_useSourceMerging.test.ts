@@ -55,4 +55,20 @@ describe('useSourceMerging without the deep-star catalog', () => {
 
     expect(result.current.stars.map(star => star.id)).toEqual(['HIP_32349']);
   });
+
+  it('gives a bright star that the deep catalog holds too only once', async () => {
+    const twin = { ...brightStar, id: 'Gaia DR3 1', magnitude: -1.4, catalogSource: 'deep_stars' };
+    const faint = { ...brightStar, id: 'Gaia DR3 2', magnitude: 9, catalogSource: 'deep_stars' };
+    mockedCallBackend.mockImplementation((async (_action: string, params: { catalog_drivers: string[] }) => ({
+      sources: params.catalog_drivers.includes('hipparcos') ? [brightStar] : [twin, faint],
+      starsTruncated: false,
+    })) as never);
+
+    const { result } = renderHook(() => useSourceMerging(101.3, -16.7, 1, true));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    expect(result.current.stars.map(star => star.id)).toEqual(['HIP_32349', 'Gaia DR3 2']);
+  });
 });

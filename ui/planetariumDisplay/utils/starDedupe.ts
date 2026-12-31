@@ -1,11 +1,12 @@
 /**
  * @module starDedupe
  * @fileoverview Draws each star once: removes a bright-star or deep-catalog star when one of
- * the user's own library stars lies on top of it.
+ * the user's own library stars lies on top of it, and a deep-catalog star that is one of the
+ * bright stars.
  *
  * The same real star can come from the library and from a catalog (Hipparcos or Gaia). Both
  * would be drawn, one on the other. Only the library star is kept, so a click opens the
- * library star.
+ * library star. Of the two catalogs, the bright star is kept.
  */
 
 import { PlanetariumSource } from '../../common/types/planetariumTypes';
@@ -151,4 +152,59 @@ export function dropCatalogStarsOnLibraryStars(
   if (twins.size === 0) return sources;
   const kept = sources.filter((source) => !twins.has(source));
   return kept.length === sources.length ? sources : kept;
+}
+
+/**
+ * How close, in arcseconds, a deep-catalog star must lie to a bright star to count as the same
+ * star. The bright catalog gives positions for the year 1991 and Gaia for 2016, so a star has
+ * moved between them. Measured on 2026-12-31 on 342 of the bright stars the map draws: of the 301
+ * with a Gaia star, 285 lie within 10 arcseconds of it and 300 within 60.
+ */
+export const BRIGHT_STAR_MATCH_RADIUS_ARCSEC = 60;
+
+/**
+ * How far apart, in magnitudes, the two catalogs may put one star. They measure in different
+ * colors, so a red star differs most: by up to 2.1 in the same measurement. A much fainter
+ * neighbor of a bright star is a different star and stays.
+ */
+export const BRIGHT_STAR_MATCH_MAGNITUDE = 2.5;
+
+/**
+ * Removes the deep-catalog stars that are bright stars, so each is drawn once. Each bright star
+ * takes away at most one deep-catalog star: the deep-catalog stars are matched brightest first,
+ * each to the nearest bright star not yet matched, so the fainter star of a close pair stays.
+ *
+ * @param {PlanetariumSource[]} deepStars The stars of the deep catalog.
+ * @param {PlanetariumSource[]} brightStars The stars of the bright catalog.
+ * @returns {PlanetariumSource[]} The same array when nothing was removed, else a shorter one.
+ */
+export function dropDeepStarsOnBrightStars(
+  deepStars: PlanetariumSource[],
+  brightStars: PlanetariumSource[],
+): PlanetariumSource[] {
+  const magnitudeOf = (source: PlanetariumSource): number => source.magnitude ?? Infinity;
+  const faintestBright = brightStars.reduce((faintest, star) => Math.max(faintest, star.magnitude ?? faintest), -Infinity);
+  // Only a few of the thousands of deep stars are bright enough to be one of the bright stars.
+  const candidates = deepStars
+    .filter((star) => magnitudeOf(star) <= faintestBright + BRIGHT_STAR_MATCH_MAGNITUDE)
+    .sort((first, second) => magnitudeOf(first) - magnitudeOf(second));
+  const matched = new Set<PlanetariumSource>();
+  const twins = new Set<PlanetariumSource>();
+  const radiusDeg = BRIGHT_STAR_MATCH_RADIUS_ARCSEC / ARCSECONDS_PER_DEGREE;
+  for (const candidate of candidates) {
+    let nearest: PlanetariumSource | null = null;
+    let nearestArcsec = BRIGHT_STAR_MATCH_RADIUS_ARCSEC;
+    for (const bright of brightStars) {
+      if (Math.abs(bright.dec - candidate.dec) > radiusDeg || matched.has(bright)) continue;
+      if (Math.abs(magnitudeOf(bright) - magnitudeOf(candidate)) > BRIGHT_STAR_MATCH_MAGNITUDE) continue;
+      const separation = separationArcsec(candidate, bright);
+      if (separation > nearestArcsec) continue;
+      nearest = bright;
+      nearestArcsec = separation;
+    }
+    if (!nearest) continue;
+    matched.add(nearest);
+    twins.add(candidate);
+  }
+  return twins.size === 0 ? deepStars : deepStars.filter((star) => !twins.has(star));
 }

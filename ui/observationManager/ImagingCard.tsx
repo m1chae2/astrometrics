@@ -225,8 +225,11 @@ interface DarksProps {
     /** Frames taken tonight and asked for, over all rows. */
     taken: number;
     asked: number;
-    /** What the session does with them now, or null before and after. */
-    state?: 'waiting' | 'taking' | null;
+    /**
+     * What the session does with them now, or null before and after. 'uncover' is after them, while a
+     * target added meanwhile waits for the cover to come off.
+     */
+    state?: 'waiting' | 'taking' | 'uncover' | null;
     /** True when the session ended without taking them. */
     isNotTaken?: boolean;
     /** Takes the dark rows out of every observation. */
@@ -253,16 +256,19 @@ export const DarksCard: React.FC<DarksProps> = ({
 }) => {
     const [showConfirm, setShowConfirm] = useState(false);
     let chip: CardChip | null = null;
-    if (state === 'waiting') chip = { status: 'warning', word: 'Paused' };
+    const isWaiting = state === 'waiting' || state === 'uncover';
+    if (isWaiting) chip = { status: 'warning', word: 'Paused' };
     if (state === 'taking') chip = { status: 'info', word: 'Taking pictures' };
     if (state === null && isNotTaken) chip = { status: 'warning', word: 'Not taken' };
     return (
         <QueueCard
             name="Darks"
-            mark={state === 'taking' ? 'running' : state === 'waiting' ? 'paused' : null}
-            isDone={asked > 0 && taken >= asked}
+            mark={state === 'taking' ? 'running' : isWaiting ? 'paused' : null}
+            // A card that asks for something is not dimmed.
+            isDone={state !== 'uncover' && asked > 0 && taken >= asked}
             chip={chip}
-            timeText={state === 'waiting' ? 'Cover the telescope, then press Resume' : 'After the targets'}
+            timeText={state === 'waiting' ? 'Cover the telescope, then press Resume'
+                : state === 'uncover' ? 'Uncover the telescope, then press Resume' : 'After the targets'}
             rows={(
                 <ExposureRows
                     lines={lines.map((text, index) => ({ text, index, isFixed: fixedLines?.has(index) }))}

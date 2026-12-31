@@ -15,20 +15,24 @@ import pytest
 
 from astrometricslib.exceptions import ConflictError, HardwareError
 from wayfindinglib.drivers.ekos import plan_files
-from wayfindinglib.observation.execution import night_change, schedule_run
+from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyVerdict
+from wayfindinglib.observation.execution import ekos_session, night_change, schedule_run
 from wayfindinglib.observation.execution.night_reading import SCHEDULER, ask
 from wayfindinglib.observation.execution.test.test_ekos_session import (
     DARKS,
     ODD,
     Rig,
     _hold,
+    _save_darks,
     rig,
 )
+from wayfindinglib.observatory.control import hardware_operations
 from wayfindinglib.shared.observation_reading import current_night
 
 __all__ = ["rig"]
 
 _PLAN_LOCKED = "A session is running, so tonight's plan cannot be changed now."
+_UNCOVER = "Uncover the telescope, then press Resume."
 
 
 def _tonight(rig: Rig) -> object:
@@ -317,24 +321,202 @@ def test_stop_goes_on_after_waiting_for_the_holder(
     assert rig.ekos.locks[f"{DARKS}/scheduler-lock"] == holder
 
 
-@pytest.mark.parametrize("dark_left_s", [3600.0, None], ids=["still dark", "after dawn"])
-def test_a_target_added_after_the_last_one_is_taken_before_the_darks(
-    rig: Rig, monkeypatch: pytest.MonkeyPatch, dark_left_s: float | None
-) -> None:
-    """While it is dark, the darks give way. After dawn, they are taken."""
-    monkeypatch.setattr(schedule_run.ScheduleRun, "seconds_to_dawn", lambda _self: dark_left_s)
-    _hold(rig)
+def _add_after_the_last_one(rig: Rig) -> object:
+    """Add a target to tonight, after the night came to its darks.
+
+    Returns
+    -------
+    observation : `Observation`
+        The added one.
+    """
     added = rig.planner.observations.create(
         rig.library.targets.get("M 57"),
         [_tonight(rig).observations[0].plan.exposures[0].model_copy()],
     )
     _reorder(rig, [*_tonight(rig).observations, added])
+    return added
+
+
+def _finish_the_darks(rig: Rig, send_id: str, *, here: bool) -> None:
+    """Have every dark saved, and the wait for them over."""
+    _save_darks(rig)
+    rig.ekos.queue_status = "Complete"
+    if not here:
+        # The script that waited ends, and Ekos closes its night.
+        rig.ekos.files[f"{DARKS}/waiting"] = f"taken:{send_id}"
+        del rig.ekos.files[f"{DARKS}/holding"]
+        rig.ekos.status = 0
+
+
+def _wait_for_darks(rig: Rig, *, here: bool) -> str:
+    """Run a night to its darks, held by Ekos's closing or by the app.
+
+    Returns
+    -------
+    send_id : `str`
+        The send.
+    """
+    send_id = _hold(rig)
+    if here:
+        rig.ekos.files[f"{DARKS}/here"] = send_id
+        rig.ekos.status, rig.ekos.jobs = 0, []
+    return send_id
+
+
+@pytest.mark.parametrize("dark_left_s", [3600.0, None], ids=["still dark", "after dawn"])
+def test_a_target_added_while_darks_wait_is_taken_after_them(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, dark_left_s: float | None
+) -> None:
+    """The telescope is covered, so Resume takes the darks first."""
+    monkeypatch.setattr(schedule_run.ScheduleRun, "seconds_to_dawn", lambda _self: dark_left_s)
+    _wait_for_darks(rig, here=False)
+    _add_after_the_last_one(rig)
     rig.ekos.log.clear()
 
     rig.observatory.start(_tonight(rig))
 
-    assert ("Scheduler.start" in rig.ekos.log) == (dark_left_s is not None)
-    assert ("Capture.start" in rig.ekos.log) == (dark_left_s is None)
+    assert "Capture.start" in rig.ekos.log
+    assert not [call for call in rig.ekos.log if call.split(".")[0] in ("Scheduler", "Mount", "Guide")]
+
+
+@pytest.mark.parametrize("here", [False, True], ids=["Ekos closes", "the app holds them"])
+def test_after_the_darks_an_added_target_waits_for_resume(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, here: bool
+) -> None:
+    """Nothing is taken of a covered telescope; Resume takes the target."""
+    monkeypatch.setattr(schedule_run.ScheduleRun, "seconds_to_dawn", lambda _self: 3600.0)
+    send_id = _wait_for_darks(rig, here=here)
+    added = _add_after_the_last_one(rig)
+    rig.observatory.start(_tonight(rig))
+    rig.ekos.log.clear()
+    _finish_the_darks(rig, send_id, here=here)
+
+    states = [rig.state() for _look in range(3)]
+
+    assert [(state.state, state.step, state.target_name, state.message) for state in states] == [
+        ("paused", "waiting", None, _UNCOVER)
+    ] * 3
+    assert "Scheduler.start" not in rig.ekos.log
+    assert added.id in [item.id for item in _tonight(rig).observations]
+    # What the night says while it is being sent, with the old jobs gone.
+    meanwhile = []
+    connect = ekos_session._connect_for_night
+
+    def look_and_connect(*args: object) -> bool:
+        """Read the state in the middle of the start.
+
+        Returns
+        -------
+        may_go_on : `bool`
+            As the real step.
+        """
+        meanwhile.append(rig.state().message)
+        return connect(*args)
+
+    monkeypatch.setattr(ekos_session, "_connect_for_night", look_and_connect)
+
+    rig.observatory.start(_tonight(rig))
+
+    assert meanwhile == [None]
+    assert "Scheduler.start" in rig.ekos.log
+    assert rig.state().message != _UNCOVER
+    assert rig.observatory._context.night_session.darks_more_until is None
+
+
+def _paused_after_the_darks(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Add a target while the darks wait, and take them."""
+    monkeypatch.setattr(schedule_run.ScheduleRun, "seconds_to_dawn", lambda _self: 3600.0)
+    send_id = _wait_for_darks(rig, here=False)
+    _add_after_the_last_one(rig)
+    rig.observatory.start(_tonight(rig))
+    _finish_the_darks(rig, send_id, here=False)
+    assert rig.state().message == _UNCOVER
+
+
+def test_a_resume_that_is_refused_keeps_the_wait(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The session stays paused, and asks again."""
+    _paused_after_the_darks(rig, monkeypatch)
+    monkeypatch.setattr(
+        hardware_operations,
+        "refresh_safety_assessment",
+        lambda context: SafetyAssessment(verdict=SafetyVerdict.UNSAFE),
+    )
+
+    with pytest.raises(ConflictError, match="weather"):
+        rig.observatory.start(_tonight(rig))
+
+    state = rig.state()
+    assert (state.state, state.message) == ("paused", _UNCOVER)
+
+
+def test_a_failed_park_is_said_before_the_cover(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The failure is the more important sentence."""
+    _paused_after_the_darks(rig, monkeypatch)
+    rig.observatory._context.night_session.closing_failure = "The mount did not park."
+
+    state = rig.state()
+
+    assert (state.state, state.message) == ("paused", "The mount did not park.")
+
+
+def test_no_other_pause_asks_to_uncover(rig: Rig) -> None:
+    """A pause of yours in the middle of a night says nothing of a cover."""
+    _running(rig)
+    rig.ekos.capture = 4
+
+    state = rig.state()
+
+    assert (state.state, state.message) == ("paused", None)
+
+
+def test_a_target_added_while_the_darks_are_taken_waits_for_resume_too(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A change sent during the darks notes it."""
+    monkeypatch.setattr(schedule_run.ScheduleRun, "seconds_to_dawn", lambda _self: 3600.0)
+    send_id = _wait_for_darks(rig, here=False)
+    rig.observatory.start(_tonight(rig))
+    rig.ekos.queue_status, rig.ekos.capture = "Running", 2
+    _add_after_the_last_one(rig)
+    rig.ekos.log.clear()
+
+    rig.observatory.start(_tonight(rig))
+    _finish_the_darks(rig, send_id, here=False)
+
+    assert rig.state().state == "paused"
+    assert "Scheduler.start" not in rig.ekos.log
+
+
+@pytest.mark.parametrize(
+    "over", ["no target added", "added and removed", "after dawn", "dawn passes", "stop"]
+)
+def test_after_the_darks_the_night_is_over_when_nothing_is_left_to_take(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, over: str
+) -> None:
+    """The session ends as before, and an added target stays planned."""
+    dark_left_s = None if over == "after dawn" else 3600.0
+    monkeypatch.setattr(schedule_run.ScheduleRun, "seconds_to_dawn", lambda _self: dark_left_s)
+    send_id = _wait_for_darks(rig, here=False)
+    before = _tonight(rig).observations
+    if over != "no target added":
+        _add_after_the_last_one(rig)
+    rig.observatory.start(_tonight(rig))
+    if over == "added and removed":
+        rig.ekos.queue_status, rig.ekos.capture = "Running", 2
+        _reorder(rig, before)
+        rig.observatory.start(_tonight(rig))
+    planned = [item.id for item in _tonight(rig).observations]
+    _finish_the_darks(rig, send_id, here=False)
+    if over == "dawn passes":
+        assert rig.state().state == "paused"
+        rig.observatory._context.night_session.darks_more_until -= 7200.0
+    if over == "stop":
+        assert rig.state().state == "paused"
+        rig.observatory.stop()
+
+    state = rig.state()
+    assert (state.state, state.message) == ("done", None)
+    assert [item.id for item in _tonight(rig).observations] == planned
 
 
 def _swap(rig: Rig) -> None:

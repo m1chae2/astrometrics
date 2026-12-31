@@ -359,7 +359,7 @@ def _describe(context: ControlContext, transport: DBusTransport, night: NightRea
             memory.closing_checked = send_id
             memory.closing_failure = night_closing.why_closing_failed(transport)
         if night_darks.outcome(context, transport) == "taken":
-            return state_of(context, "done")
+            return night_darks.after_darks(context)
         if is_missed:
             # The darks, with nothing going on, were not taken.
             return state_of(context, "idle", target_name=night_darks.DARKS)

@@ -120,7 +120,7 @@ This panel says how well the equipment did tonight, or in the night you picked. 
 | Devices dropped out | USB devices that lost their connection, and when |
 | Restarts | When the telescope computer, KStars or PHD2 started again during the night |
 
-The last six lines come from the telescope computer. The app copies them with its logs, the first time it reaches the telescope and after pictures. A dash means that nothing was read, and None that nothing happened. The battery, energy and temperature lines also need a small recorder, which is installed once on the telescope computer. The other three need a login that may read the computer's system log.
+The last six lines come from the telescope computer. The app copies them with its logs, the first time it reaches the telescope and after pictures. A dash means that nothing was read, and None that nothing happened. The battery, energy and temperature lines also need a small recorder. The app puts it on the telescope computer by itself and keeps it up to date, when it may command the telescope. The other three need a login that may read the computer's system log.
 
 ## Devices
 

@@ -17,7 +17,9 @@ helpers it started, and the HEALPix sky-tile helpers (`pixels_near_circles`,
 SIMBAD driver every caller shares: it answers from the library's stored
 answers first and asks SIMBAD only when it must, and `get_gaia_archive`, the
 ESA Gaia archive connection (``launch_job`` and ``launch_job_async``),
-`get_cloud_cover`, the hourly cloud forecast for a place from Open-Meteo, and
+`get_cloud_cover`, the hourly cloud forecast for a place from Open-Meteo,
+`find_local_gaia_stars`, the stars of a circle of sky from the Gaia DR3
+catalog on this computer (never online), and
 `get_stacking_driver`, the built-in stacking program (Siril), which stops the
 Siril runs this program started. The SIMBAD driver and the Gaia archive send
 every request through the outside-service gateway, which applies one rate
@@ -33,6 +35,7 @@ Each name here is imported from the module where its code lives today.
 from astrometricslib._internal.drivers.cached_simbad_driver import get_simbad_driver
 from astrometricslib._internal.drivers.driver_set import get_stacking_driver
 from astrometricslib._internal.drivers.fits_access import header_is_plate_solved
+from astrometricslib._internal.drivers.local_catalogs.gaia_catalog import find_local_gaia_stars
 from astrometricslib._internal.drivers.outside_services import get_cloud_cover, get_gaia_archive
 from astrometricslib._internal.drivers.sky_tiles import (
     build_pixel_query,
@@ -78,6 +81,7 @@ __all__ = [
     "connect_db",
     "existing_stack_path",
     "file_lock",
+    "find_local_gaia_stars",
     "get_cloud_cover",
     "get_gaia_archive",
     "get_simbad_driver",

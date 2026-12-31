@@ -29,6 +29,10 @@ class SessionMemory:
     """The send whose darks this process has seen waiting."""
     darks_finished: bool = False
     """Set once the app itself ended a night after its darks."""
+    darks_more_until: float | None = None
+    """Until when, in Unix seconds, a target added while the darks waited can
+    still be taken. Once the darks are saved, the night stays paused until
+    then, so that you can uncover the telescope first."""
     darks_judged: bool = False
     """Set once the level of the darks being taken was looked at."""
     darks_message: str | None = None

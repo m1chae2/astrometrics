@@ -254,7 +254,12 @@ class AxisStopWatch:
             self._replaced.clear()
             self._over = self._newest or self._over
             return
-        if tracking != "Tracking" or self._newest is None or now - self._came_at > FRESH_SECONDS:
+        if tracking != "Tracking":
+            # The mount says why the star slides. Readings of such a time
+            # tell nothing of an axis, also once it tracks again.
+            self._over = self._newest or self._over
+            return
+        if self._newest is None or now - self._came_at > FRESH_SECONDS:
             return
         readings = [reading for reading in readings if reading.time > self._over]
         try:
@@ -291,6 +296,16 @@ class AxisStopWatch:
                 since=datetime.fromtimestamp(began, UTC).isoformat(),
             )
             self._stops[axis] = (alert, self._newest)
+
+    def is_stopped(self) -> bool:
+        """Say whether an axis is told as standing.
+
+        Returns
+        -------
+        is_stopped : `bool`
+            Until the star follows again.
+        """
+        return bool(self._stops)
 
     def instead_of(self, guiding: Sequence[dict[str, str]]) -> list[dict[str, str]]:
         """Give this watch's alerts and the guiding alerts of other troubles.

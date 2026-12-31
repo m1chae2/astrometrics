@@ -25,7 +25,7 @@ import re
 import shlex
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import PurePosixPath
 from xml.sax.saxutils import escape, quoteattr, unescape
 
@@ -186,7 +186,7 @@ def _job_name(name: str) -> str:
 
 
 def _moment(value: datetime) -> str:
-    """Write a time the way Ekos reads it.
+    """Write a time in UTC.
 
     Returns
     -------
@@ -196,7 +196,27 @@ def _moment(value: datetime) -> str:
     return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _condition(at: datetime | None, otherwise: str) -> str:
+def _scheduled(value: datetime, utc_offset: timedelta | None) -> str:
+    """Write the time of a schedule's condition the way Ekos reads it.
+
+    Ekos takes a time given in UTC (with a ``Z``) for one that is off by the
+    offset of its site: it works out the right clock time and then calls it
+    UTC again (KStars 3.8.3 and 3.8.6, ``schedulerjob.cpp``,
+    ``getNextPossibleStartTime``). East of Greenwich a job two minutes away
+    then looks hours away, and west of it the job looks due at once. A time
+    given in the offset of KStars's own clock is read as meant.
+
+    Returns
+    -------
+    text : `str`
+        ISO 8601 with the offset, or in UTC when the offset is not known.
+    """
+    if utc_offset is None:
+        return _moment(value)
+    return value.astimezone(timezone(utc_offset)).isoformat(timespec="seconds")
+
+
+def _condition(at: datetime | None, otherwise: str, utc_offset: timedelta | None) -> str:
     """Write one start or completion condition.
 
     Returns
@@ -206,7 +226,7 @@ def _condition(at: datetime | None, otherwise: str) -> str:
     """
     if at is None:
         return f"<Condition>{otherwise}</Condition>"
-    return f"<Condition value={quoteattr(_moment(at))}>At</Condition>"
+    return f"<Condition value={quoteattr(_scheduled(at, utc_offset))}>At</Condition>"
 
 
 def camera_settings(gain: int | None, offset: int | None) -> str:
@@ -510,6 +530,7 @@ def write_plan(
     now: datetime | None = None,
     end_script: str | None = None,
     first_order: int = 0,
+    utc_offset: timedelta | None = None,
 ) -> dict[str, str]:
     """Write the schedule and the sequences of one send.
 
@@ -548,6 +569,9 @@ def write_plan(
     end_script : `str`, optional
         A script that Ekos runs when a job's last pictures are taken, and
         waits for.
+    utc_offset : `~datetime.timedelta`, optional
+        How far KStars's own clock is ahead of UTC, for the times of the
+        conditions (`_scheduled`). `None` writes them in UTC.
     first_order : `int`, optional
         The first number of the job files. Above zero the list replaces one of
         the same send, and each job saves its pictures in its own folder.
@@ -588,9 +612,10 @@ def write_plan(
             f"<Coordinates><J2000RA>{target.ra_hours:.6f}</J2000RA>"
             f"<J2000DE>{target.dec_deg:.6f}</J2000DE></Coordinates><PositionAngle>0</PositionAngle>\n"
             f"<Sequence>{_text(path)}</Sequence>\n"
-            f"<StartupCondition>{_condition(target.start_at, 'ASAP')}</StartupCondition>\n"
+            f"<StartupCondition>{_condition(target.start_at, 'ASAP', utc_offset)}</StartupCondition>\n"
             f"<Constraints>{limit}</Constraints>\n"
-            f"<CompletionCondition>{_condition(target.end_at, 'Sequence')}</CompletionCondition>\n"
+            f"<CompletionCondition>{_condition(target.end_at, 'Sequence', utc_offset)}"
+            "</CompletionCondition>\n"
             f"{_steps_of(target, order == first_order + first)}\n</Job>\n"
         )
     files[str(folder / SCHEDULE_NAME)] = (

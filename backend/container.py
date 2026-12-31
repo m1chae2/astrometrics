@@ -484,6 +484,9 @@ class Container:
         )
         self.telescope_service.set_session_step(self.target_imaging_executor.current_step)
         self.telescope_service.set_night_phase(self.target_imaging_executor.night_phase)
+        self.telescope_service.set_mount_excuses(
+            self.target_imaging_executor.waits_for_time, self.target_imaging_executor.reads_unasked_park
+        )
         self.telescope_service.set_download_folder(self.target_imaging_executor.dark_folder)
 
         from backend.services.observatory.auto_connect_service import AutoConnectService

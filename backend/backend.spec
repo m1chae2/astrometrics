@@ -55,11 +55,14 @@ a = Analysis(
         (os.path.join(ROOT, 'astrometricslib', 'astrometrics.config.example.toml'), '.'),
         # Data files the code reads from its own folders (Path(__file__)), kept at the
         # same place inside the bundle: the spectroscopy reference spectra and
-        # calibrations, and the Planetarium's bright-star catalog and constellation lines.
+        # calibrations, the Planetarium's bright-star catalog and constellation lines, and
+        # the health recorder that the app puts on the telescope computer.
         (os.path.join(ROOT, 'astrometricslib', 'pipelines', 'spectroscopy', 'data'),
          os.path.join('astrometricslib', 'pipelines', 'spectroscopy', 'data')),
         (os.path.join(ROOT, 'wayfindinglib', 'drivers', 'catalog', 'bright_star_catalog.sqlite'),
          os.path.join('wayfindinglib', 'drivers', 'catalog')),
+        (os.path.join(ROOT, 'wayfindinglib', 'drivers', 'health_recorder.sh'),
+         os.path.join('wayfindinglib', 'drivers')),
         (os.path.join(ROOT, 'backend', 'services', 'data', 'constellation_lines.json'),
          os.path.join('backend', 'services', 'data')),
     ] + collect_data_files('astroquery') + collect_data_files('photutils') +

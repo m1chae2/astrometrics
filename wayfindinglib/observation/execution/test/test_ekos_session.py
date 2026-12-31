@@ -130,8 +130,11 @@ class FakeEkos:
             "AstrometryUseRotator": True,
             "SaveFailedAlignImages": False,
             "StopEkosAfterShutdown": True,
+            "PreemptiveShutdown": True,
         }
         """What the app sets and leaves set, as KStars has them at first."""
+        self.utc_offset_h: float | None = None
+        """What KStars says its clock is ahead of UTC; `None` says nothing."""
         self.shutter: dict[str, list[str]] = {"shutterfulCCDs": []}
         self.camera_name = "ZWO CCD ASI533MM Pro"
         self.flip: dict[str, object] = {"ExecuteMeridianFlip": True, "MeridianFlipOffsetDegrees": 1.0}
@@ -352,6 +355,10 @@ class FakeEkos:
                 self.capture = 4
             return Reply(ok=True, values=[{"type": "v", "data": value}])
         tool = call.path.rsplit("/", 1)[1]
+        if tool == "KStars" and call.method == "location":
+            if self.utc_offset_h is None:
+                return Reply(ok=True)
+            return Reply(ok=True, values=[json.dumps({"tz0": self.utc_offset_h, "tz": self.utc_offset_h})])
         if tool == "KStars" and call.method == "getOption":
             value = {**self.options, **self.flip, **self.shutter, **self.standing}[call.arguments[0]]
             return Reply(ok=True, values=[{"type": "v", "data": value}])
@@ -2133,6 +2140,29 @@ def test_the_start_sent_to_the_telescope(rig: Rig, values: dict[str, str], start
     schedule = next(text for path, text in rig.ekos.files.items() if path.endswith(".esl"))
     assert f'<Condition value="{day}T{starts_at}Z">At</Condition>' in schedule
     assert "Twilight" not in schedule
+
+
+@pytest.mark.parametrize(
+    ("offset_h", "written"),
+    [(6.0, "07:00:00+06:00"), (-7.0, "18:00:00-07:00"), (5.5, "06:30:00+05:30")],
+    ids=["east of Greenwich", "west of it", "half an hour"],
+)
+def test_a_set_start_is_written_in_the_time_of_kstars(rig: Rig, offset_h: float, written: str) -> None:
+    """KStars misreads a time given in UTC by the offset of its site."""
+    day = datetime.now(UTC).date() + timedelta(days=1)
+    rig.ekos.utc_offset_h = offset_h
+    observation = rig.planner.observations.create(
+        rig.library.targets.get("M 106"),
+        [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=5)],
+        timing="START_AT",
+        timing_at=f"{day.isoformat()}T01:00:00+00:00",
+    )
+
+    rig.observatory.start(rig.planner.schedules.create(current_night(datetime.now(UTC)), [observation]))
+
+    schedule = next(text for path, text in rig.ekos.files.items() if path.endswith(".esl"))
+    local = day if offset_h > 0 else day - timedelta(days=1)
+    assert f'<Condition value="{local.isoformat()}T{written}">At</Condition>' in schedule
 
 
 def test_every_focus_shows_as_focusing_and_a_good_one_clears_the_failure(rig: Rig) -> None:

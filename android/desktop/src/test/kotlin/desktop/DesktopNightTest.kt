@@ -178,6 +178,22 @@ class DesktopNightTest {
         assertNull(read("""{"state":"idle"}""", emptyList()).darks)
     }
 
+    /**
+     * After the darks, with a target added meanwhile, the session waits for the cover to come off. That target is the
+     * current one again, so a Resume asks about it and not about the cover.
+     */
+    @Test
+    fun uncoverAfterTheDarks() {
+        val told = """{"state":"paused","step":"waiting","message":"Uncover the telescope, then press Resume.",
+            "controls_locked":true}"""
+        val taken = listOf(darkRow(300.0, 20, 20))
+        val plan = readNight(schedule(done, waiting).copy(nightDarks = taken), session(told))!!
+        assertEquals(RunState.PAUSED, plan.run)
+        assertEquals("3", plan.currentId)
+        assertEquals(false, plan.isAtDarks)
+        assertEquals("Uncover the telescope, then press Resume.", plan.session?.message)
+    }
+
     /** A gap and a setup belong to the target after them, whose own time is then only that of the pictures. */
     @Test
     fun events() {

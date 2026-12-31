@@ -189,6 +189,8 @@ class TelescopeService:
             lambda: self.wayfinder.observatory.get_status(parts=["remote"]).remote.clock_difference_s
         )
         self._session_step: Callable[[], str | None] | None = None
+        self._waits_for_time: Callable[[], bool] = lambda: False
+        self._reads_unasked_park: Callable[[], bool] = lambda: False
         self._filter_alerts: Callable[[], list[dict[str, str]]] = list
         # What the guider warned about at the last reading of the status.
         self._guider_warnings: list[dict[str, Any]] = []
@@ -256,6 +258,24 @@ class TelescopeService:
             the telescope.
         """
         self._session_step = session_step
+
+    def set_mount_excuses(
+        self, waits_for_time: Callable[[], bool], reads_unasked_park: Callable[[], bool]
+    ) -> None:
+        """Attach what the watch on tracking must know of a session.
+
+        Parameters
+        ----------
+        waits_for_time : callable
+            Says whether it waits for a set time
+            (`TargetImagingExecutor.waits_for_time`).
+        reads_unasked_park : callable
+            Says whether it reads "parking" with no end under way
+            (`TargetImagingExecutor.reads_unasked_park`). Neither must wait
+            for the telescope.
+        """
+        self._waits_for_time = waits_for_time
+        self._reads_unasked_park = reads_unasked_park
 
     def set_auto_download_service(self, auto_download_service: Any) -> None:
         """Attach the service that copies finished frames into the library.
@@ -538,8 +558,17 @@ class TelescopeService:
                 logger.debug("Could not check for lost equipment", exc_info=True)
             lost = self._device_watch.alerts()
             self._telescope_warnings.look()
-            takes_the_sky = phase == "running" and step == "imaging" and self._download_folder() != "Dark"
-            warned = self._telescope_warnings.alerts(data, takes_the_sky=takes_the_sky)
+            is_dark = self._download_folder() == "Dark"
+            warned = self._telescope_warnings.alerts(
+                data,
+                takes_the_sky=phase == "running" and step == "imaging" and not is_dark,
+                # A night that only reads "parking" still asks for tracking.
+                phase="running" if self._reads_unasked_park() else phase,
+                # Darks, and a wait for a set time, ask nothing of the mount.
+                step=None if is_dark or self._waits_for_time() else step,
+                is_told=self._axis_watch.is_stopped(),
+                is_lost=self._device_watch.is_mount_lost(),
+            )
             # A device seen dropping out is told, also without the mount, and
             # so is a wrong clock, which keeps the mount from connecting.
             self._alerts_known = self._alerts_known or bool(lost) or bool(warned)

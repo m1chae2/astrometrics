@@ -23,6 +23,7 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
+from astrometricslib.drivers import is_loopback_host
 from astrometricslib.exceptions import ExternalServiceError, HardwareError
 from simulator import telescope_ssh
 from simulator.errors import SimulationUnavailableError
@@ -65,6 +66,11 @@ def _say(text: str) -> Call:
         The call.
     """
     return Call(KSTARS, "/Echo", "org.kde.kstars.Echo", "say", "s", (text,))
+
+
+def test_the_app_knows_the_simulated_computer_as_this_one() -> None:
+    """So it installs nothing there: its timed jobs are the user's own."""
+    assert all(map(is_loopback_host, telescope_ssh.ACCEPTED_NAMES))
 
 
 def test_texts_come_back_unchanged(transport: SshTransport) -> None:

@@ -23,7 +23,7 @@ from wayfindinglib.models.session.equipment_performance import NightHealth
 from wayfindinglib.observatory.performance.nights import computer_health as health
 
 SHELL = shutil.which("sh") or "/bin/sh"
-RECORDER = Path(__file__).parents[5] / "build" / "telescope" / "health_recorder.sh"
+RECORDER = Path(__file__).parents[4] / "drivers" / "health_recorder.sh"
 NIGHT = "2026-09-24"
 #: The start of the computer's first run, 8 PM on the night.
 BEGAN = datetime(2026, 9, 24, 20).timestamp()
@@ -269,7 +269,9 @@ def _stand_in_computer(home: Path) -> Path:
     (home / "sys" / "class" / "thermal" / "thermal_zone0" / "temp").write_text("61234\n", encoding="utf-8")
     programs = home / "programs"
     _write_program(programs, "indi_getprop", (
-        'case "$*" in *SENSOR_VOLTAGE*) echo 12.20 ;; *STATS_WATT_HOURS*) echo 41.5 ;; esac'
+        # As the real one answers when "*" stands for the device.
+        'case "$*" in *SENSOR_VOLTAGE*) echo "Pegasus PPBA.POWER_SENSORS.SENSOR_VOLTAGE=12.20" ;; '
+        '*STATS_WATT_HOURS*) echo "Pegasus PPBA.POWER_STATISTICS.STATS_WATT_HOURS=41.5" ;; esac'
     ))  # fmt: skip
     # Like the real one, it replaces the whole table at once, after reading it.
     write = 'cat > "$HOME/new" && mv "$HOME/new" "$HOME/crontab"'

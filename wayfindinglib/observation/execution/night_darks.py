@@ -57,6 +57,7 @@ __all__ = [
     "STUCK",
     "TAKEN_MARK",
     "HeldDarks",
+    "after_darks",
     "are_saved",
     "close_marker",
     "darks_are_running",
@@ -81,6 +82,7 @@ DARKS = "Darks"
 
 COVER = "Cover the telescope, then press Resume."
 NOT_COVERED = "The telescope is not covered. Cover it, then press Resume."
+UNCOVER = "Uncover the telescope, then press Resume."
 
 STUCK = (
     "The telescope takes no dark. Its software may be waiting for an answer on its own screen. Look there."
@@ -594,6 +596,25 @@ def darks_are_running(transport: DBusTransport) -> bool:
     return transport.run([ask(CAPTURE, "getSequenceQueueStatus")])[0].value == "Running"
 
 
+def after_darks(context: ControlContext) -> NightSessionState:
+    """Say how the session stands once every dark is saved.
+
+    With a target added while the darks waited, the session stays paused: the
+    telescope is still covered, and nothing is taken until you resume.
+
+    Returns
+    -------
+    state : `NightSessionState`
+        ``paused`` while such a target can still be taken, else ``done``.
+    """
+    until = context.night_session.darks_more_until
+    if until is None or time.time() >= until:
+        return state_of(context, "done")
+    # A mount that did not park is told here too, as after any night.
+    failure = context.park_watch.failure(context) or context.night_session.closing_failure
+    return state_of(context, "paused", step="waiting", message=failure or UNCOVER)
+
+
 def describe_darks(
     context: ControlContext, transport: DBusTransport, night: NightReading, held: HeldDarks
 ) -> NightSessionState:
@@ -615,7 +636,7 @@ def describe_darks(
         close_marker(transport, darks_folder(context), TAKEN_MARK)
         context.night_session.active = False
         context.night_session.holds_darks = False
-        return state_of(context, "done")
+        return after_darks(context)
     if is_taken:
         # The script ends by itself, and the other closing tasks follow.
         return state_of(context, "stopping", step="parking")

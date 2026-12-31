@@ -199,6 +199,7 @@ def test_ekos_centers_and_each_try_is_a_row(tool: AlignTool) -> None:
     changed = [line for line in tool.rig.ekos.log if line.startswith("set ")]
     assert changed == [
         "set AstrometryUseRotator=false",
+        "set PreemptiveShutdown=false",
         "set SaveFailedAlignImages=true",
         "set StopEkosAfterShutdown=false",
     ]

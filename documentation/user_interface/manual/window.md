@@ -48,7 +48,7 @@ Guiding can also run and still spoil the pictures, for example with a calibratio
 
 A mount axis can stand still while the mount says it tracks. The warning then reads "RA has stopped tracking" or "DEC has stopped tracking". It takes the place of the guiding warnings and ends when the guide star follows again. RA is told when the star slides away at the speed of the sky, except close to the celestial pole. DEC is told when corrections one way have no effect.
 
-Two other warnings come the same way, without a sound. "Mount is not at its park position" means that the mount says parked and stands elsewhere. "Telescope clock is 4 days 1 hour behind" (or ahead) means that the clock of the telescope computer is wrong.
+Three other warnings come the same way, without a sound. "Stopped tracking" means that the mount no longer follows the sky in the middle of a session: for about half a minute it has said that tracking is off or that it is parked. It is not shown for a slew, a park, darks or a wait for a set time, or when another warning already tells of the stop. "Mount is not at its park position" means that the mount says parked and stands elsewhere. "Telescope clock is 4 days 1 hour behind" (or ahead) means that the clock of the telescope computer is wrong.
 
 Each loss is told once. The alert ends when guiding runs again, when the mount parks, or after 10 minutes with no picture. Pictures taken with the mount parked, such as dark frames, raise no warning. The backend, the program behind the desktop app, watches for this, so it sends the same alert to a paired phone.
 

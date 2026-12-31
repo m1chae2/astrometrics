@@ -26,7 +26,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import PurePosixPath
 from types import SimpleNamespace
@@ -819,6 +819,26 @@ def _lost_queue(transport: DBusTransport, folder: str) -> dict[str, str]:
     return {}
 
 
+def _kstars_offset(transport: DBusTransport) -> timedelta | None:
+    """Give how far KStars's own clock is ahead of UTC, daylight saving too.
+
+    It comes from the site set in KStars, which need not be the time zone of
+    the telescope computer. The times of a schedule are written in it
+    (`drivers.ekos.plan_files`).
+
+    Returns
+    -------
+    offset : `~datetime.timedelta` or `None`
+        `None` when KStars does not say.
+    """
+    reply = transport.run([Call(KSTARS, "/KStars", KSTARS, "location")])[0]
+    try:
+        return timedelta(hours=float(json.loads(reply.value)["tz"]))
+    except TypeError, ValueError, KeyError:
+        logger.warning("KStars did not say its time zone, so a set start may be read wrongly.")
+        return None
+
+
 def start(
     context: ControlContext,
     transport: DBusTransport,
@@ -895,6 +915,7 @@ def start(
     )
     files = plan_files.write_plan(
         targets,
+        utc_offset=_kstars_offset(transport),
         after_night=after_night,
         shutdown_enabled=enabled if enabled is not None else True,
         plans_path=f"{pictures}/{_PLANS_FOLDER}",
@@ -1555,6 +1576,7 @@ def send_change(
     between = f"{night_darks.darks_folder(context)}/{change_files.BETWEEN_SCRIPT}"
     files = plan_files.write_plan(
         targets,
+        utc_offset=_kstars_offset(transport),
         after_night=after_night,
         shutdown_enabled=enabled if enabled is not None else True,
         plans_path=str(PurePosixPath(folder).parent),
@@ -1644,23 +1666,32 @@ def _send_change_or_mark(
         context.night_session.sent_plan = ""
 
 
-def _has_new_work(
+def _new_work_until(
     context: ControlContext,
     transport: DBusTransport,
     night: NightReading,
     plan: ObservationSchedule | Observation,
-) -> bool:
-    """Say whether the plan holds pictures of the sky that Ekos never got.
+    held: night_darks.HeldDarks,
+) -> float | None:
+    """Say until when the sky pictures that Ekos never got can be taken.
 
-    Ekos's own jobs tell it while it still lists them, so that a change which
-    came too late counts too. Without them, what was ever sent does.
+    Such pictures are of a target added after the night came to its darks.
+    Ekos's own jobs tell which they are while it still lists them, so that a
+    change which came too late counts too. Without them, what was ever sent
+    does.
 
     Returns
     -------
-    has_new_work : `bool`
-        `True` for a target added after the night came to its darks, while
-        it is still dark. After that, a start takes the darks that wait.
+    until : `float` or `None`
+        The end of tonight's dark, in Unix seconds. `None` with no such
+        picture, after dawn, on a night started by day, and for the plan of
+        another night than the darks.
     """
+    now = datetime.now(UTC)
+    if not held.send_id.endswith(f"_{_plan_key(plan.id)}"):
+        return None
+    if getattr(plan, "night", None) != current_night(now):
+        return None
     run = schedule_run.ScheduleRun(
         context.butler,
         context.astrometrics,
@@ -1668,21 +1699,25 @@ def _has_new_work(
         context.observer_location(),
         context.active_telescope(),
         context.planned_night,
+        in_daylight=context.night_session.daylight_confirmed,
     )
-    if run.seconds_to_dawn() is None:
-        return False
+    left_s = run.seconds_to_dawn()
+    if left_s is None:
+        return None
     records = context.butler.read_plan().observations
     folder = night_change.plan_folder(night)
-    held = None
+    sent_ids = None
     if folder:
         sent = night_change.read_json(transport, f"{folder}/{plan_files.SENT_NAME}")
-        held = {item[0] for job in night.jobs for item in sent.get(PurePosixPath(sequence_of(job)).name, [])}
-    return any(
+        names = (PurePosixPath(sequence_of(job)).name for job in night.jobs)
+        sent_ids = {item[0] for name in names for item in sent.get(name, [])}
+    has_new_work = any(
         (record := records.get(entry.id)) is not None
-        and (record.telescope_send is None if held is None else entry.id not in held)
+        and (record.telescope_send is None if sent_ids is None else entry.id not in sent_ids)
         and any(request.frame_type == "LIGHT" for request in entry.exposure_requests)
         for entry in run.state().queue
     )
+    return now.timestamp() + left_s if has_new_work else None
 
 
 def _takes_a_change_only(context: ControlContext, night: NightReading) -> bool:
@@ -1741,7 +1776,8 @@ def _go_on(
     reason, outcome = ACCEPTED, "ran"
     try:
         _go_no_further(context, stops)
-        if darks_of(context, transport, night) is None:
+        held = darks_of(context, transport, night)
+        if held is None:
             # What was changed since the send goes along, also with a resume.
             _send_change_or_mark(context, transport, night, plan)
             # A pause for focusing ends by itself.
@@ -1750,6 +1786,9 @@ def _go_on(
                     context.night_session.paused_by_you = False
                 _resume(transport, night, plan.id)
         else:
+            # The telescope is covered now. A target added meanwhile is taken
+            # after the darks, once you have uncovered it and pressed Resume.
+            context.night_session.darks_more_until = _new_work_until(context, transport, night, plan, held)
             _start_darks(context, transport, night)
         _go_no_further(context, stops)
     except _StoppedError, AstrometricsError, OSError, ValueError:
@@ -1802,13 +1841,20 @@ def start_night(
     """
     # Read at the press: a Stop from here on wins.
     stops = context.night_session.stops
-    if isinstance(plan, Observation):
-        plan = _put_on_tonight(
-            context, plan, in_daylight=in_daylight, solar_filter_attached=solar_filter_attached
+    waits_until = context.night_session.darks_more_until
+    try:
+        if isinstance(plan, Observation):
+            plan = _put_on_tonight(
+                context, plan, in_daylight=in_daylight, solar_filter_attached=solar_filter_attached
+            )
+        return run_night(
+            context, plan, in_daylight=in_daylight, solar_filter_attached=solar_filter_attached, stops=stops
         )
-    return run_night(
-        context, plan, in_daylight=in_daylight, solar_filter_attached=solar_filter_attached, stops=stops
-    )
+    except Exception:
+        # A start that is refused or fails leaves a waiting session as it was.
+        if context.night_session.stops == stops:
+            context.night_session.darks_more_until = waits_until
+        raise
 
 
 def _put_on_tonight(
@@ -1921,18 +1967,6 @@ def run_night(
         # A change is being put in: the night is stopped for a moment only.
         with night_change.holding_scheduler(context, transport):
             night = look(transport)
-    if (
-        darks_of(context, transport, night) is not None
-        and not darks_are_running(transport)
-        and _has_new_work(context, transport, night, plan)
-    ):
-        # A target added after the last one: it is taken now, then the darks.
-        _release_darks(context, transport)
-        if night.is_active:
-            # Ekos's closing is called off: the night goes on.
-            with night_change.holding_scheduler(context, transport):
-                _end(transport)
-        night = look(transport)
     if night.is_active or darks_of(context, transport, night) is not None:
         memory = context.night_session
         # Only a pause that took place moves the mount again. Taking back a
@@ -1961,6 +1995,9 @@ def run_night(
         memory.solar_confirmed |= solar_filter_attached
         memory.daylight_confirmed |= in_daylight
         return _go_on(context, transport, night, plan, stops)
+    # A Resume after the darks ends the wait with the press, so that nothing
+    # asks you to uncover the telescope while the night is being sent.
+    context.night_session.darks_more_until = None
     # Before the run reads the darks of the library, which it does once.
     _fetch_darks(context)
     run = schedule_run.ScheduleRun(
@@ -2232,6 +2269,7 @@ def stop_night(context: ControlContext, park: bool = False) -> None:
     context.night_session.ends += 1
     context.night_session.stops += 1
     context.night_session.paused_by_you = False
+    context.night_session.darks_more_until = None
     context.night_session.stop_parks = park
     context.night_session.focus_message = None
     # A confirmation is for the night it was given for.

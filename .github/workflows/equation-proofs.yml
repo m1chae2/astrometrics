@@ -1,0 +1,69 @@
+# ==============================================================================
+# Purpose: GitHub Actions workflow that checks the proofs of the measurement
+#          equations (astrometricslib/test/equations).
+#
+# Lean checks every proof, and the job makes sure that they rest on Lean's
+# standard rules only and that none is left open. Then Lean computes its table
+# again, which must be the stored one. The Python tests compare the pipeline
+# with that table, without Lean.
+#
+# It runs when these files change, once a week and by hand.
+# ==============================================================================
+
+name: equation proofs
+
+on:
+  schedule:
+    - cron: '47 5 * * 1'
+  workflow_dispatch:
+  pull_request:
+    branches: [ main, master ]
+    paths:
+      - '.github/workflows/equation-proofs.yml'
+      - 'astrometricslib/test/equations/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  proofs:
+    name: Check the Equation Proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: astrometricslib/test/equations
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Installs the Lean version of the lean-toolchain file, gets the prebuilt
+      # Mathlib and builds the proofs.
+      - name: Check the Proofs with Lean
+        uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1.8.0
+        with:
+          lake-package-directory: astrometricslib/test/equations
+          build: 'true'
+          test: 'false'
+          lint: 'false'
+
+      - name: Check What the Proofs Rest on
+        run: |
+          set -o pipefail
+          # Lean breaks long lines, so each answer is joined to one line first.
+          lake env lean GoldDisc/Axioms.lean | tr '\n' ' ' | sed "s/ '/\n'/g" | tr -s ' ' | tee axioms.txt
+          asked=$(grep -c '^#print axioms' GoldDisc/Axioms.lean)
+          allowed='(propext|Classical\.choice|Quot\.sound)'
+          standard=$(grep -cE "depends on axioms: \[$allowed(, $allowed)*\]|does not depend on any axioms" axioms.txt)
+          rm axioms.txt
+          echo "$standard of $asked theorems rest on the standard rules only."
+          [ "$asked" -gt 0 ] && [ "$asked" = "$standard" ]
+
+      - name: Compute the Table Again
+        run: |
+          lake exe gold_table lines tables/lines.tsv tables/lines_by_lean.tsv
+          git diff --exit-code -- tables

@@ -1,0 +1,14 @@
+name = "GoldDisc"
+defaultTargets = ["GoldDisc"]
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "v4.37.1"
+
+[[lean_lib]]
+name = "GoldDisc"
+
+[[lean_exe]]
+name = "gold_table"
+root = "GoldTable"

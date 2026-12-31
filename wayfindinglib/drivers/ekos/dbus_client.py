@@ -23,6 +23,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Protocol
 
 from astrometricslib.exceptions import ExternalServiceError, HardwareError
+from wayfindinglib.drivers.ekos import scheduler_lock
 
 if TYPE_CHECKING:
     from wayfindinglib.drivers.stellarmate_interface import StellarMateInterface
@@ -146,6 +147,18 @@ class DBusTransport(Protocol):
 
     def run_detached(self, script: str, *arguments: str) -> None:
         """Start a script there that goes on after the connection ends."""
+        ...
+
+    def take_lock(self, path: str, owner: str) -> bool:
+        """Take the scheduler lock, if nobody holds it."""
+        ...
+
+    def free_lock(self, path: str, owner: str) -> None:
+        """Give the scheduler lock back, if `owner` holds it."""
+        ...
+
+    def lock_owner(self, path: str) -> str:
+        """Say who holds the scheduler lock, or nothing."""
         ...
 
     def read_file(self, path: str) -> str:
@@ -294,6 +307,51 @@ class SshTransport:
         code, _ = self._batch([start])[0]
         if code != 0:
             raise HardwareError("The telescope computer did not start the script that ends the night.")
+
+    def take_lock(self, path: str, owner: str) -> bool:
+        """Take the scheduler lock, if nobody holds it.
+
+        Parameters
+        ----------
+        path : `str`
+            The lock's folder.
+        owner : `str`
+            Who takes it.
+
+        Returns
+        -------
+        is_taken : `bool`
+            Whether `owner` now holds it.
+        """
+        command = scheduler_lock.take_command(path, owner)
+        return "taken" in self._batch([f"sh -c {shlex.quote(command)}"])[0][1]
+
+    def free_lock(self, path: str, owner: str) -> None:
+        """Give the scheduler lock back, if `owner` holds it.
+
+        Parameters
+        ----------
+        path : `str`
+            The lock's folder.
+        owner : `str`
+            Who held it.
+        """
+        self._batch([f"sh -c {shlex.quote(scheduler_lock.free_command(path, owner))}"])
+
+    def lock_owner(self, path: str) -> str:
+        """Say who holds the scheduler lock.
+
+        Parameters
+        ----------
+        path : `str`
+            The lock's folder.
+
+        Returns
+        -------
+        owner : `str`
+            Empty when it is free or was left behind.
+        """
+        return self._batch([f"sh -c {shlex.quote(scheduler_lock.owner_command(path))}"])[0][1].strip()
 
     def read_file(self, path: str) -> str:
         """Read a file.

@@ -15,6 +15,7 @@ import pytest
 from astropy.io import fits
 
 from astrometricslib._internal.drivers import outside_services
+from astrometricslib.foundation.service_run import service_run
 from astrometricslib.pipelines.stacking.post_processing import (
     preview_color,
 )
@@ -84,14 +85,13 @@ def test_the_catalog_server_check_goes_through_the_gateway(monkeypatch: pytest.M
     assert any(event.service == "Siril Gaia catalog" and event.kind == "live" for event in events)
 
 
-def test_a_timeout_pauses_the_server_and_the_next_check_makes_no_connection(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Verify one timeout pauses the host, so the next preview skips."""
+def test_after_a_timeout_the_run_makes_no_second_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify one timeout ends the asking for the run."""
     attempts = _fake_connection(monkeypatch, TimeoutError("timed out"))
 
-    assert online_catalog_reachable() is False
-    assert online_catalog_reachable() is False
+    with service_run():
+        assert online_catalog_reachable() is False
+        assert online_catalog_reachable() is False
 
     assert attempts == ["tapvizier.u-strasbg.fr"]
 

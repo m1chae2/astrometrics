@@ -191,8 +191,9 @@ def write_server(
     bus_address : `str`
         The address of the desktop bus that KStars is on.
     clock_bin : `pathlib.Path`, optional
-        The folder of the ``date`` of a wrong clock
-        (`simulator.clock_fault`).
+        The folder of the telescope computer's own programs, which come first
+        on the PATH: ``journalctl`` (`simulator.computer_log`) and the
+        ``date`` of a wrong clock (`simulator.clock_fault`).
 
     Returns
     -------

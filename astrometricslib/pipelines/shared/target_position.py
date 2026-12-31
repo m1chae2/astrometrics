@@ -27,6 +27,7 @@ from astropy.coordinates import Angle, SkyCoord
 from astrometricslib._internal.drivers.interfaces.simbad_driver import SimbadDriver
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.foundation.service_run import service_run
 from astrometricslib.models.target import TargetCatalogValues, TargetObjectType
 from astrometricslib.models.tuned_parameter import (
     EvidenceStatus,
@@ -327,6 +328,7 @@ def resolve_catalog_position(
 _ONE_REQUEST_FIELDS = frozenset({"otype", "galdim_majaxis", "ra", "dec"})
 
 
+@service_run()
 def resolve_catalog_positions_in_one_request(
     names: Sequence[str], simbad: SimbadDriver
 ) -> dict[str, CatalogPosition]:
@@ -418,6 +420,23 @@ def resolve_names(
         position = one_request.get(name) or resolve_catalog_position(name, simbad, votable_fields)
         if position is not None:
             answers.append((name, position))
+    return _agreed_answer(answers)
+
+
+def _agreed_answer(answers: Sequence[tuple[str, CatalogPosition]]) -> NameResolution:
+    """Accept the first name's place when every name points there.
+
+    Parameters
+    ----------
+    answers : `list` [`tuple`]
+        Each name that was found, with its position, best name first.
+
+    Returns
+    -------
+    resolution : `NameResolution`
+        The first answer; nothing when there is none; a conflict when two
+        names are farther apart than the tolerance.
+    """
     if not answers:
         return NameResolution(None)
     first_name, first = answers[0]
@@ -428,7 +447,7 @@ def resolve_names(
         )
         if separation > position_tolerance_arcmin(largest_axis):
             logger.warning(
-                "The names '%s' and '%s' resolve to places %.1f arcmin apart in SIMBAD; "
+                "The names '%s' and '%s' resolve to places %.1f arcmin apart; "
                 "neither is trusted as the position.",
                 first_name,
                 other_name,
@@ -436,6 +455,37 @@ def resolve_names(
             )
             return NameResolution(None, conflict=True)
     return NameResolution(first)
+
+
+def _resolve_on_disk(target: Any) -> NameResolution | None:
+    """Resolve a target's id and common name in the catalogs on the disk.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target to resolve.
+
+    Returns
+    -------
+    resolution : `NameResolution` or `None`
+        As `resolve_names` gives it, or `None` when no catalog on the disk
+        holds either name.
+    """
+    from astrometricslib.pipelines.shared.name_resolution import look_up_on_disk
+
+    names = dict.fromkeys(str(n).replace("_", " ").strip() for n in (target.id, target.name) if n)
+    answers = [
+        (
+            name,
+            CatalogPosition(
+                SkyCoord(ra=float(found.ra_deg) * u.deg, dec=float(found.dec_deg) * u.deg, frame="icrs"),
+                getattr(found, "major_axis_arcmin", None),
+                None,
+            ),
+        )
+        for name, found in look_up_on_disk(name for name in names if name)
+    ]
+    return _agreed_answer(answers) if answers else None
 
 
 def resolve_target_catalog_position(target: Any, simbad: SimbadDriver) -> NameResolution:
@@ -486,13 +536,16 @@ def fill_target_position(
     such a target has no SIMBAD object type (or it is empty), the name is
     looked up once to fill the missing type, and the major axis if that is
     missing too; the position stays as it is. A target that has a type is
-    not looked up again. A
-    moving body or calibration target is never given a position. The
-    catalog answer is tried first. The frame center is the fallback, and
-    it marks the target `sky_unverified`. The frame center is also used
-    when the catalog position lies outside the solved frame by more than
-    `FOOTPRINT_MARGIN_ARCMIN`, or when the target's id and common name
-    resolve to different places: the name has then probably found the
+    not looked up again. A moving body or calibration target is never given
+    a position.
+
+    The catalogs on the disk are asked for the position first, and SIMBAD
+    only for names they do not hold; the object type and the size come from
+    SIMBAD. A catalog answer is tried first. The frame center is the
+    fallback, and it marks the target `sky_unverified`. The frame center is
+    also used when the catalog position lies outside the solved frame by
+    more than `FOOTPRINT_MARGIN_ARCMIN`, or when the target's id and common
+    name resolve to different places: the name has then probably found the
     wrong object.
 
     Parameters
@@ -522,7 +575,8 @@ def fill_target_position(
     if had_position and not target.sky_unverified:
         return _fill_missing_object_type(target, simbad, frame_center, footprint_radius_arcmin)
 
-    resolution = resolve_target_catalog_position(target, simbad)
+    on_disk = _resolve_on_disk(target)
+    resolution = on_disk or resolve_target_catalog_position(target, simbad)
     catalog = resolution.position
     if catalog is not None and frame_center is not None and footprint_radius_arcmin is not None:
         distance = float(catalog.coordinate.separation(frame_center).to("arcmin").value)
@@ -543,6 +597,9 @@ def fill_target_position(
         old_position = target.sky
         target.sky = catalog.coordinate
         target.sky_unverified = False
+        if on_disk is not None:
+            # The catalogs on the disk give the position only.
+            catalog = replace(catalog, major_axis_arcmin=None)
         target.catalog = catalog_values(catalog, target.catalog)
         fill_target_shape(target)
         if old_position is not None:
@@ -556,6 +613,9 @@ def fill_target_position(
             logger.info(
                 "Set target %s to its catalog position: %s", target.id, ", ".join(format_position(target.sky))
             )
+        if on_disk is not None:
+            # The type and the size are still missing: SIMBAD has them.
+            _fill_missing_object_type(target, simbad, frame_center, footprint_radius_arcmin)
         return FILL_CATALOG
 
     if had_position or frame_center is None:

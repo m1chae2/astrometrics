@@ -731,43 +731,95 @@ def test_a_finished_observation_leaves_only_its_darks_to_take(frame_type: str, h
     assert _frames_left(observation) is has_work
 
 
-def test_a_later_target_cannot_be_finished_while_the_session_runs() -> None:
-    """The telescope holds its job already."""
+def test_a_later_target_is_finished_without_ending_the_running_one() -> None:
+    """The library takes it out of the night; nothing is skipped."""
     observatory = _Observatory()
     schedule = _schedule()
     schedule.observations[0].id = "mine"
     executor = _executor(observatory)
-    executor._plan_service = SimpleNamespace(current_schedule=lambda: schedule)
+    edits: list[tuple[str, str]] = []
+    executor._plan_service = SimpleNamespace(
+        current_schedule=lambda: schedule,
+        edit_observation=lambda key, status: edits.append((key, status)),
+    )
     executor.get_status()
 
-    with pytest.raises(ConflictError, match="tonight's plan cannot change"):
-        executor.finish_observation("another")
+    executor.finish_observation("another")
 
     assert "skip" not in observatory.calls
+    assert edits == [("another", "complete")]
 
 
 @pytest.mark.parametrize(
     ("method", "params", "is_refused"),
     [
-        ("plan:add_to_tonight", {"observation_id": "other"}, True),
-        ("plan:edit_schedule", {"schedule_id": "tonight", "observation_ids": []}, True),
-        ("plan:edit_observation", {"observation_id": "mine"}, True),
-        ("plan:edit_observation", {"observation_id": "other"}, False),
+        ("plan:add_to_tonight", {"observation_id": "other"}, False),
+        ("plan:edit_schedule", {"schedule_id": "tonight", "observation_ids": []}, False),
+        ("plan:edit_observation", {"observation_id": "mine"}, False),
+        ("plan:arrange_schedule", {}, True),
         ("plan:current_schedule", {}, False),
     ],
 )
-def test_a_session_refuses_changes_of_tonight(method: str, params: dict[str, Any], is_refused: bool) -> None:
-    """What the telescope was sent cannot be reordered, edited or added to."""
-    schedule = _schedule()
-    schedule.observations[0].id = "mine"
+def test_a_session_refuses_only_arranging_tonight(
+    method: str, params: dict[str, Any], is_refused: bool
+) -> None:
+    """The library refuses the changes a running night cannot take."""
     executor = _executor(_Observatory())
-    executor._plan_service = SimpleNamespace(current_schedule=lambda: schedule)
     executor.get_status()
     if is_refused:
         with pytest.raises(ConflictError, match="tonight's plan cannot change"):
             executor.refuse_if_locked(method, params)
     else:
         executor.refuse_if_locked(method, params)
+
+
+@pytest.mark.parametrize(("state", "is_sent"), [("running", True), ("pausing", False), ("paused", False)])
+def test_a_change_is_sent_to_a_running_night_only(state: str, is_sent: bool) -> None:
+    """A paused one gets it with Resume, which a send would press."""
+    observatory = _Observatory(state=state)
+    executor = _executor(observatory)
+    executor.get_status()
+    observatory.calls.clear()
+
+    executor.send_change()
+    if executor._send_thread is not None:
+        executor._send_thread.join(timeout=10)
+
+    assert ("start" in observatory.calls) == is_sent
+
+
+def test_a_change_made_while_one_is_being_sent_is_sent_after_it() -> None:
+    """The click is answered at once, and no two sends run together."""
+    observatory = _Observatory()
+    executor = _executor(observatory)
+    executor._plan_service = SimpleNamespace(current_schedule=_schedule, note_sent=lambda: None)
+    executor.get_status()
+    release, sending = threading.Event(), threading.Event()
+    sends: list[str] = []
+
+    def slow_start(schedule: Any) -> Any:
+        """Hold the first send until let go.
+
+        Returns
+        -------
+        result : `SimpleNamespace`
+            An accepted run.
+        """
+        sends.append("start")
+        sending.set()
+        release.wait(timeout=10)
+        return SimpleNamespace(outcome="ran", reason="")
+
+    observatory.start = slow_start
+    executor.send_change()
+    assert sending.wait(timeout=10)
+    executor.send_change()
+    executor.send_change()
+    assert sends == ["start"]
+    release.set()
+    executor._send_thread.join(timeout=10)
+
+    assert sends == ["start", "start"]
 
 
 def test_the_session_adds_up_tonight() -> None:
@@ -1255,6 +1307,23 @@ def test_until_the_first_job_is_taken_the_session_says_one_thing() -> None:
     assert (moving["step"], moving["can"]["skip"]) == ("moving", True)
 
 
+def test_a_call_that_still_watches_the_night_does_not_hold_next_target_off() -> None:
+    """The night was sent once it waits on a target."""
+    observatory = _Starting()
+    observatory.state, observatory.step, observatory.target = "running", "waiting", "M 81"
+    executor = _executor(observatory)
+    watching = threading.Event()
+    run = executor._library
+    run._thread = threading.Thread(target=watching.wait, args=(10,), daemon=True)
+    run._has_ended, run._is_taking = False, True
+    run._thread.start()
+
+    state = executor.get_status()
+    watching.set()
+
+    assert state["can"]["skip"]
+
+
 def test_a_filter_has_one_short_name_in_both_sources() -> None:
     """A run worked out by the app names a filter as Ekos does."""
     row = SimpleNamespace(filter=FilterType.SPEC, exposure_s=15.0, frames_taken=0, frames_planned=3)
@@ -1403,3 +1472,36 @@ def test_resume_asks_only_when_the_mount_will_move(state: str, confirmed: set[st
 
     assert answer["start_needs_daylight"] is asks
     assert answer["start_needs_solar_filter"] is (state == "paused")
+
+
+def test_next_target_waits_for_a_change_that_is_being_sent() -> None:
+    """A target added just before it is not left out of the night."""
+    observatory = _Observatory()
+    executor = _executor(observatory)
+    executor._plan_service = SimpleNamespace(current_schedule=_schedule, note_sent=lambda: None)
+    executor.get_status()
+    release, sending = threading.Event(), threading.Event()
+    order: list[str] = []
+
+    def slow_start(schedule: Any) -> Any:
+        """Hold the send until let go.
+
+        Returns
+        -------
+        result : `SimpleNamespace`
+            An accepted run.
+        """
+        sending.set()
+        release.wait(timeout=10)
+        order.append("sent")
+        return SimpleNamespace(outcome="ran", reason="")
+
+    observatory.start = slow_start
+    observatory.skip = lambda: order.append("skipped")
+    executor.send_change()
+    assert sending.wait(timeout=10)
+    threading.Timer(0.2, release.set).start()
+
+    executor.skip_target()
+
+    assert order == ["sent", "skipped"]

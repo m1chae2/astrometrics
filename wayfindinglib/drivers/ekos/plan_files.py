@@ -39,9 +39,12 @@ __all__ = [
     "camera_settings",
     "job_count",
     "keep_jobs",
+    "names_of",
     "read_sequence",
     "send_of",
+    "sequences_of",
     "target_id_of",
+    "with_jobs",
     "without_copies",
     "write_capture",
     "write_plan",
@@ -256,12 +259,26 @@ def camera_settings(gain: int | None, offset: int | None) -> str:
     return f"<Properties>{vectors}{vector('CCD_CONTROLS', controls)}</Properties>"
 
 
+def _steps_of(target: PlanTarget, is_first: bool) -> str:
+    """Write what a job does before its pictures.
+
+    Returns
+    -------
+    element : `str`
+        The steps; the job that runs first also focuses.
+    """
+    if target.unaided:
+        return _UNAIDED_STEPS
+    return _FOCUS_STEPS if is_first else _STEPS
+
+
 def _sequence(
     target: PlanTarget,
     send_id: str,
     pictures_path: str,
     frame_size_px: tuple[int, int],
     wait_script: str | None = None,
+    end_script: str | None = None,
 ) -> str:
     """Write the sequence of one target.
 
@@ -283,6 +300,11 @@ def _sequence(
         f"<PlaceholderSuffix>3</PlaceholderSuffix>\n"
         f"<FITSDirectory>{_text(pictures_path)}</FITSDirectory><UploadMode>0</UploadMode>"
         + (f"<PreJobScript>{_text(wait_script)}</PreJobScript>" if wait_script and place == 0 else "")
+        + (
+            f"<PostJobScript>{_text(end_script)}</PostJobScript>"
+            if end_script and place == len(target.exposures) - 1
+            else ""
+        )
         + "</Job>\n"
         for place, row in enumerate(target.exposures)
     )
@@ -486,6 +508,8 @@ def write_plan(
     after_night: str | None = None,
     shutdown_enabled: bool = True,
     now: datetime | None = None,
+    end_script: str | None = None,
+    first_order: int = 0,
 ) -> dict[str, str]:
     """Write the schedule and the sequences of one send.
 
@@ -521,6 +545,12 @@ def write_plan(
         Whether the named queue runs; with `after_night` only.
     now : `~datetime.datetime`, optional
         When the schedule starts; the present moment if not given.
+    end_script : `str`, optional
+        A script that Ekos runs when a job's last pictures are taken, and
+        waits for.
+    first_order : `int`, optional
+        The first number of the job files. Above zero the list replaces one of
+        the same send, and each job saves its pictures in its own folder.
 
     Returns
     -------
@@ -532,18 +562,22 @@ def write_plan(
     jobs = []
     first = _first_to_run([target.start_at for target in targets], now or datetime.now(UTC))
     seen: dict[str, int] = {}
-    for order, target in enumerate(targets):
+    for order, target in enumerate(targets, first_order):
         # Jobs that save into one folder count each other's pictures in Ekos,
         # so a later job of the same target gets a folder of its own.
         seen[target.target_id] = seen.get(target.target_id, 0) + 1
         number = seen[target.target_id]
         saved_as = send_id if number == 1 else f"{send_id}-{number}"
+        if first_order:
+            # Ekos counts pictures already in a job's folder as taken, so a
+            # job of a changed night gets a folder of its own.
+            saved_as = f"{send_id}-n{order}"
         path = str(folder / f"{order:03d}-t{target.target_id.encode().hex()}.esq")
         script = None
         if target.not_before is not None:
             script = str(folder / f"{order:03d}-wait.sh")
             files[script] = _wait_script(target.not_before, str(folder), order)
-        files[path] = _sequence(target, saved_as, pictures_path, frame_size_px, script)
+        files[path] = _sequence(target, saved_as, pictures_path, frame_size_px, script, end_script)
         limit = (
             ""
             if target.minimum_altitude_deg is None
@@ -557,7 +591,7 @@ def write_plan(
             f"<StartupCondition>{_condition(target.start_at, 'ASAP')}</StartupCondition>\n"
             f"<Constraints>{limit}</Constraints>\n"
             f"<CompletionCondition>{_condition(target.end_at, 'Sequence')}</CompletionCondition>\n"
-            f"{_UNAIDED_STEPS if target.unaided else _FOCUS_STEPS if order == first else _STEPS}\n</Job>\n"
+            f"{_steps_of(target, order == first_order + first)}\n</Job>\n"
         )
     files[str(folder / SCHEDULE_NAME)] = (
         "<?xml version='1.0' encoding='UTF-8'?>\n<SchedulerList version='1.6'>\n"
@@ -567,6 +601,77 @@ def write_plan(
         "</SchedulerList>\n"
     )
     return files
+
+
+def names_of(schedule: str) -> list[tuple[str, str]]:
+    """List the jobs of a schedule.
+
+    Parameters
+    ----------
+    schedule : `str`
+        A schedule that `write_plan` made.
+
+    Returns
+    -------
+    jobs : `list` [`tuple`]
+        The name and the sequence file name of each, in order.
+    """
+    return [
+        (unescape(name), PurePosixPath(unescape(sequence)).name)
+        for job in _JOB_PATTERN.findall(schedule)
+        for name, sequence in zip(
+            re.findall(r"<Name>(.*?)</Name>", job),
+            re.findall(r"<Sequence>(.*?)</Sequence>", job),
+            strict=True,
+        )
+    ]
+
+
+def sequences_of(schedule: str) -> list[str]:
+    """List the sequence files that a schedule's jobs name.
+
+    Parameters
+    ----------
+    schedule : `str`
+        A schedule that `write_plan` made.
+
+    Returns
+    -------
+    names : `list` [`str`]
+        Their names, in the order of the jobs, each once.
+    """
+    names = [
+        PurePosixPath(unescape(match)).name
+        for job in _JOB_PATTERN.findall(schedule)
+        for match in re.findall(r"<Sequence>(.*?)</Sequence>", job)
+    ]
+    return list(dict.fromkeys(names))
+
+
+def with_jobs(schedule: str, old: str, keep: set[str]) -> str:
+    """Put jobs of an older schedule before those of a new one.
+
+    Parameters
+    ----------
+    schedule : `str`
+        The new schedule, whose settings are kept.
+    old : `str`
+        The schedule that Ekos has.
+    keep : `set` [`str`]
+        The names of the sequence files whose jobs stay as they are, copies
+        included.
+
+    Returns
+    -------
+    schedule : `str`
+        The new schedule with the kept jobs first.
+    """
+    kept = "".join(
+        job for job in _JOB_PATTERN.findall(old) if any(f"/{name}</Sequence>" in job for name in keep)
+    )
+    first = _JOB_PATTERN.search(schedule)
+    place = first.start() if first else schedule.index("<ErrorHandlingStrategy")
+    return schedule[:place] + kept + schedule[place:]
 
 
 def write_shutdown(queue: str, enabled: bool) -> str:

@@ -31,6 +31,9 @@ Local times are changed to universal time. A damaged line is skipped, and the re
 | `plan_files.py` | Writes the schedule and exposure files of a night; a job that a set start can break off gets a copy that finishes it |
 | `dark_files.py` | Writes the files that hold a night open for its dark frames |
 | `dawn_files.py` | Writes the script that stops and parks a night when the dark ends |
+| `change_files.py` | Writes the scripts that change a running night between two targets |
+| `play_files.py` | Writes the script that takes up slack in the mount's gears when guiding starts |
+| `scheduler_lock.py` | Lets only one thing at a time stop or start the scheduler |
 | `dbus_client.py` | Calls Ekos on this computer, or on the telescope computer over SSH |
 | `analyze_log_parser.py` | Reads the analyze log of a session |
 | `kstars_log_parser.py` | Reads the dithers and the polar alignment results from a KStars text log |

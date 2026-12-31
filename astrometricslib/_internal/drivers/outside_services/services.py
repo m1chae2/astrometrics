@@ -21,6 +21,8 @@ Published policies, as far as they are known:
 - SkyBoT (IMCCE), the Astrometry.net web service, the Open-Meteo forecast and
   file downloads: no figure
   is published; one request per second per host.
+- STScI's public copy of Gaia on Amazon S3: Amazon publishes 5,500 reads a
+  second for one folder. The limit here is 20 per second.
 - The CDS TAP server that Siril asks for Gaia stars in a color calibration
   (``tapvizier.u-strasbg.fr``): the program only opens a connection to it, to
   learn whether Siril would wait for it, so the default figure applies. It is
@@ -43,49 +45,35 @@ CDS_REQUESTS_PER_SECOND = 4.0
 # Requests per second for every service with no published figure.
 DEFAULT_REQUESTS_PER_SECOND = 1.0
 
-# How many consecutive timeouts, refused connections or server errors a host
-# may give before the gateway stops sending it requests for a while. The first
-# one is often a passing network hiccup (the same reason the old Gaia run
-# breaker waited for three), so one failure alone starts no pause.
-FAILURES_BEFORE_BACKOFF = 2
-
-# The first pause after trouble, in seconds, and the longest a pause may grow
-# to. Each further failure in a row doubles the pause. A host that answers 429
-# or 503 with a Retry-After header is paused for the time it names instead.
-BACKOFF_BASE_SECONDS = 60.0
-BACKOFF_CAP_SECONDS = 900.0
-
+# A service that fails is not asked again in the same run (see
+# `foundation.service_run`), so no pause is needed after trouble. A server
+# that says it was asked too often (429) is left alone by every run for the
+# time it names in Retry-After, or for this long when it names none.
+RATE_LIMIT_PAUSE_SECONDS = 60.0
 # The longest Retry-After the gateway honors, in seconds. A longer request is
 # cut to this, so a wrong header cannot silence a service for a day.
 RETRY_AFTER_CAP_SECONDS = 3600.0
 
-# How many times a request is repeated on the same host when it answers that it
-# is too busy (without a Retry-After), and how long to wait before each repeat.
-# Harvard's SIMBAD sheds load with "TAP service too busy" for a few seconds at
-# a time; one repeat after a short wait usually gets through. Seen on the real
-# server on 2026-11-22.
-BUSY_RETRIES = 2
-BUSY_WAIT_SECONDS = 2.0
-
-# How long to wait on one HTTP request before giving up, in seconds, per
-# service. requests applies no timeout of its own, so without one a stalled
-# connection blocks the calling run forever.
-SIMBAD_TIMEOUT_SECONDS = 30.0
-# A SIMBAD region question on a star-rich field is slow because SIMBAD builds
-# the whole answer before it sends any of it. On NGC 7331 (2026-12-13) the
-# Harvard mirror timed out at 30 s on a 0.92 degree tile, and the retry that
-# succeeded took 109 s. Tiles are now a quarter of that area (0.46 degrees), so
-# that question should take about 109 / 4 = 27 s; 90 s is about three times
-# that. It is long enough for a slow mirror and short enough that a hung one
-# is called down within a minute and a half (the gateway pauses a host after
-# one timeout). Name lookups and ADQL questions stay at 30 s.
-SIMBAD_REGION_TIMEOUT_SECONDS = 90.0
-VIZIER_TIMEOUT_SECONDS = 60.0
-ESA_TIMEOUT_SECONDS = 20.0
-SKYBOT_TIMEOUT_SECONDS = 60.0
+# How long one try waits for an answer, in seconds. There is one try, so the
+# limit is what a silent server costs a run. Names and tables of listed stars
+# are small answers; a question about a whole area of sky takes the server
+# longer to build. requests applies no timeout of its own, so without one a
+# stalled connection blocks the calling run forever.
+SIMBAD_TIMEOUT_SECONDS = 10.0
+SIMBAD_REGION_TIMEOUT_SECONDS = 30.0
+# VizieR is only asked about areas of sky.
+VIZIER_TIMEOUT_SECONDS = 30.0
+ESA_TIMEOUT_SECONDS = 10.0
+ESA_AREA_TIMEOUT_SECONDS = 30.0
+SKYBOT_TIMEOUT_SECONDS = 30.0
 # A solve on Astrometry.net's servers can run for minutes.
 ASTROMETRY_NET_TIMEOUT_SECONDS = 300.0
 DOWNLOAD_TIMEOUT_SECONDS = 60.0
+# The download of the local Gaia catalog reads many small byte ranges from
+# STScI's public copy on Amazon S3. Amazon publishes a limit of 5,500 reads
+# a second for one folder, so 20 a second is far below it.
+GAIA_CATALOG_COPY_REQUESTS_PER_SECOND = 20.0
+GAIA_CATALOG_COPY_TIMEOUT_SECONDS = 60.0
 # The cloud forecast is a small answer that only fills a panel, so a slow
 # server is given up on quickly.
 OPEN_METEO_TIMEOUT_SECONDS = 5.0
@@ -104,31 +92,23 @@ class OutsideService:
     name : `str`
         The name used in messages and counters, such as ``"SIMBAD"``.
     hosts : `tuple` [`str`]
-        The host names that serve it. The first is the default. Rate limits
-        and pauses are kept for each host.
+        The host names that serve it. They are one service: only one of them
+        is asked, the preferred one. Rate limits and pauses are kept for each
+        host.
     requests_per_second : `float`
         The most requests one host is sent each second.
     timeout_seconds : `float`
         How long one request may take.
-    busy_retries : `int`
-        Repeats on the same host after a "too busy" reply.
-    busy_wait_seconds : `float`
-        The wait before each of those repeats.
-    failures_before_backoff : `int`
-        Consecutive timeouts or connection failures that start a pause.
-    backoff_base_seconds, backoff_cap_seconds : `float`
-        The first pause and the longest one.
+    silent_after_failure : `bool`
+        `True` (default) asks a service that failed no more in the same run.
+        A download the user started is `False`: it carries on by itself.
     """
 
     name: str
     hosts: tuple[str, ...]
     requests_per_second: float = DEFAULT_REQUESTS_PER_SECOND
     timeout_seconds: float = 30.0
-    busy_retries: int = 0
-    busy_wait_seconds: float = BUSY_WAIT_SECONDS
-    failures_before_backoff: int = FAILURES_BEFORE_BACKOFF
-    backoff_base_seconds: float = BACKOFF_BASE_SECONDS
-    backoff_cap_seconds: float = BACKOFF_CAP_SECONDS
+    silent_after_failure: bool = True
 
 
 SIMBAD = OutsideService(
@@ -136,7 +116,6 @@ SIMBAD = OutsideService(
     SIMBAD_SERVER_CHOICES,
     CDS_REQUESTS_PER_SECOND,
     SIMBAD_TIMEOUT_SECONDS,
-    busy_retries=BUSY_RETRIES,
 )
 VIZIER = OutsideService("VizieR", VIZIER_SERVER_CHOICES, CDS_REQUESTS_PER_SECOND, VIZIER_TIMEOUT_SECONDS)
 ESA_GAIA = OutsideService("ESA Gaia archive", ("gea.esac.esa.int",), timeout_seconds=ESA_TIMEOUT_SECONDS)
@@ -144,7 +123,16 @@ SKYBOT = OutsideService("SkyBoT", ("vo.imcce.fr",), timeout_seconds=SKYBOT_TIMEO
 ASTROMETRY_NET = OutsideService(
     "Astrometry.net", ("nova.astrometry.net",), timeout_seconds=ASTROMETRY_NET_TIMEOUT_SECONDS
 )
-DOWNLOADS = OutsideService("Downloads", ("downloads",), timeout_seconds=DOWNLOAD_TIMEOUT_SECONDS)
+DOWNLOADS = OutsideService(
+    "Downloads", ("downloads",), timeout_seconds=DOWNLOAD_TIMEOUT_SECONDS, silent_after_failure=False
+)
+GAIA_CATALOG_COPY = OutsideService(
+    "STScI Gaia copy",
+    ("stpubdata.s3.amazonaws.com",),
+    GAIA_CATALOG_COPY_REQUESTS_PER_SECOND,
+    GAIA_CATALOG_COPY_TIMEOUT_SECONDS,
+    silent_after_failure=False,
+)
 OPEN_METEO = OutsideService("Open-Meteo", ("api.open-meteo.com",), timeout_seconds=OPEN_METEO_TIMEOUT_SECONDS)
 SIRIL_GAIA_CATALOG = OutsideService(
     "Siril Gaia catalog",
@@ -162,6 +150,7 @@ SERVICES: dict[str, OutsideService] = {
         SKYBOT,
         ASTROMETRY_NET,
         DOWNLOADS,
+        GAIA_CATALOG_COPY,
         SIRIL_GAIA_CATALOG,
         OPEN_METEO,
     )

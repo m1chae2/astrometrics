@@ -30,7 +30,7 @@ def _ended_at_dawn(rig: Rig) -> str:
     send_id : `str`
         The send.
     """
-    send_id = rig.ekos.files[f"{DARKS}/dawn-send"]
+    send_id = rig.ekos.files[f"{DARKS}/night-send"]
     rig.ekos.status, rig.ekos.current, rig.ekos.capture = 0, None, 0
     return send_id
 
@@ -45,7 +45,7 @@ def test_a_start_has_the_telescope_computer_end_the_night_at_dawn(rig: Rig) -> N
     ((script, arguments),) = rig.ekos.detached
     assert script == f"{DARKS}/end-at-dawn.sh"
     assert float(arguments[0]) == pytest.approx(6 * 3600.0, abs=60.0)
-    assert rig.ekos.files[f"{DARKS}/dawn-send"] in rig.ekos.files[script]
+    assert rig.ekos.files[f"{DARKS}/night-send"] in rig.ekos.files[script]
     assert rig.ekos.log.index("run_detached") < rig.ekos.log.index("Scheduler.start")
 
 
@@ -75,7 +75,7 @@ def test_a_stop_calls_off_the_end_at_dawn(rig: Rig) -> None:
 
     rig.observatory.stop()
 
-    assert rig.ekos.files[f"{DARKS}/dawn-send"] == "released"
+    assert rig.ekos.files[f"{DARKS}/night-send"] == "released"
 
 
 def test_a_night_ended_at_dawn_is_not_running(rig: Rig) -> None:

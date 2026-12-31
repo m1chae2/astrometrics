@@ -269,8 +269,6 @@ def _install_fake_vizier(
 
     monkeypatch.setitem(sys.modules, "astroquery.vizier", types.SimpleNamespace(Vizier=FakeVizier))
     monkeypatch.setattr(gateway, "get_configuration", lambda: _FakeVizierConfiguration(preferred_server))
-    monkeypatch.setattr(gateway, "_last_answered", {})
-    monkeypatch.setattr(gateway, "_preference_when_remembered", {})
     return asked
 
 
@@ -285,17 +283,15 @@ def _cone() -> Table:
     return gaia_cone_driver.query_gaia_cone_vizier(10.0, 20.0, 0.5, 18.0, 100, 40.0)
 
 
-def test_vizier_asks_harvard_first_every_time_and_uses_strasbourg_only_as_fallback(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Harvard goes first on every request, even after Strasbourg answered."""
+def test_vizier_asks_only_the_preferred_server_and_only_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The other server is the same service, so it is not a second try."""
     asked = _install_fake_vizier(monkeypatch, {HARVARD_VIZIER: ConnectionError("down"), CDS_VIZIER: []})
-    assert len(_cone()) == 0
-    assert [server for server, _ in asked] == [HARVARD_VIZIER, CDS_VIZIER]
-    assert all(timeout == pytest.approx(40.0) for _, timeout in asked)
-    asked.clear()
-    _cone()
-    assert [server for server, _ in asked] == [HARVARD_VIZIER, CDS_VIZIER]
+
+    with pytest.raises(ConnectionError, match="down"):
+        _cone()
+
+    assert [server for server, _ in asked] == [HARVARD_VIZIER]
+    assert asked[0][1] == pytest.approx(40.0)
 
 
 def test_vizier_does_not_leave_a_server_that_answers_or_replies_badly(
@@ -308,18 +304,8 @@ def test_vizier_does_not_leave_a_server_that_answers_or_replies_badly(
     assert [server for server, _ in asked] == [HARVARD_VIZIER]
 
 
-def test_vizier_raises_when_neither_server_can_be_reached(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With both servers down, the last connection error reaches the caller."""
-    asked = _install_fake_vizier(
-        monkeypatch, {HARVARD_VIZIER: ConnectionError("first"), CDS_VIZIER: TimeoutError("second")}
-    )
-    with pytest.raises(TimeoutError, match="second"):
-        _cone()
-    assert len(asked) == 2
-
-
 def test_a_strasbourg_preference_and_a_changed_preference_for_vizier(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The setting picks the first server; a change drops the last one."""
+    """The setting picks the server; a change takes effect at once."""
     asked = _install_fake_vizier(
         monkeypatch, {HARVARD_VIZIER: [], CDS_VIZIER: []}, preferred_server=CDS_VIZIER
     )
@@ -352,8 +338,6 @@ def _fetch(**overrides: object) -> TileFetch:
     arguments: dict[str, object] = {
         "vizier_timeout_seconds": 45,
         "esa_timeout_seconds": 60,
-        "depth_step_magnitudes": 1.0,
-        "depth_steps_down": 2,
         "run_with_deadline": lambda query, deadline: query(),
     }
     arguments.update(overrides)
@@ -436,50 +420,12 @@ def test_a_row_limit_hit_records_the_faintest_g_reached() -> None:
     assert result.complete_to_g == pytest.approx(13.5)
 
 
-def test_vizier_follows_esa_then_vizier_goes_shallower() -> None:
-    """ESA, VizieR at full depth, then VizieR at G < 17 and G < 16."""
+def test_each_service_is_asked_once_and_at_one_depth() -> None:
+    """ESA, then VizieR, both at the depth wanted; no shallower try."""
     calls: list[tuple[str, float]] = []
-
-    def vizier(level: int, tile: int, have: float, want: float, limit: int, timeout: float) -> Table:
-        """Fail every VizieR call except the one at G < 16.
-
-        Parameters
-        ----------
-        level, tile : `int`
-            The tile.
-        have, want : `float`
-            The depths.
-        limit : `int`
-            The row limit.
-        timeout : `float`
-            The timeout.
-
-        Returns
-        -------
-        table : `astropy.table.Table`
-            One star, at the third VizieR depth.
-
-        Raises
-        ------
-        OSError
-            At any depth fainter than G = 16.
-        """
-        calls.append(("vizier", want))
-        if want > 16.0:
-            raise OSError("down")
-        return _table(10, [10.0])
 
     def esa(level: int, tile: int, have: float, want: float, limit: int) -> Table:
         """Fail like a busy archive.
-
-        Parameters
-        ----------
-        level, tile : `int`
-            The tile.
-        have, want : `float`
-            The depths.
-        limit : `int`
-            The row limit.
 
         Raises
         ------
@@ -489,14 +435,23 @@ def test_vizier_follows_esa_then_vizier_goes_shallower() -> None:
         calls.append(("esa", want))
         raise OSError("busy")
 
-    errors: list[str] = []
-    result = _fetch(
-        vizier_query=vizier, esa_query=esa, on_error=lambda service, error: errors.append(service)
-    )
+    def vizier(level: int, tile: int, have: float, want: float, limit: int, timeout: float) -> Table:
+        """Fail like a busy service.
 
-    assert calls == [("esa", 18.0), ("vizier", 18.0), ("vizier", 17.0), ("vizier", 16.0)]
-    assert result.complete_to_g == pytest.approx(16.0)
-    assert errors == ["ESA Gaia archive", "VizieR", "VizieR"]
+        Raises
+        ------
+        OSError
+            Always.
+        """
+        calls.append(("vizier", want))
+        raise OSError("down")
+
+    errors: list[str] = []
+    with pytest.raises(ExternalServiceError):
+        _fetch(vizier_query=vizier, esa_query=esa, on_error=lambda service, error: errors.append(service))
+
+    assert calls == [("esa", 18.0), ("vizier", 18.0)]
+    assert errors == ["ESA Gaia archive", "VizieR"]
 
 
 def test_every_failure_raises_after_trying_each_service() -> None:
@@ -533,5 +488,4 @@ def test_every_failure_raises_after_trying_each_service() -> None:
     with pytest.raises(ExternalServiceError, match="every service"):
         _fetch(esa_query=failing("esa"), vizier_query=failing("vizier"))
 
-    assert calls[0] == "esa"
-    assert "vizier" in calls
+    assert calls == ["esa", "vizier"]

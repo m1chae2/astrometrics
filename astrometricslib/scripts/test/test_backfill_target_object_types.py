@@ -188,11 +188,11 @@ def test_a_name_simbad_lacks_is_reported() -> None:
 
 
 def test_an_outage_stops_the_run() -> None:
-    """Three failed requests in a row stop the run without writing."""
+    """The first failed request stops the run without writing."""
     targets = [make_target(f"NGC {number}") for number in range(1, 20 * 3 + 1)]
     catalog = FakeCatalog(targets)
     report = run(catalog, FakeSimbad([], fail=True), apply=True)
-    assert report.stopped_early and report.failed_requests == 3 and catalog.saved == []
+    assert report.stopped_early and report.failed_requests == 1 and catalog.saved == []
 
 
 def test_apply_needs_a_backup_function() -> None:

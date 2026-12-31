@@ -41,6 +41,16 @@ def test_the_app_reads_a_wrong_time_over_ssh(telescope: Telescope, bus: str) -> 
     assert there - time.time() == pytest.approx(BEHIND, abs=10.0)
 
 
+def test_a_wrong_clock_left_by_an_earlier_session_is_removed(tmp_path: Path) -> None:
+    """Also when there is none to remove."""
+    folder = clock_fault.write_date_program(tmp_path / "clock", -349_200.0)
+
+    clock_fault.remove_date_program(folder)
+    clock_fault.remove_date_program(folder)
+
+    assert not (folder / "date").exists()
+
+
 def test_only_the_time_of_a_message_moves() -> None:
     """PHD2's event keeps everything but its time."""
     line = b'{"Event":"GuideStep","Timestamp":1798600000.125,"Frame":3,"RADistanceRaw":0.5}\r'

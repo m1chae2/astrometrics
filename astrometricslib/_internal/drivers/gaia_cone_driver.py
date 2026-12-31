@@ -108,11 +108,8 @@ def query_gaia_cone_vizier(
         the circle holds no star brighter than `max_magnitude`.
 
     The question goes through the outside-service gateway: the preferred
-    VizieR server (`[Catalogs] vizier_preferred_server`) first, the other when
-    it cannot be reached, a rate limit and a pause after repeated trouble.
-    Each server gets the full `timeout_seconds`, so a caller with a deadline
-    allows it once per server (`fetch_gaia_tile` does). Network and service
-    errors are not caught here.
+    VizieR server (`[Catalogs] vizier_preferred_server`), once, at its rate
+    limit. Network and service errors are not caught here.
     """
     results = outside_services.vizier_query_region(
         SkyCoord(ra_center, dec_center, unit="deg"),
@@ -317,11 +314,11 @@ def query_gaia_tile_esa(
         1,
     )
     query += f" AND phot_g_mean_mag >= {float(have_magnitude)!r} ORDER BY phot_g_mean_mag ASC"
-    # The deadline is the service's own time limit, kept inside the gateway
-    # call, so one hung answer pauses the archive and the other tiles of the
+    # The deadline is the limit for an area of sky, kept inside the gateway
+    # call, so one hung answer silences the archive and the other tiles of the
     # run go straight to VizieR instead of each waiting the limit out.
     found = outside_services.gaia_archive_query(
-        query, deadline_seconds=outside_services.ESA_GAIA.timeout_seconds
+        query, deadline_seconds=outside_services.ESA_AREA_TIMEOUT_SECONDS
     )
     columns = [
         [str(value) for value in found["source_id"]],
@@ -463,22 +460,17 @@ def fetch_gaia_tile(
     *,
     vizier_timeout_seconds: float,
     esa_timeout_seconds: float,
-    depth_step_magnitudes: float,
-    depth_steps_down: int,
     run_with_deadline: Callable[[Callable[[], Any], float], Any] = _run_directly,
     vizier_query: Callable[..., Table] = query_gaia_tile_vizier,
     esa_query: Callable[..., Table] = query_gaia_tile_esa,
     on_error: Callable[[str, BaseException], None] | None = None,
 ) -> TileFetch:
-    """Download the missing depth of one sky tile, trying each service in turn.
+    """Download the missing depth of one sky tile, once from each service.
 
-    The order is the ESA Gaia archive, then VizieR, both at
-    `want_magnitude`; then VizieR again at up to
-    `depth_steps_down` brighter limits, each `depth_step_magnitudes` brighter
-    than the last. A limit not fainter than `have_magnitude` is skipped. The
-    first answer wins. When the answer fills the row limit, the tile is
-    complete only to the faintest G in it, because the rows come brightest
-    first.
+    The ESA Gaia archive is asked first, then VizieR, each once at
+    `want_magnitude`. The first answer wins. When the answer fills the row
+    limit, the tile is complete only to the faintest G in it, because the
+    rows come brightest first.
 
     Parameters
     ----------
@@ -495,10 +487,6 @@ def fetch_gaia_tile(
         plus 5 s for the runner. An ESA failure is not final: the tile is
         then asked of VizieR. A service the gateway has paused fails at once
         with no network use.
-    depth_step_magnitudes : `float`
-        How much brighter each repeat VizieR query is.
-    depth_steps_down : `int`
-        How many repeat queries may follow.
     run_with_deadline : `Callable`, optional
         Runs a query function under a deadline. The default has no deadline;
         the pipeline passes its daemon-thread runner. Tests pass a plain call.
@@ -517,43 +505,38 @@ def fetch_gaia_tile(
     ExternalServiceError
         If every attempt failed.
     """
-    attempts: list[tuple[str, float, Callable[[], Table], float]] = []
-    for step in range(depth_steps_down + 1):
-        magnitude = want_magnitude - step * depth_step_magnitudes
-        if magnitude <= have_magnitude:
-            break
-        if step == 0:
 
-            def esa(magnitude: float = magnitude) -> Table:
-                """Ask the ESA Gaia archive at this depth.
+    def esa() -> Table:
+        """Ask the ESA Gaia archive.
 
-                Returns
-                -------
-                table : `astropy.table.Table`
-                    The tile's stars.
-                """
-                return esa_query(healpix_level, tile, have_magnitude, magnitude, row_limit)
+        Returns
+        -------
+        table : `astropy.table.Table`
+            The tile's stars.
+        """
+        return esa_query(healpix_level, tile, have_magnitude, want_magnitude, row_limit)
 
-            attempts.append(("ESA Gaia archive", magnitude, esa, esa_timeout_seconds))
+    def vizier() -> Table:
+        """Ask VizieR.
 
-        def vizier(magnitude: float = magnitude) -> Table:
-            """Ask VizieR at this depth.
+        Returns
+        -------
+        table : `astropy.table.Table`
+            The tile's stars.
+        """
+        return vizier_query(
+            healpix_level, tile, have_magnitude, want_magnitude, row_limit, vizier_timeout_seconds
+        )
 
-            Returns
-            -------
-            table : `astropy.table.Table`
-                The tile's stars.
-            """
-            return vizier_query(
-                healpix_level, tile, have_magnitude, magnitude, row_limit, vizier_timeout_seconds
-            )
-
-        # One timeout per VizieR server, because the query tries the second
-        # server when the first cannot be reached.
-        attempts.append(("VizieR", magnitude, vizier, vizier_timeout_seconds * len(VIZIER_SERVERS) + 5))
+    attempts: list[tuple[str, Callable[[], Table], float]] = []
+    if want_magnitude > have_magnitude:
+        attempts = [
+            ("ESA Gaia archive", esa, esa_timeout_seconds),
+            ("VizieR", vizier, vizier_timeout_seconds + 5),
+        ]
 
     last_error: BaseException | None = None
-    for service, magnitude, query, deadline in attempts:
+    for service, query, deadline in attempts:
         try:
             table = run_with_deadline(query, deadline)
         except (ExternalServiceError, *ONLINE_QUERY_ERRORS) as error:
@@ -565,10 +548,11 @@ def fetch_gaia_tile(
         # the tile itself.
         rows_returned = int(table.meta.get("circle_rows", len(table)))
         limit_reached = rows_returned >= row_limit
-        reached = magnitude
+        reached = want_magnitude
         if limit_reached and "circle_faintest_g" in table.meta:
-            reached = min(magnitude, float(table.meta["circle_faintest_g"]))
+            reached = min(want_magnitude, float(table.meta["circle_faintest_g"]))
         elif limit_reached:
-            reached = min(magnitude, float(np.nanmax(np.asarray(table["phot_g_mean_mag"], dtype=float))))
+            faintest = float(np.nanmax(np.asarray(table["phot_g_mean_mag"], dtype=float)))
+            reached = min(want_magnitude, faintest)
         return TileFetch(table, reached, service, limit_reached)
     raise ExternalServiceError(f"Gaia tile {tile} failed on every service: {last_error}") from last_error

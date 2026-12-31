@@ -51,6 +51,9 @@ from wayfindinglib import Wayfinder
 
 logger = logging.getLogger(__name__)
 
+_SEND_WAIT_SECONDS = 60.0
+"""How long Next target waits for a change that is still being sent."""
+
 START_WAIT_SECONDS = 10.0
 """The longest wait for a run to start or to be refused before the app gets
 its answer. Both take well under a second on an idle computer."""
@@ -564,7 +567,9 @@ class _LibraryRun:
         if state == "paused" or (state in GOING_PHASES and step in _SETUP_STEPS):
             return True
         if self.is_call_running():
-            return False
+            # The call may watch the night it sent for a while longer. A night
+            # that waits on a target is that one, so Next target is offered.
+            return state in GOING_PHASES and step == "waiting" and target_id is not None
         # "Taking pictures" with none taken and no move before it is what the
         # camera still showed of the last run.
         is_on_target = target_id is not None and (step == "waiting" or frames_taken > 0)
@@ -691,6 +696,16 @@ class _LibraryRun:
             for entry in safety.delegation_policy.capability_delegations
         }
         return all(states.get(name) == "AUTHORITATIVE" for name in _RUN_CAPABILITIES)
+
+    def send_change(self, schedule: Any) -> None:
+        """Send the changed plan to the night the telescope runs.
+
+        Parameters
+        ----------
+        schedule : `ObservationSchedule`
+            Tonight's schedule.
+        """
+        self._wayfinder.observatory.start(schedule)
 
     def take_darks(self, schedule: Any) -> None:
         """End the night and hold its darks, on a background thread.
@@ -866,6 +881,11 @@ class TargetImagingExecutor:
         self._telescope_service = telescope_service
         self._astrometrics_service = astrometrics_service
         self._lock = threading.Lock()
+        # A change of tonight goes to the telescope on its own thread, one at
+        # a time; a change made meanwhile is sent after it.
+        self._send_lock = threading.Lock()
+        self._send_wanted = False
+        self._send_thread: threading.Thread | None = None
         self._schedule: Any = None
         # When the schedule was last read: monotonic clock and time of day.
         self._schedule_read: tuple[float, datetime] = (0.0, datetime.now(UTC))
@@ -876,6 +896,7 @@ class TargetImagingExecutor:
         self._night_end: datetime | None = None
         self._exposure_length_s = 0.0
         self._plan_service.night_end_live = self._end_under_way
+        self._plan_service.tonight_changed = self.send_change
         self._plan_service.step_label = lambda: self._step_label
         # The darks seen taken, by exposure, and the night they are of.
         self._darks_seen: tuple[str, dict[float, int]] = ("", {})
@@ -955,11 +976,9 @@ class TargetImagingExecutor:
             While a session runs or is paused, for any command of the
             telescope or the camera except a park or a stop. Also before the
             session was read once, while the telescope can be reached. Also
-            for a change of tonight's plan while a session runs or is paused.
+            for arranging tonight while a session runs or is paused.
         """
-        observations = self._schedule.observations if self._schedule is not None else []
-        tonight_ids = {str(getattr(item, "id", "")) for item in observations}
-        if self.is_locked() and is_plan_change(method, params, tonight_ids):
+        if self.is_locked() and is_plan_change(method):
             raise ConflictError(PLAN_LOCKED_MESSAGE, details={"session_locked": True})
         if method == "library:call" and params.get("library") == "wayfinder":
             command = _SESSION_PATHS.get(str(params.get("path")))
@@ -1062,7 +1081,8 @@ class TargetImagingExecutor:
         state = self._library.read(observations, telescope or {}, has_darks_left=_darks_left(self._schedule))
         if state.state != self._phase:
             self._phase = state.state
-            self._since = datetime.now(UTC).isoformat()
+            # Written as the library writes it.
+            self._since = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         is_going = self._library.is_going()
         # Out of reach, a paused session is still taken to be paused.
         if state.state != "offline":
@@ -1464,13 +1484,10 @@ class TargetImagingExecutor:
             self._library.ended_reason = ""
             self._library.failed = self._library.refused = False
         try:
-            # A paused night's plan is locked, so the last read serves and the
-            # resume does not wait for a new one.
-            schedule = self._schedule if is_resume else None
             self._library.is_starting = True
             try:
                 self._publish()
-                schedule = schedule or self._session_schedule()
+                schedule = self._session_schedule()
                 # A night may hold darks alone, with no observation.
                 if schedule is None or not (schedule.observations or getattr(schedule, "night_darks", None)):
                     raise ConflictError("Nothing is planned for tonight.")
@@ -1535,9 +1552,54 @@ class TargetImagingExecutor:
         if target_id is not None and self.get_status()["target_id"] != target_id:
             raise ConflictError("The telescope has already moved on to the next target.")
         self._refuse_unless_offered("skip")
+        # A change still on its way goes in first, so that it is not left out.
+        sending = self._send_thread
+        if sending is not None:
+            sending.join(timeout=_SEND_WAIT_SECONDS)
         self._library.skip()
         self.note_plan_changed()
         return self._answer()
+
+    def send_change(self) -> None:
+        """Give a running night what was just changed of tonight's plan.
+
+        It returns at once; the telescope gets the plan on another thread. A
+        paused night gets it with Resume.
+        """
+        # The last read serves here, so that the click is answered at once.
+        if not self._library.can_command() or self.current_state()["state"] != "running":
+            return
+        with self._send_lock:
+            self._send_wanted = True
+            if self._send_thread is not None:
+                return
+            self._send_thread = threading.Thread(target=self._send_changes, name="send-change", daemon=True)
+            self._send_thread.start()
+
+    def _send_changes(self) -> None:
+        """Send the plan until no newer change waits."""
+        while True:
+            with self._send_lock:
+                if not self._send_wanted:
+                    self._send_thread = None
+                    return
+                self._send_wanted = False
+            try:
+                # Read anew: a pause or a stop pressed since holds.
+                self._library.refresh()
+                if self._publish()["state"] != "running":
+                    continue
+                schedule = self._session_schedule()
+                if schedule is None:
+                    continue
+                self._library.send_change(schedule)
+                self.note_plan_changed()
+                self._plan_service.note_sent()
+            except (AstrometricsError, OSError, ValueError) as error:
+                # A night this app did not send, or a telescope that is gone.
+                logger.warning("The change of tonight's plan was not sent: %s", error)
+            except Exception:  # a send that breaks must not end the sending
+                logger.exception("The change of tonight's plan was not sent")
 
     def take_darks(self) -> SessionState:
         """End the night, park, and hold the night's missing darks for you.
@@ -1573,7 +1635,7 @@ class TargetImagingExecutor:
         """Mark one observation of tonight finished.
 
         The one being taken is ended first, and the night goes on with the
-        next target.
+        next target. A later one is taken out of the running night.
 
         Parameters
         ----------
@@ -1585,21 +1647,19 @@ class TargetImagingExecutor:
         state : `dict`
             The state after the request.
 
-        Raises
-        ------
-        ConflictError
-            While a session runs, for any observation but the one being
-            taken: the telescope holds the others already.
+        Notes
+        -----
+        Raises the library's own refusal, such as to end the target being
+        taken while the session is paused.
         """
         schedule = self._session_schedule()
         observation = next(
             (item for item in getattr(schedule, "observations", []) if item.id == observation_id), None
         )
-        if self._library.is_going() or self._is_paused:
+        if (self._library.is_going() or self._is_paused) and observation is not None:
             current = self.get_status()["target_id"]
-            if observation is None or observation.target_id != current:
-                raise ConflictError(PLAN_LOCKED_MESSAGE)
-            self.skip_target(current)
+            if observation.target_id == current:
+                self.skip_target(current)
         self._plan_service.edit_observation(observation_id, status="complete")
         self.note_plan_changed()
         return self._answer()

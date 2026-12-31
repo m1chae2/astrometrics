@@ -8,7 +8,9 @@ so the two cannot drift apart. The viewer never reads a star's own radius,
 so the finder is asked to skip it, which is most of the time. The finder
 drops the extended detections (galaxy cores and knots, see
 `point_source_test`); the saved file keeps them, with their scores and the
-reason, so an overlay or an audit can show them.
+reason, so an overlay or an audit can show them. On a plate-solved image, a
+dropped detection that a bright catalog star sits on is listed with the stars
+after all (see `catalog_matching.keep_bright_star_detections`).
 
 A finished list is kept so the next request is instant. The astrometry run
 saves its list next to a stack (``<stack>_detections.json``, derived data in
@@ -48,7 +50,15 @@ from astrometricslib.pipelines.astrometry.pre_processing.source_detection import
     VIEWING_SEPARATION_KERNEL_WIDTHS,
     SourceDetector,
 )
+from astrometricslib.pipelines.astrometry.processing.catalog_matching import (
+    BRIGHT_STAR_KEEP_BRIGHTEST_COUNT,
+    BRIGHT_STAR_KEEP_BRIGHTEST_SHARE,
+    BRIGHT_STAR_KEEP_MAGNITUDE,
+    keep_bright_star_detections,
+)
+from astrometricslib.pipelines.astrometry.processing.gaia_field_matching import read_observation_time
 from astrometricslib.pipelines.astrometry.processing.point_source_test import (
+    STATUS_KEPT_BRIGHT_STAR,
     PointSourceReport,
     point_source_settings,
 )
@@ -57,6 +67,7 @@ from astrometricslib.pipelines.astrometry.processing.star_detection import (
     ViewingStars,
     find_unique_stars,
 )
+from astrometricslib.pipelines.shared.local_star_names import epoch_of
 from astrometricslib.pipelines.shared.quality.star_profile_fitting import STAR_FINDER_THRESHOLD_SIGMA
 from astrometricslib.pipelines.shared.quality.star_shapes import measure_star_shapes
 from astrometricslib.pipelines.shared.stack_sidecar import (
@@ -65,12 +76,14 @@ from astrometricslib.pipelines.shared.stack_sidecar import (
     write_stamped_record,
 )
 from astrometricslib.utilities.frame_identity import filter_is_spectral
+from astrometricslib.utilities.stack_labels import read_stack_wcs
 
 __all__ = [
     "DETECTIONS_SIDECAR_SUFFIX",
     "find_star_centers",
     "measure_detections_in_file",
     "read_dropped_detections",
+    "read_kept_extended_positions",
     "save_run_detections",
 ]
 
@@ -247,6 +260,17 @@ def _find_detections(path: str) -> tuple[FoundStars, list[dict[str, Any]]]:
         threshold_sigma=float(detector.threshold_sigma),
         binned_on_color=is_color_frame,
     )
+    wcs = read_stack_wcs(path) if viewing.report is not None else None
+    if wcs is not None:
+        height, width = data.shape
+        viewing.sources, _ = keep_bright_star_detections(
+            viewing.sources,
+            viewing.report,
+            wcs,
+            width,
+            height,
+            epoch=epoch_of(read_observation_time(image.header)),
+        )
     measurement = _build_measurement(path, image.header, viewing)
     dropped = _dropped_records(viewing.report) if viewing.report is not None else []
     return measurement, dropped
@@ -395,6 +419,11 @@ def _finder_settings() -> dict[str, Any]:
         "color_bin_factor": int(resolve(COLOR_DETECTION_BIN_FACTOR).value),
         "viewing_separation_kernel_widths": float(resolve(VIEWING_SEPARATION_KERNEL_WIDTHS).value),
         "point_source_test": point_source_settings(),
+        "bright_star_keep": [
+            float(resolve(BRIGHT_STAR_KEEP_MAGNITUDE).value),
+            float(resolve(BRIGHT_STAR_KEEP_BRIGHTEST_SHARE).value),
+            int(resolve(BRIGHT_STAR_KEEP_BRIGHTEST_COUNT).value),
+        ],
     }
 
 
@@ -469,6 +498,37 @@ def read_saved_dropped_detections(path: str) -> list[dict[str, Any]] | None:
         if record is not None and record.get("finder_settings") == _finder_settings():
             return list(record.get("dropped", []))
     return None
+
+
+def read_kept_extended_positions(path: str) -> list[tuple[float, float]]:
+    """List the saved detections that stay although their image is extended.
+
+    Those are the ones a bright catalog star sits on (see
+    `catalog_matching.keep_bright_star_detections`). Photometry never uses one
+    as a comparison star. The list is read from the file saved next to the
+    stack while the stack is unchanged; a later change of a finder setting
+    does not discard it, since it says what the stored stars were made from.
+
+    Parameters
+    ----------
+    path : `str`
+        The stack.
+
+    Returns
+    -------
+    positions : `list` [`tuple` [`float`, `float`]]
+        The 0-based ``(column, row)`` of each. Empty when there is no saved
+        file for the stack as it is.
+    """
+    saved_path = sidecar_path(path, DETECTIONS_SIDECAR_SUFFIX)
+    record = read_stamped_record(saved_path, path, DETECTIONS_FILE_VERSION, _STAMP_KEY)
+    if record is None:
+        return []
+    return [
+        (float(star["x"]) - 1.0, float(star["y"]) - 1.0)
+        for star in record.get("measurement", {}).get("stars", [])
+        if (star.get("point_source") or {}).get("status") == STATUS_KEPT_BRIGHT_STAR
+    ]
 
 
 def read_dropped_detections(path: str) -> list[dict[str, Any]]:

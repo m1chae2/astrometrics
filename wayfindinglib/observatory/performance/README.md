@@ -33,6 +33,7 @@ During a night, the live status reads the newest Ekos logs. It says whether guid
 | [`guiding/`](guiding/README.md) | Judges the guiding of one night |
 | [`capture/`](capture/README.md) | Says whether all frames of a night arrived and how its time was used |
 | `live_status.py`, `live_status_tuning.py` | Judge the night in progress, and work out its limits from past records |
+| `computer_health.py` | Records how the telescope computer and its power did each night |
 | `performance_records.py`, `stored_results.py` | Put a night's results together, and store them |
 | `pipeline_base.py`, `rule_support.py` | Hold the steps and helpers that the analyses share |
 

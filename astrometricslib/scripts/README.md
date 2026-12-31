@@ -53,6 +53,8 @@ The first command only lists the work. The second stacks everything again and ca
 
 `set_up_offline_catalogs`, `set_up_siril_catalog` and `seed_local_star_catalog` download catalogs of stars, galaxies and nebulae. `set_up_programs` installs Siril and GraXpert on Windows.
 
+`set_up_gaia_catalog` downloads the Gaia stars to magnitude 18. Start it with `build/linux/setup_offline_catalogs.sh --gaia`, not by its name: it needs `pyarrow`, which must stay out of the app's environment. It takes hours, can be stopped and started again, and `--check` shows how far it is.
+
 ## Calibrating the equipment
 
 | Script | When to use it |

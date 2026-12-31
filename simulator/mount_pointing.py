@@ -9,7 +9,9 @@ it, as at the telescope: only a solved picture shows the error.
 
 The true direction comes from the motors' steps, not from the reported
 position, so a sync (the driver learns the solved position) moves the report
-and not the picture.
+and not the picture. It also follows a turn that the driver hid from the step
+count (`simulator.motor_controller`): the report stays, and the motor, with
+the play behind it, has moved.
 
 Three kinds of error are possible:
 
@@ -129,6 +131,10 @@ class MountPointing:
         Gives the time in seconds. A test uses a clock of its own.
     seed : `int`, optional
         The seed of the play's draws.
+    hidden : `~collections.abc.Callable`, optional
+        Gives the steps of both axes that the motors turned and the counts do
+        not show (`simulator.motor_controller.read_hidden_steps`). Default:
+        none.
 
     Attributes
     ----------
@@ -147,6 +153,7 @@ class MountPointing:
         trouble: Trouble | None = None,
         clock: Callable[[], float] = time.monotonic,
         seed: int = PLAY_SEED,
+        hidden: Callable[[], tuple[float, float]] = lambda: (0.0, 0.0),
     ) -> None:
         self._read_all = read_all
         self._write = write
@@ -154,6 +161,7 @@ class MountPointing:
         self._scatter = None if self._trouble.moves_the_aim else scatter
         self._random = np.random.default_rng(scatter.seed if scatter else None)
         self._clock = clock
+        self._hidden = hidden
         self.play = (
             GearPlay(self._trouble.ra_play_arcmin, self._trouble.dec_play_arcsec, seed)
             if self._trouble.has_play
@@ -206,17 +214,28 @@ class MountPointing:
         ):
             self._write(f"{_OFFSET}={offset[0]:.6f};{offset[1]:.6f}")
             self._written = offset
-        if self.play is not None:
-            self._show_play(now, is_busy, hour_angle, dec)
+        hidden = self._hidden()
+        # A perfect mount needs the true position only once its motors hid a
+        # turn, and then it is kept up to date.
+        if self.play is not None or any(hidden) or self._place is not None:
+            self._show_true_place(now, is_busy, hour_angle, dec, hidden)
         return offset
 
-    def _show_play(self, now: Mapping[str, float], is_busy: bool, hour_angle: float, dec: float) -> None:
-        """Write where the telescope points, with the play of its gears."""
+    def _show_true_place(
+        self,
+        now: Mapping[str, float],
+        is_busy: bool,
+        hour_angle: float,
+        dec: float,
+        hidden: tuple[float, float],
+    ) -> None:
+        """Write where the telescope points, with its motors and their play."""
         moment = self._clock()
-        ra_gap, dec_lag = self.play.follow(now["ra_steps"], now["dec_steps"], is_busy, moment)
-        played_hour_angle, played_dec = position_from_steps(
-            now["ra_steps"] + ra_gap, now["dec_steps"] - dec_lag
-        )
+        ra_motor, dec_motor = now["ra_steps"] + hidden[0], now["dec_steps"] + hidden[1]
+        ra_gap, dec_lag = 0.0, 0.0
+        if self.play is not None:
+            ra_gap, dec_lag = self.play.follow(ra_motor, dec_motor, is_busy, moment)
+        played_hour_angle, played_dec = position_from_steps(ra_motor + ra_gap, dec_motor - dec_lag)
         place = (
             (now["ra"] + _wrap_degrees((hour_angle - played_hour_angle) * 15.0) / 15.0) % 24.0,
             max(-90.0, min(90.0, now["dec"] + played_dec - dec)),

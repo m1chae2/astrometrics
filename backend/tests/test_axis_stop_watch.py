@@ -101,9 +101,9 @@ class _Night:
 @pytest.mark.parametrize("way", [1.0, -1.0], ids=["one way", "the other"])
 @pytest.mark.parametrize("share", [1.0, 0.65], ids=["at sky speed", "slowed by corrections"])
 def test_a_star_that_slides_at_the_speed_of_the_sky_is_a_standing_ra_axis(way: float, share: float) -> None:
-    """Three readings in a row tell it, whichever way the sign runs."""
+    """Two readings in a row tell it, whichever way the sign runs."""
     night = _Night()
-    assert night.slide(2, share=share, way=way) == []
+    assert night.slide(1, share=share, way=way) == []
 
     assert night.slide(1, share=share, way=way) == [_RA_WORDS]
 
@@ -269,3 +269,16 @@ def test_the_poll_raises_it_with_the_kind_of_guiding_lost(monkeypatch: pytest.Mo
     raised = night.run(12)
 
     assert [(kind, message) for _id, kind, message in raised] == [("guiding_lost", _RA_WORDS)]
+
+
+def test_dec_is_not_judged_while_the_ra_axis_stands() -> None:
+    """A star that slides away spoils the DEC corrections too: one trouble."""
+    night = _Night()
+    night.slide(3)
+
+    error, ra = 20.0, night.ra
+    for _ in range(12):
+        ra += SIDEREAL_ARCSEC_PER_SECOND * _STEP
+        said = night.reading(ra, error, 2000.0)
+
+    assert said == [_RA_WORDS]

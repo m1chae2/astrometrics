@@ -349,6 +349,10 @@ export const ImagingCard: React.FC<Props> = ({
     };
 
     const { captured, requested } = pictureCounts(observation);
+    // What finishing ends: the count the card shows, and the picture being exposed, if one is.
+    const isExposing = isImagingNow && live?.step === 'imaging' && live.state !== 'paused';
+    const finishText = `${captured} of ${requested} ${requested === 1 ? 'picture' : 'pictures'} taken.`
+        + (isExposing ? ' The current one is lost.' : '');
     // One chip: why it was left behind, else what the run does now, else what the backend says of it.
     const step = live?.controls_locked ? live.step_label : null;
     const said = observation.chip;
@@ -376,7 +380,8 @@ export const ImagingCard: React.FC<Props> = ({
     };
 
     const lines = exposureLines(observation, true);
-    const canChangeRows = !isFixed && !isLocked;
+    // What the telescope has not begun can be changed, also while a session runs.
+    const canChangeRows = !isFixed;
     // The card does not grow: the note takes a row place only when one is left. It is the user's own text:
     // the app's reason is never stored as a note.
     const noteLine = lines.length < ROW_PLACES ? observation.notes?.trim().split('\n')[0] : undefined;
@@ -434,7 +439,8 @@ export const ImagingCard: React.FC<Props> = ({
                                     size={hasFailedRemoval ? 'small' : 'square'}
                                     fit
                                     className="card-remove-btn"
-                                    disabled={isLocked && !(canFinish && isImagingNow && canEndCurrent)}
+                                    // During a session the target being imaged needs the session to let it go.
+                                    disabled={isLocked && isImagingNow && !canEndCurrent}
                                     onClick={handleRemoveClick}
                                     aria-label={`${canFinish ? 'Finish' : 'Remove'} ${observation.target_id}`}
                                 >
@@ -447,9 +453,9 @@ export const ImagingCard: React.FC<Props> = ({
             >
                 <ConfirmDialog
                     open={showConfirm}
-                    title={isFixed ? 'Finish for Tonight' : 'Remove from Tonight'}
+                    title={isFixed ? `Finish ${observation.target_id}?` : 'Remove from Tonight'}
                     message={isFixed
-                        ? `Stop taking ${observation.target_id}? It is marked finished with the pictures it has.`
+                        ? finishText
                         : `Take ${observation.target_id} out of tonight's schedule? It goes back to Observations.`}
                     confirmLabel={isFixed ? 'Finish' : 'Remove'}
                     onConfirm={confirmRemove}

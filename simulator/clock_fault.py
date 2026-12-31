@@ -27,7 +27,7 @@ import sys
 import threading
 from pathlib import Path
 
-__all__ = ["CLOCK_BIN_VARIABLE", "main", "shift_times", "write_date_program"]
+__all__ = ["CLOCK_BIN_VARIABLE", "main", "remove_date_program", "shift_times", "write_date_program"]
 
 #: Names the folder of the telescope computer's own programs, for
 #: ``telescope_login.sh``.
@@ -64,6 +64,20 @@ def write_date_program(folder: Path, seconds: float) -> Path:
     )
     program.chmod(0o755)
     return folder
+
+
+def remove_date_program(folder: Path) -> None:
+    """Take away the wrong clock that an earlier session left.
+
+    The folder is kept between sessions, and its ``date`` would go on giving
+    the wrong time.
+
+    Parameters
+    ----------
+    folder : `pathlib.Path`
+        The folder of the telescope computer's own programs.
+    """
+    (folder / "date").unlink(missing_ok=True)
 
 
 def shift_times(line: bytes, seconds: float) -> bytes:

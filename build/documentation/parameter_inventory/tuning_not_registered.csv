@@ -18,3 +18,4 @@ wayfindinglib/observation/execution/ekos_dither.py,_SETTLE_EXPOSURES,"Design est
 wayfindinglib/observation/execution/ekos_dither.py,_LONGEST_SETTLE_SECONDS,"Design estimate, not measured; to be declared once the settle times of real dithers are measured"
 wayfindinglib/observation/execution/ekos_dither.py,_USUAL_GUIDE_EXPOSURE_SECONDS,"Design estimate, not measured; to be declared once the settle times of real dithers are measured"
 wayfindinglib/drivers/phd2/phd2_events.py,FAILED_SETTLES_LOST,"Design choice: one failed settle can be a gust; to be declared once judged on real nights"
+wayfindinglib/drivers/ekos/play_files.py,CARRY_SECONDS,hardware limit,hardcoded,mount,,"Tuning value (shortest time the telescope goes with the motor after an east move; 55 to 106 s in the Ekos records of 2026-12-29); declaring it adds a name to the parameter list, which needs the person's yes"

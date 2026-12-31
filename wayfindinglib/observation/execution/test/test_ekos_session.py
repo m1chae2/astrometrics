@@ -144,6 +144,9 @@ class FakeEkos:
         self.offline = False
         self.stops_work = True
         self.loads_work = True
+        # Starts after which the telescope's startup fails, and the reads of
+        # the scheduler's state before it has.
+        self.startup_fails, self.startup_dies_in = 0, 0
         self.status = 0
         self.capture = 0
         self.stage = 13
@@ -166,6 +169,7 @@ class FakeEkos:
         """Set to have a planned pause take effect after one look."""
         self.on_pause: Callable[[], None] = lambda: None
         self.log: list[str] = []
+        self.locks: dict[str, str] = {}
         self.detached: list[tuple[str, tuple[str, ...]]] = []
         """The scripts started to go on by themselves, with what they got."""
 
@@ -189,6 +193,37 @@ class FakeEkos:
     def write_files(self, files: dict[str, str]) -> None:
         """Keep the files."""
         self.files.update(files)
+
+    def take_lock(self, path: str, owner: str) -> bool:
+        """Give the lock when nobody holds it.
+
+        Returns
+        -------
+        is_taken : `bool`
+            Whether `owner` got it.
+        """
+        if self.locks.get(path, owner) != owner:
+            return False
+        if path not in self.locks:
+            self.locks[path] = owner
+            self.log.append(f"lock {owner}")
+        return True
+
+    def free_lock(self, path: str, owner: str) -> None:
+        """Take the lock back from its owner."""
+        if self.locks.get(path) == owner:
+            del self.locks[path]
+            self.log.append(f"unlock {owner}")
+
+    def lock_owner(self, path: str) -> str:
+        """Say who holds the lock.
+
+        Returns
+        -------
+        owner : `str`
+            Empty when free.
+        """
+        return self.locks.get(path, "")
 
     def run_detached(self, script: str, *arguments: str) -> None:
         """Note a script that was started to go on by itself."""
@@ -285,6 +320,10 @@ class FakeEkos:
             return Reply(ok=False, error="The name has no owner")
         if call.method == "Get":
             name = f"{call.path.rsplit('/', 1)[1]}.{call.arguments[1]}"
+            if name == "Scheduler.status" and self.startup_dies_in:
+                self.startup_dies_in -= 1
+                if not self.startup_dies_in:
+                    self._give_up()
             if name.split(".")[0] in self.missing:
                 return Reply(ok=False, error=self.missing[name.split(".")[0]])
             if name == "Focus.status":
@@ -344,6 +383,13 @@ class FakeEkos:
         values = self._command(tool, call)
         return Reply(ok=True, values=values)
 
+    def _give_up(self) -> None:
+        """Stop the scheduler as after a startup that failed."""
+        self.status, self.current, self.stage = 0, None, 13
+        for job in self.jobs:
+            job["state"] = 5
+        self.scheduler_log = ["2026-12-31T04:36:36 Startup queue failed: Timeout evaluating the park"]
+
     def _command(self, tool: str, call: Call) -> list:
         """Do one command.
 
@@ -369,6 +415,11 @@ class FakeEkos:
                 job["sequenceCount"] = sum(map(int, re.findall(r"<Count>(\d+)<", sequence)))
                 job["completedCount"] = 0
             return [True]
+        elif key == "Scheduler.start" and self.startup_fails:
+            self.startup_fails -= 1
+            # As Ekos does, the first job is named during the startup.
+            self.status, self.current, self.startup_dies_in = 2, 0, 3
+            self.stage = 0
         elif key == "Scheduler.start":
             self.status, self.current, self.capture = 2, 0, 2
             self.jobs[0]["state"] = 3
@@ -629,6 +680,26 @@ def test_no_command_goes_past_a_night_that_cannot_be_reached(rig: Rig, seen_befo
     assert rig.state().state == "offline"
 
 
+def test_a_night_whose_startup_fails_is_sent_once_more(rig: Rig) -> None:
+    """After a park that did not work, the first startup can fail."""
+    rig.ekos.startup_fails = 1
+
+    rig.observatory.start(rig.tonight())
+
+    assert rig.ekos.log.count("Scheduler.start") == 2
+    assert rig.state().state == "running"
+
+
+def test_a_start_that_takes_nothing_says_why(rig: Rig) -> None:
+    """Once more, and then the reason."""
+    rig.ekos.startup_fails = 2
+
+    with pytest.raises(HardwareError, match=r"did not start it\. It says: Startup queue failed"):
+        rig.observatory.start(rig.tonight())
+
+    assert rig.ekos.log.count("Scheduler.start") == 2
+
+
 def test_a_plan_started_twice_is_sent_once(rig: Rig) -> None:
     """The second start does nothing; another plan is refused."""
     schedule = rig.tonight()
@@ -641,7 +712,8 @@ def test_a_plan_started_twice_is_sent_once(rig: Rig) -> None:
     # One of its observations is on it already: the same answer.
     rig.observatory.start(schedule.observations[1])
     assert rig.ekos.log.count("Scheduler.start") == sent
-    with pytest.raises(ConflictError, match="nothing can be added"):
+    # One with nothing to take is not put on the night.
+    with pytest.raises(InvalidArgumentError, match="no exposures"):
         rig.observatory.start(rig.planner.observations.create(rig.library.targets.get(ODD), []))
 
 
@@ -1573,7 +1645,8 @@ def test_a_night_without_darks_closes_as_before(rig: Rig) -> None:
 
     schedule = next(text for path, text in rig.ekos.files.items() if path.endswith("plan.esl"))
     assert "<ShutdownProcedure></ShutdownProcedure>" in schedule
-    assert not any("/darks/" in path for path in rig.ekos.files)
+    marks = {path.rsplit("/", 1)[1] for path in rig.ekos.files if "/darks/" in path}
+    assert marks == {"between-targets.sh", "night-send"}
 
 
 def test_the_darks_wait_for_you_and_resume_takes_them(rig: Rig) -> None:
@@ -1933,6 +2006,38 @@ def test_the_usual_closing_is_the_one_of_that_kstars(rig: Rig, setting: str) -> 
     rig.ekos.settings = f"[Scheduler]\nSchedulerPreShutdownScript={setting}\n"
 
     assert _closing(rig) == ["dustcap_park", "mount_park", "script_execute", "dome_park"]
+
+
+def test_a_closing_that_ekos_names_and_is_gone_is_written_again(rig: Rig) -> None:
+    """With neither the darks queue nor your note, the night would not park."""
+    rig.ekos.settings = f"[Scheduler]\nSchedulerPreShutdownScript={DARKS}/after-night.json\n"
+
+    rig.observatory.start(rig.tonight())
+
+    closing = json.loads(rig.ekos.files[f"{DARKS}/after-night.json"])["tasks"]
+    assert "mount_park" in [task["template_id"] for task in closing]
+
+
+def test_a_closing_of_your_own_is_left_alone(rig: Rig) -> None:
+    """Nothing is written over what you set."""
+    rig.ekos.settings = "[Scheduler]\nSchedulerPreShutdownScript=/home/stellarmate/mine.json\n"
+
+    rig.observatory.start(rig.tonight())
+
+    assert not any(path.endswith(("after-night.json", "mine.json")) for path in rig.ekos.files)
+
+
+def test_the_apps_own_closing_is_never_taken_for_yours(rig: Rig) -> None:
+    """With your note lost, each night would hold one more wait."""
+    rig.ekos.settings = f"[Scheduler]\nSchedulerPreShutdownScript={DARKS}/after-night.json\n"
+    earlier = [{"template_id": "script_execute", "device": "", "parameters": {"script_path": "w.sh"}}]
+    rig.ekos.files[f"{DARKS}/after-night.json"] = json.dumps({"tasks": earlier})
+
+    rig.observatory.start(_with_darks(rig))
+
+    tasks = json.loads(rig.ekos.files[f"{DARKS}/after-night.json"])["tasks"]
+    scripts = {task["parameters"].get("script_path") for task in tasks} - {None}
+    assert scripts == {f"{DARKS}/wait-for-darks.sh"}
 
 
 def test_a_newer_kstars_closes_the_shutter_too(rig: Rig) -> None:
@@ -2516,12 +2621,12 @@ _YOURS = {
 
 
 def test_a_plan_without_dithering_switches_it_off_and_gives_yours_back(rig: Rig, sizes: None) -> None:
-    """Every row says -1, and only the switch is changed."""
+    """Every row says -1; only the switch and kept progress change."""
     rig.ekos.options["DitherEnabled"] = True
     rig.observatory.start(_dithering(rig, M_106=0, M_57=0))
 
     assert _rows_dither(rig) == ["-1", "-1"]
-    assert rig.ekos.options == _YOURS
+    assert rig.ekos.options == {**_YOURS, "RememberJobProgress": True}
     rig.observatory.stop()
     assert rig.ekos.options == {**_YOURS, "DitherEnabled": True}
 
@@ -2546,7 +2651,7 @@ def test_the_largest_size_serves_the_night_and_stop_gives_yours_back(rig: Rig, s
         "DitherFrames": 2,
         "DitherPixels": 1.5,
         "DitherSettle": 6,
-        "RememberJobProgress": False,
+        "RememberJobProgress": True,
     }
     rig.observatory.stop()
     assert rig.ekos.options == _YOURS
@@ -3508,7 +3613,8 @@ def test_no_set_start_no_copy(rig: Rig) -> None:
     rig.observatory.start(rig.tonight())
 
     assert len(set(_sequences(rig))) == len(rig.ekos.jobs) == 2
-    assert rig.ekos.options["RememberJobProgress"] is False
+    # Kept progress lets the night be changed without pictures taken twice.
+    assert rig.ekos.options["RememberJobProgress"] is True
 
 
 @pytest.mark.parametrize("copy_fails", [False, True])

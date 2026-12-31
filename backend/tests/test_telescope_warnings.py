@@ -72,6 +72,31 @@ def test_a_mount_parked_at_the_wrong_place_is_told_once() -> None:
     assert warnings.alerts(_PARKED) == []
 
 
+def test_a_parked_mount_that_takes_the_sky_is_told_once_it_lasts() -> None:
+    """As after a reconnect, when its driver brings back an old park."""
+    now = [1_800_000_000.0]
+    warnings = _warnings(None, now)
+    park_words = "Mount is not at its park position"
+
+    def at(seconds: float, takes_the_sky: bool = True) -> list[str]:
+        """Give the words raised so many seconds in.
+
+        Returns
+        -------
+        messages : `list` [`str`]
+            Their messages.
+        """
+        now[0] = 1_800_000_000.0 + seconds
+        return [alert["message"] for alert in warnings.alerts(_PARKED, takes_the_sky=takes_the_sky)]
+
+    assert at(0) == []
+    assert at(29) == []
+    assert at(30) == [park_words]
+    # Darks, or a night that ended, are no trouble.
+    assert at(40, takes_the_sky=False) == []
+    assert at(50) == []
+
+
 def test_an_unreachable_computer_leaves_no_clock_alert() -> None:
     """A computer that is off is a status, not a problem to tell."""
     warnings = _warnings(-3600.0)

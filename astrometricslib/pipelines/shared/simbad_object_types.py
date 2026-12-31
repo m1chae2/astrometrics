@@ -127,10 +127,6 @@ def separation_arcsec(first: tuple[float, float], second: tuple[float, float]) -
     )
 
 
-# Stop after this many requests in a row fail, so a run does not keep asking a
-# service that is down (the same limit as the star backfill).
-CONSECUTIVE_FAILURE_LIMIT = 3
-
 # Targets per SIMBAD request. Each target is asked about by up to three names,
 # each in up to three spellings, so 20 targets keep a request near the
 # 200-identifier size the star backfill uses.

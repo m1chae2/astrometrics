@@ -220,6 +220,7 @@
 .performance-list__line dt { color: var(--text-dim); }
 .performance-list__line dd { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
 .performance-list__value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.performance-list__value--warning { color: var(--warning-amber); white-space: normal; text-align: right; }
 .focuser-control__moves { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: var(--space-2); align-items: center; }
 .navigator--side { --pad-size: 168px; width: 240px; gap: var(--space-2); }
 .navigator--side .navigator__grid {

@@ -28,6 +28,7 @@ Run these as your own user, except the two that need `sudo`.
 | `setup_venv.sh [--force]` | Makes the Python environment; `--force` starts again |
 | `setup_siril_catalog.sh [--check]` | Downloads the star catalog for plate solving |
 | `setup_offline_catalogs.sh [--check]` | Downloads the lists of star names, star types, variable stars, galaxies and nebulae |
+| `setup_offline_catalogs.sh --gaia [--check]` | Downloads the Gaia star catalog. It takes hours and can be stopped and started again |
 | `setup_siril_gpu.sh [--check\|--dry-run]` | Lets Siril's tools use an NVIDIA card. It asks you to accept NVIDIA's licenses first |
 | `install_desktop_icon.sh` | Adds the app to the application menu |
 | `install_backup_timer.sh` | Backs up the databases on this computer and uploads the image library to Google Drive |

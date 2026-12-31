@@ -3,10 +3,11 @@
 The star naming and the Gaia match of the plate solution (see
 `star_identifier`) need the Gaia stars under each image.
 `make_gaia_tile_fetcher` builds the function that downloads one sky tile:
-VizieR first, then the ESA Gaia archive, then VizieR again at brighter
-limits. A service that keeps failing is paused by the outside-service
-gateway. Each run keeps its own tallies of successes and failures, in a
-context variable, and `get_gaia_query_statistics` reports them.
+once from the ESA Gaia archive, and once from VizieR when the archive fails.
+A service that fails is not asked again in the run (the outside-service
+gateway), so after both have failed the remaining tiles are skipped at once
+and left for a later run. Each run keeps its own tallies of successes and
+failures, in a context variable, and `get_gaia_query_statistics` reports them.
 """
 
 import contextvars
@@ -18,9 +19,7 @@ from astrometricslib._internal.drivers import outside_services
 from astrometricslib._internal.drivers.gaia_cone_driver import TileFetch
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.offline import network_is_offline
-from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
-    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -64,50 +63,10 @@ GAIA_ROW_LIMIT = 50_000
 # query) and from VizieR second (see `drivers/gaia_cone_driver.py`). On
 # 2026-11-22 a level-7 tile of the M 52 field (G < 19.6) came back from ESA
 # with 8,129 stars in 2.8 s; VizieR's Harvard server needed 39.7 s for
-# 24,551 stars (its circle is about three times the tile) and the CDS server
-# timed out. So ESA gets a short 20 s deadline, long enough for a slow day
-# and short enough that a failure falls through to VizieR quickly. An ESA
-# failure alone never trips the circuit breaker; only a tile that fails on
-# both services counts. The ESA archive has announced downtime from
-# 2026-11-25 12:00 CET until the Gaia DR4 release on 2026-12-02. In that
-# window every tile is served by VizieR, which gets 45 s per server. If both
-# fail at the requested depth, VizieR is asked again up to
-# GAIA_DEPTH_STEPS_DOWN times, each GAIA_DEPTH_STEP_MAGNITUDES brighter: a
-# shallower answer still names the brighter stars, and the depth reached is
-# recorded, so the cache never claims stars it was not given. These are
-# design choices, not limits validated over many nights.
-GAIA_VIZIER_TIMEOUT_SECONDS = 45
-
-
-GAIA_ESA_TIMEOUT_SECONDS = 20
-
-
-GAIA_DEPTH_STEP_MAGNITUDES = TunedParameter(
-    name="astrometry.gaia_depth_step_magnitudes",
-    default=1.0,
-    unit="magnitudes",
-    description="How much brighter each repeat Gaia query is than the one before it.",
-    role=ParameterRole.MEASUREMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.METHOD_CHOICE,
-    register_entry="AST-08",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("M 13",),
-)
-
-
-GAIA_DEPTH_STEPS_DOWN = TunedParameter(
-    name="astrometry.gaia_depth_steps_down",
-    default=2,
-    unit="steps",
-    description="Most brighter repeat Gaia queries made after the requested depth fails.",
-    role=ParameterRole.MEASUREMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.METHOD_CHOICE,
-    register_entry="AST-08",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("M 13",),
-)
+# 24,551 stars (its circle is about three times the tile). Each service gets
+# one try at the depth wanted, with the time limit of a question about an area
+# of sky (see `outside_services`). A tile neither gives stays missing, and a
+# later run asks for it again.
 
 
 @dataclass
@@ -122,9 +81,9 @@ class _GaiaRunState:
     lock : `threading.Lock`
         Guards every other field, because a run's worker threads share it.
     circuit_open : `bool`
-        True once a tile could not be asked because the gateway had paused
-        the Gaia services after repeated trouble. The name is kept because
-        the quality metrics already record it as ``circuit_breaker_tripped``.
+        True once a tile could not be asked because the gateway had stopped
+        asking a Gaia service after it failed. The name is kept because the
+        quality metrics already record it as ``circuit_breaker_tripped``.
     queries_attempted, queries_failed : `int`
         Tallies for the whole run. They let a quality summary say whether the
         catalog service was healthy: without them, a run where every query
@@ -162,7 +121,7 @@ def _gaia_state() -> _GaiaRunState:
 
 
 def _record_gaia_failure(error: BaseException) -> None:
-    """Count a failed tile request, and note when the gateway had paused Gaia.
+    """Count a failed tile request, and note when Gaia is no longer asked.
 
     Parameters
     ----------
@@ -175,8 +134,9 @@ def _record_gaia_failure(error: BaseException) -> None:
         state.queries_failed += 1
         if not state.circuit_open and _paused_by_gateway(error):
             state.circuit_open = True
-            logger.warning(
-                "Gaia remote queries are paused by the outside-service gateway (last: %s). "
+            # The gateway has already said once that the service failed.
+            logger.debug(
+                "Gaia remote queries are not sent any more (last: %s). "
                 "Locally cached Gaia data is still used; SIMBAD identification is unaffected.",
                 error,
             )
@@ -210,12 +170,10 @@ def _record_gaia_success() -> None:
 def make_gaia_tile_fetcher() -> tuple[TileFetcher | None, str]:
     """Build the function that downloads one Gaia sky tile for this run.
 
-    Each tile tries VizieR, then the ESA Gaia archive, both at the depth
-    wanted; then VizieR again at up to `GAIA_DEPTH_STEPS_DOWN` brighter limits
-    (see `gaia_cone_driver.fetch_gaia_tile`). A service that keeps failing is
-    paused by the outside-service gateway, so later tiles skip it with no
-    network use. Each tile counts as one success or one failure in the run's
-    tallies, and the run notes when the gateway had paused Gaia.
+    Each tile is asked of the ESA Gaia archive, then of VizieR, once each
+    (see `gaia_cone_driver.fetch_gaia_tile`). Once both have failed in the
+    run, each further tile fails at once with no network use. Each tile counts
+    as one success or one failure in the run's tallies.
 
     Returns
     -------
@@ -229,8 +187,8 @@ def make_gaia_tile_fetcher() -> tuple[TileFetcher | None, str]:
     if network_is_offline():
         return None, "this launch sends nothing off the computer"
     if _gaia_remote_queries_disabled():
-        logger.warning("Gaia downloads are skipped: the gateway paused them earlier in this run.")
-        return None, "Gaia downloads paused after repeated failures earlier in this run"
+        logger.info("Gaia downloads are skipped: Gaia failed earlier in this run.")
+        return None, "Gaia downloads failed earlier in this run, so Gaia is not asked again"
 
     def on_error(service: str, error: BaseException) -> None:
         """Log one failed attempt.
@@ -242,7 +200,9 @@ def make_gaia_tile_fetcher() -> tuple[TileFetcher | None, str]:
         error : `BaseException`
             What went wrong.
         """
-        logger.info("A Gaia tile download from %s failed: %s", service, error)
+        # The gateway logs a silenced service once; the tiles left out are
+        # counted by the caller, so one line for each tile is for debugging.
+        logger.debug("A Gaia tile download from %s failed: %s", service, error)
 
     def fetch(level: int, tile: int, have_magnitude: float, want_magnitude: float) -> TileFetch:
         """Download the missing depth of one tile.
@@ -262,8 +222,16 @@ def make_gaia_tile_fetcher() -> tuple[TileFetcher | None, str]:
         Raises
         ------
         ExternalServiceError
-            When every service failed or is paused.
+            When both services failed or are not asked any more.
         """
+        if outside_services.service_is_silent(outside_services.ESA_GAIA) and (
+            outside_services.service_is_silent(outside_services.VIZIER)
+        ):
+            skipped = outside_services.ServiceSilencedError(
+                "Not asked: both Gaia services failed earlier in this run."
+            )
+            _record_gaia_failure(skipped)
+            raise skipped
         try:
             answer = gaia_cone_driver.fetch_gaia_tile(
                 level,
@@ -271,10 +239,8 @@ def make_gaia_tile_fetcher() -> tuple[TileFetcher | None, str]:
                 have_magnitude,
                 want_magnitude,
                 GAIA_ROW_LIMIT,
-                vizier_timeout_seconds=GAIA_VIZIER_TIMEOUT_SECONDS,
-                esa_timeout_seconds=GAIA_ESA_TIMEOUT_SECONDS,
-                depth_step_magnitudes=float(resolve(GAIA_DEPTH_STEP_MAGNITUDES).value),
-                depth_steps_down=int(resolve(GAIA_DEPTH_STEPS_DOWN).value),
+                vizier_timeout_seconds=outside_services.VIZIER.timeout_seconds,
+                esa_timeout_seconds=outside_services.ESA_AREA_TIMEOUT_SECONDS,
                 run_with_deadline=outside_services.run_with_deadline,
                 on_error=on_error,
                 vizier_query=gaia_cone_driver.query_gaia_tile_vizier,

@@ -16,7 +16,8 @@ in wayfindinglib's library folder:
 
 A fourth table, ``night_results``, holds what was worked out for each finished
 night, with a fingerprint of everything it was worked out from (see
-`ControlRecordStore.keep_night_result`).
+`ControlRecordStore.keep_night_result`). A fifth, ``night_health``, holds one
+record per night of how the telescope computer and its power did.
 
 These records are high-volume and are read back by time range, so they
 live in plain SQL tables rather than in the Butler's one-JSON-row-per-record
@@ -196,6 +197,12 @@ _SCHEMA = (
         inputs TEXT NOT NULL,
         result BLOB NOT NULL,
         PRIMARY KEY (part, night)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS night_health (
+        night TEXT PRIMARY KEY,
+        data_json TEXT NOT NULL
     )
     """,
 )
@@ -1023,6 +1030,53 @@ class ControlRecordStore:
             (),
         )
         return rows[0]["newest"] if rows else None
+
+    # -- Health of the telescope computer ----------------------------------
+
+    def record_night_health(self, night: str, data_json: str) -> None:
+        """Store how the telescope computer did in one night.
+
+        The record replaces the night's earlier one. An unchanged record is
+        not written again.
+
+        Parameters
+        ----------
+        night : `str`
+            The observing night.
+        data_json : `str`
+            The record as JSON.
+        """
+        connection = None
+        try:
+            connection = self._connect()
+            stored = connection.execute(
+                "SELECT data_json FROM night_health WHERE night = ?", (night,)
+            ).fetchone()
+            if stored is not None and stored[0] == data_json:
+                return
+            connection.execute(
+                "INSERT OR REPLACE INTO night_health (night, data_json) VALUES (?, ?)", (night, data_json)
+            )
+            bump_data_version(connection, "night_health")
+            connection.commit()
+        except sqlite3.Error, StorageError:
+            logger.exception("Could not store the health record of %s.", night)
+        finally:
+            if connection is not None:
+                connection.close()
+
+    def get_night_health_records(self) -> dict[str, str]:
+        """Read every stored health record.
+
+        Returns
+        -------
+        records : `dict` [`str`, `str`]
+            The JSON of each night that has one.
+        """
+        return {
+            row["night"]: row["data_json"]
+            for row in self._read("SELECT night, data_json FROM night_health", ())
+        }
 
     # -- Data versions -----------------------------------------------------
 

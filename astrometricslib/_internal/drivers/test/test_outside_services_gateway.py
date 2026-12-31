@@ -1,35 +1,43 @@
 """Purpose: Tests for the gateway every outside request passes through.
 
 Description: The gateway (``outside_services``) applies one rate limit per
-host across processes, pauses a host after 429, 503, a timeout or
-repeated refusals, honors ``Retry-After``, chooses between a service's
-servers, serves stored answers while a service is paused, counts what
-happened for a run, and keeps a run's total time on a service within its
-budget. No test here uses the network: a fake function stands in
-for each request.
+host across processes, asks each service once, asks a service that failed no
+more in the same run, keeps a pause a server asks for, serves stored answers
+when nothing can be had, counts what happened for a run, and keeps a run's
+total time on a service within its budget. No test here uses the network: a
+fake function stands in for each request.
 """
 
+import contextvars
 import itertools
 import multiprocessing
+import ssl
 import sys
 import threading
 import time
 import types
+import urllib.error
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, ClassVar
+from unittest.mock import MagicMock
 
 import pytest
 import requests
 from astropy.table import Table
+from pyvo.dal.exceptions import DALFormatError
 
 from astrometricslib._internal.drivers import catalog_cache
 from astrometricslib._internal.drivers.catalog_answer_store import write_stored_answer
 from astrometricslib._internal.drivers.outside_services import (
+    DOWNLOADS,
     SIMBAD,
     VIZIER,
     FailureKind,
+    NotATableError,
     ServiceBudgetSpentError,
     ServicePausedError,
+    ServiceSilencedError,
     call_service,
     classify_failure,
     gateway,
@@ -38,7 +46,9 @@ from astrometricslib._internal.drivers.outside_services import (
 )
 from astrometricslib._internal.drivers.outside_services.failures import parse_retry_after
 from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.foundation.jobs.runner import running_as_job
 from astrometricslib.foundation.paths import catalog_cache_directory
+from astrometricslib.foundation.service_run import service_run, silent_services
 
 HARVARD = "simbad.harvard.edu"
 CDS = "simbad.cds.unistra.fr"
@@ -72,7 +82,7 @@ class _Config:
 
 @pytest.fixture(autouse=True)
 def fresh_gateway(monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    """Forget remembered servers, use fixed settings and record the waits.
+    """Use fixed settings and record the waits.
 
     Returns
     -------
@@ -80,8 +90,6 @@ def fresh_gateway(monkeypatch: pytest.MonkeyPatch) -> list[float]:
         Each wait the gateway asked for, in seconds.
     """
     sleeps: list[float] = []
-    monkeypatch.setattr(gateway, "_last_answered", {})
-    monkeypatch.setattr(gateway, "_preference_when_remembered", {})
     monkeypatch.setattr(gateway, "get_configuration", lambda: _Config())
     monkeypatch.setattr(gateway, "_sleep", sleeps.append)
     return sleeps
@@ -197,43 +205,140 @@ def test_the_rate_limit_holds_across_two_processes(tmp_path: Path) -> None:
     assert min(gaps) >= 1.0 / rate - 0.005
 
 
-# --- Pauses -----------------------------------------------------------------
+# --- One try, and silence for the rest of the run ---------------------------
 
 
-def test_a_503_pauses_the_host_and_a_later_call_skips_the_network() -> None:
-    """After a 503 that repeats, nothing more is sent to that service."""
-    calls: list[str] = []
+def _failing(error: BaseException, sent: list[str]) -> Callable[[str], str]:
+    """Make a request that records its host and fails.
 
-    def ask(host: str) -> str:
-        calls.append(host)
-        raise _http_error(503)
-
-    with pytest.raises(requests.exceptions.HTTPError):
-        call_service(SIMBAD, ask)
-    sent = len(calls)
-    with pytest.raises(ServicePausedError):
-        call_service(SIMBAD, ask)
-
-    assert sent == len(SIMBAD.hosts) * (SIMBAD.busy_retries + 1)
-    assert len(calls) == sent
-
-
-def test_a_429_with_retry_after_is_honored_and_not_repeated(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The pause lasts as long as the host asked, then the host is asked."""
-    calls: list[str] = []
+    Returns
+    -------
+    ask : `Callable`
+        The request.
+    """
 
     def ask(host: str) -> str:
-        calls.append(host)
-        raise _http_error(429, "120")
+        sent.append(host)
+        raise error
 
-    # Hold the clock still: the gateway waits between the two hosts, so on a
-    # slow runner more than a second could pass before the pause is read.
+    return ask
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        TimeoutError("slow"),
+        ConnectionError("refused"),
+        _http_error(503),
+        _http_error(500),
+        _http_error(404),
+        ValueError("bad reply"),
+        requests.exceptions.TooManyRedirects("Exceeded 30 redirects."),
+        requests.exceptions.SSLError("certificate verify failed"),
+        NotATableError("VizieR answered with a web page instead of data."),
+    ],
+)
+def test_after_the_first_failure_of_any_kind_nothing_more_is_sent(
+    error: Exception, caplog: pytest.LogCaptureFixture
+) -> None:
+    """One try, one host, and one warning for the whole run."""
+    sent: list[str] = []
+
+    with caplog.at_level("WARNING"), service_run():
+        with pytest.raises(type(error)):
+            call_service(VIZIER, _failing(error, sent))
+        for _ in range(5):
+            with pytest.raises(ServiceSilencedError):
+                call_service(VIZIER, _failing(error, sent))
+
+    assert sent == [VIZIER.hosts[0]]
+    warnings = [record for record in caplog.records if record.name.endswith("gateway")]
+    assert len(warnings) == 1
+    assert "not asked again in this run" in warnings[0].getMessage()
+
+
+def test_a_later_run_asks_once_again() -> None:
+    """Silence ends with the run; no pause is kept after trouble."""
+    sent: list[str] = []
+    for _ in range(2):
+        with service_run():
+            with pytest.raises(TimeoutError):
+                call_service(SIMBAD, _failing(TimeoutError("slow"), sent))
+
+    assert sent == [HARVARD, HARVARD]
+    assert host_state.pause_remaining(HARVARD) == 0
+
+
+def test_outside_a_run_each_request_is_one_try() -> None:
+    """A person pressing a button again asks again."""
+    sent: list[str] = []
+    for _ in range(3):
+        with pytest.raises(ConnectionError):
+            call_service(SIMBAD, _failing(ConnectionError("refused"), sent))
+
+    assert sent == [HARVARD] * 3
+
+
+def test_a_run_inside_another_shares_its_silence() -> None:
+    """A step that opens its own run does not ask a failed service again."""
+    sent: list[str] = []
+    with service_run():
+        with service_run(), pytest.raises(TimeoutError):
+            call_service(SIMBAD, _failing(TimeoutError("slow"), sent))
+        with pytest.raises(ServiceSilencedError):
+            call_service(SIMBAD, lambda host: "ok")
+        # Another service is a try of its own.
+        assert call_service(VIZIER, lambda host: "ok") == "ok"
+
+    assert sent == [HARVARD]
+
+
+def test_threads_of_a_run_share_its_silence() -> None:
+    """A worker thread started with the run's context sees the failure."""
+    outcomes: list[BaseException] = []
+
+    def ask_from_a_worker() -> None:
+        try:
+            call_service(SIMBAD, lambda host: "ok")
+        except ServiceSilencedError as error:
+            outcomes.append(error)
+
+    with service_run():
+        with pytest.raises(TimeoutError):
+            call_service(SIMBAD, _failing(TimeoutError("slow"), []))
+        worker = threading.Thread(target=contextvars.copy_context().run, args=(ask_from_a_worker,))
+        worker.start()
+        worker.join(timeout=10)
+
+    assert len(outcomes) == 1
+
+
+def test_a_job_is_a_run() -> None:
+    """Work inside a job row is one run toward the services."""
+    assert silent_services() is None
+    with running_as_job("job", MagicMock(), job_type="analysis", target_id="M 13"):
+        assert silent_services() == set()
+    assert silent_services() is None
+
+
+def test_a_download_the_user_started_is_not_silenced() -> None:
+    """It carries on by itself, as its own script decides."""
+    sent: list[str] = []
+    with service_run():
+        for _ in range(3):
+            with pytest.raises(ConnectionError):
+                call_service(DOWNLOADS, _failing(ConnectionError("reset"), sent))
+
+    assert len(sent) == 3
+
+
+def test_a_429_with_retry_after_pauses_every_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pause lasts as long as the server asked, then it is asked."""
     start = host_state._clock()
     monkeypatch.setattr(host_state, "_clock", lambda: start)
     with pytest.raises(requests.exceptions.HTTPError):
-        call_service(SIMBAD, ask)
+        call_service(SIMBAD, _failing(_http_error(429, "120"), []))
 
-    assert len(calls) == len(SIMBAD.hosts)  # no repeat on the same host
     assert host_state.pause_remaining(HARVARD) == pytest.approx(120.0, abs=1.0)
     monkeypatch.setattr(host_state, "_clock", lambda: start + 119.0)
     with pytest.raises(ServicePausedError):
@@ -242,207 +347,57 @@ def test_a_429_with_retry_after_is_honored_and_not_repeated(monkeypatch: pytest.
     assert call_service(SIMBAD, lambda host: "ok") == "ok"
 
 
-def test_without_retry_after_the_pause_doubles_up_to_the_cap() -> None:
-    """Each further 503 in a row doubles the pause, up to the cap."""
-    pauses = [
-        host_state.record_failure(
-            "grow.example",
-            error_text="503",
-            immediate=True,
-            retry_after_seconds=None,
-            failures_before_backoff=2,
-            backoff_base_seconds=SIMBAD.backoff_base_seconds,
-            backoff_cap_seconds=SIMBAD.backoff_cap_seconds,
-        )
-        for _ in range(7)
-    ]
+def test_a_429_without_retry_after_pauses_for_a_minute() -> None:
+    """The server said it was asked too often."""
+    with pytest.raises(requests.exceptions.HTTPError):
+        call_service(SIMBAD, _failing(_http_error(429), []))
 
-    assert pauses[:4] == pytest.approx([60.0, 120.0, 240.0, 480.0])
-    assert pauses[4:] == pytest.approx([SIMBAD.backoff_cap_seconds] * 3)
+    assert host_state.pause_remaining(HARVARD) == pytest.approx(60.0, abs=2.0)
 
 
-def test_one_timeout_pauses_the_host_and_the_pause_doubles() -> None:
-    """A timeout pauses at once; each further one doubles the pause."""
-    pauses = [
-        host_state.record_failure(
-            "slow.example",
-            error_text="timeout",
-            immediate=True,
-            retry_after_seconds=None,
-            failures_before_backoff=VIZIER.failures_before_backoff,
-            backoff_base_seconds=VIZIER.backoff_base_seconds,
-            backoff_cap_seconds=VIZIER.backoff_cap_seconds,
-        )
-        for _ in range(5)
-    ]
-
-    assert pauses == pytest.approx([60.0, 120.0, 240.0, 480.0, 900.0])
-
-
-def test_a_refused_connection_still_needs_two_failures_to_pause() -> None:
-    """A fast failure may be a hiccup; only repeated ones pause the host."""
-
-    def ask(host: str) -> str:
-        raise ConnectionError("refused")
-
-    for _ in range(VIZIER.failures_before_backoff - 1):
-        with pytest.raises(ConnectionError):
-            call_service(VIZIER, ask)
-    assert all(host_state.pause_remaining(host) == 0 for host in VIZIER.hosts)
-    with pytest.raises(ConnectionError):
-        call_service(VIZIER, ask)
-    assert all(host_state.pause_remaining(host) > 0 for host in VIZIER.hosts)
-
-
-def _time_out_in_process(path: str, queue: Any) -> None:
-    """Time out on a SIMBAD host in a separate process.
-
-    Parameters
-    ----------
-    path : `str`
-        The state file.
-    queue : `multiprocessing.Queue`
-        Receives ``"timed out"`` when the call has raised.
-    """
-    host_state.outside_state_path = lambda: Path(path)
-    gateway.get_configuration = lambda: _Config()
-    try:
-        call_service(SIMBAD, lambda host: (_ for _ in ()).throw(TimeoutError("slow")))
-    except TimeoutError:
-        queue.put("timed out")
-
-
-def test_a_timeout_in_one_process_makes_another_skip_the_host(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The second caller fails fast and sends nothing to the paused hosts."""
-    path = str(tmp_path / "shared.db")
-    monkeypatch.setattr(host_state, "outside_state_path", lambda: Path(path))
-    context = multiprocessing.get_context("spawn")
-    queue: Any = context.Queue()
-    process = context.Process(target=_time_out_in_process, args=(path, queue))
-    process.start()
-    # A spawned child imports the library first, slow on a busy runner.
-    assert queue.get(timeout=120) == "timed out"
-    process.join(timeout=30)
+def test_the_other_server_of_a_service_is_never_asked() -> None:
+    """Two SIMBAD servers are one service: the preferred one is asked."""
     sent: list[str] = []
-
-    with pytest.raises(ServicePausedError):
-        call_service(SIMBAD, lambda host: sent.append(host) or "ok")
-
-    assert sent == []
-
-
-def test_a_bad_reply_never_pauses() -> None:
-    """A reply that arrived and was unusable says nothing against the host."""
-    for _ in range(5):
-        with pytest.raises(ValueError, match="bad"):
-            call_service(SIMBAD, lambda host: (_ for _ in ()).throw(ValueError("bad reply")))
-
-    assert host_state.pause_remaining(HARVARD) == 0
-
-
-def test_a_good_answer_clears_the_failures() -> None:
-    """One answer resets the count of failures in a row."""
     with pytest.raises(ConnectionError):
-        call_service(VIZIER, lambda host: (_ for _ in ()).throw(ConnectionError("refused")))
-    call_service(VIZIER, lambda host: "ok")
+        call_service(SIMBAD, _failing(ConnectionError("refused"), sent))
 
-    assert host_state.read_host_state(VIZIER.hosts[0]).failures == 0
-
-
-# --- Server choice ----------------------------------------------------------
-
-
-def test_the_other_server_is_asked_when_the_first_is_down() -> None:
-    """A refused connection hands that one question to the other host."""
-    asked: list[str] = []
-
-    def ask(host: str) -> str:
-        asked.append(host)
-        if host == HARVARD:
-            raise ConnectionError("refused")
-        return "rows"
-
-    assert call_service(SIMBAD, ask) == "rows"
-    assert call_service(SIMBAD, ask) == "rows"
-    assert asked == [HARVARD, CDS, HARVARD, CDS]
-
-
-def test_a_paused_host_is_skipped_and_the_other_is_used() -> None:
-    """With Harvard paused, the question goes straight to Strasbourg."""
-    host_state.record_failure(
-        HARVARD,
-        error_text="x",
-        immediate=True,
-        retry_after_seconds=300.0,
-        failures_before_backoff=2,
-        backoff_base_seconds=60.0,
-        backoff_cap_seconds=900.0,
-    )
-    asked: list[str] = []
-
-    call_service(SIMBAD, lambda host: asked.append(host) or "ok")
-
-    assert asked == [CDS]
-
-
-# --- Missing endpoint -------------------------------------------------------
-
-
-@pytest.mark.parametrize("status", [404, 410])
-def test_a_missing_endpoint_fails_over_pauses_the_host_and_is_remembered(status: int) -> None:
-    """A 404 or 410 on the first host fails over and pauses that host."""
-    asked: list[str] = []
-
-    def ask(host: str) -> str:
-        asked.append(host)
-        if host == HARVARD:
-            raise _http_error(status)
-        return "rows"
-
-    assert call_service(SIMBAD, ask) == "rows"
-    assert host_state.pause_remaining(HARVARD) > 0  # paused after the first failure
-    assert call_service(SIMBAD, ask) == "rows"
-
-    assert asked == [HARVARD, CDS, CDS]  # the host that answered is asked first next time
-
-
-def test_a_missing_endpoint_on_every_host_raises_the_error_of_an_unreachable_service(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Both hosts answering 404 give the error of an unreachable service."""
-    with caplog.at_level("WARNING"), pytest.raises(requests.exceptions.HTTPError):
-        call_service(SIMBAD, lambda host: (_ for _ in ()).throw(_http_error(404)))
-
-    assert all(host_state.pause_remaining(host) > 0 for host in SIMBAD.hosts)
-    assert not [record for record in caplog.records if record.levelname == "ERROR"]
-    with pytest.raises(ServicePausedError):
-        call_service(SIMBAD, lambda host: "ok")
+    assert sent == [HARVARD]
+    assert CDS not in sent
 
 
 def test_a_not_found_answer_for_one_object_is_not_an_outage() -> None:
-    """A 404 for one object is read as "none": no failover, no pause."""
-    asked: list[str] = []
+    """A 404 for one object is read as "none": nothing is silenced."""
+    sent: list[str] = []
+    with service_run():
+        for _ in range(3):
+            with pytest.raises(requests.exceptions.HTTPError):
+                call_service(SIMBAD, _failing(_http_error(404), sent), not_found_is_answer=True)
 
-    def ask(host: str) -> str:
-        asked.append(host)
-        raise _http_error(404)
-
-    for _ in range(3):
-        with pytest.raises(requests.exceptions.HTTPError):
-            call_service(SIMBAD, ask, not_found_is_answer=True)
-
-    assert asked == [HARVARD] * 3
-    assert all(host_state.pause_remaining(host) == 0 for host in SIMBAD.hosts)
+    assert sent == [HARVARD] * 3
 
 
 def test_404_and_410_are_classified_as_a_missing_endpoint() -> None:
     """The classifier tells a missing endpoint from a bad reply."""
     assert classify_failure(_http_error(404)).kind is FailureKind.ENDPOINT_MISSING
     assert classify_failure(_http_error(410)).kind is FailureKind.ENDPOINT_MISSING
-    assert classify_failure(_http_error(404)).host_trouble
     assert classify_failure(_http_error(400)).kind is FailureKind.OTHER
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        requests.exceptions.TooManyRedirects("Exceeded 30 redirects."),
+        requests.exceptions.SSLError("certificate verify failed"),
+        ssl.SSLError("handshake failure"),
+        NotATableError("VizieR answered with a web page instead of data."),
+        DALFormatError("1:0: syntax error"),
+        urllib.error.HTTPError("http://x", 302, "redirect loop", {}, None),
+        urllib.error.URLError(ssl.SSLError("handshake failure")),
+    ],
+)
+def test_a_reply_no_repeat_can_change_is_told_apart(error: Exception) -> None:
+    """A redirect loop, a TLS failure and a web page are one kind."""
+    assert classify_failure(error).kind is FailureKind.UNUSABLE
 
 
 # --- Classification ---------------------------------------------------------
@@ -477,24 +432,7 @@ def test_retry_after_reads_seconds_and_dates() -> None:
 def test_a_paused_service_gives_the_stored_answer_with_a_warning(caplog: pytest.LogCaptureFixture) -> None:
     """During a pause, an old stored answer stands in and the log says so."""
     write_stored_answer("SIMBAD", "q", Table({"a": [1]}), "SIMBAD")
-    host_state.record_failure(
-        HARVARD,
-        error_text="503",
-        immediate=True,
-        retry_after_seconds=600.0,
-        failures_before_backoff=2,
-        backoff_base_seconds=60.0,
-        backoff_cap_seconds=900.0,
-    )
-    host_state.record_failure(
-        CDS,
-        error_text="503",
-        immediate=True,
-        retry_after_seconds=600.0,
-        failures_before_backoff=2,
-        backoff_base_seconds=60.0,
-        backoff_cap_seconds=900.0,
-    )
+    host_state.record_failure(HARVARD, error_text="429", pause_seconds=600.0)
 
     with catalog_cache.catalog_use_scope(refresh=True) as log:
         table = catalog_cache.answer_through_cache(
@@ -505,7 +443,7 @@ def test_a_paused_service_gives_the_stored_answer_with_a_warning(caplog: pytest.
     assert list(table["a"]) == [1]
     assert log.count("stale") == 1
     assert log.requests_sent() == 0
-    assert log.requests_skipped("SIMBAD") == 2
+    assert log.requests_skipped("SIMBAD") == 1
     assert log.pause_seconds("SIMBAD") == pytest.approx(600.0, abs=2.0)
     assert any("SIMBAD was paused" in sentence for sentence in log.warnings())
     assert "SIMBAD paused 10 min" in log.summary()
@@ -650,8 +588,8 @@ def test_any_other_gaia_value_error_is_raised_unchanged(monkeypatch: pytest.Monk
         clients.gaia_archive_query("SELECT TOP 1 * FROM gaiadr3.gaia_source")
 
 
-def test_a_hung_gaia_query_with_a_deadline_pauses_the_archive(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A query that hits its deadline pauses the archive.
+def test_a_hung_gaia_query_with_a_deadline_is_asked_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A query that hits its deadline silences the archive.
 
     The deadline is kept inside the gateway call, so the gateway sees the
     timeout. A deadline kept outside it would let every later query wait the
@@ -660,7 +598,6 @@ def test_a_hung_gaia_query_with_a_deadline_pauses_the_archive(monkeypatch: pytes
     import threading
 
     from astrometricslib._internal.drivers.outside_services import (
-        ServicePausedError,
         ServiceTimeoutError,
         clients,
     )
@@ -683,10 +620,11 @@ def test_a_hung_gaia_query_with_a_deadline_pauses_the_archive(monkeypatch: pytes
     gaia = types.SimpleNamespace(launch_job=hung_launch_job, launch_job_async=hung_launch_job)
     monkeypatch.setitem(sys.modules, "astroquery.gaia", types.SimpleNamespace(Gaia=gaia))
     try:
-        with pytest.raises(ServiceTimeoutError):
-            clients.gaia_archive_query("SELECT 1", deadline_seconds=0.2)
-        with pytest.raises(ServicePausedError):
-            clients.gaia_archive_query("SELECT 2", deadline_seconds=0.2)
+        with service_run():
+            with pytest.raises(ServiceTimeoutError):
+                clients.gaia_archive_query("SELECT 1", deadline_seconds=0.2)
+            with pytest.raises(ServiceSilencedError):
+                clients.gaia_archive_query("SELECT 2", deadline_seconds=0.2)
     finally:
         release.set()
     assert sent == ["SELECT 1"]
@@ -888,3 +826,27 @@ def test_a_spent_vizier_budget_sends_no_vizier_request(monkeypatch: pytest.Monke
 
     assert _RecordingVizier.timeouts == []
     assert all(host_state.pause_remaining(host) == 0 for host in VIZIER.hosts)
+
+
+class _WebPageVizier(_RecordingVizier):
+    """A VizieR client that was sent a web page, so it gives no tables."""
+
+    asked: ClassVar[list[dict[str, Any]]] = []
+
+    def query_region(self, *_args: Any, **options: Any) -> None:
+        """Answer with nothing, as astroquery does for a web page."""
+        _WebPageVizier.asked.append(options)
+
+
+def test_a_vizier_web_page_reply_is_an_error_and_is_asked_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The reply is an error, and astroquery's reply cache is not used."""
+    _WebPageVizier.asked = []
+    monkeypatch.setitem(sys.modules, "astroquery.vizier", types.SimpleNamespace(Vizier=_WebPageVizier))
+
+    with service_run():
+        with pytest.raises(NotATableError, match="web page"):
+            _ask_vizier_once()
+        with pytest.raises(ServiceSilencedError):
+            _ask_vizier_once()
+
+    assert [options["cache"] for options in _WebPageVizier.asked] == [False]

@@ -71,7 +71,7 @@ The setup script installs uv and Python 3.15 for the current user, without `sudo
    ./build/linux/setup_siril_catalog.sh
    ```
 
-6. Download the star catalogs the app reads on your computer before it asks online services. They name bright stars, galaxies and nebulae, give their catalog spectral types and list known variable stars. The download is about 1.2 GB. Run the script without `sudo`.
+6. Download the star catalogs the app reads on your computer before it asks online services. An online service is asked once for what is still missing; if it fails, the run goes on with what is stored, and a later run tries again. They name bright stars, galaxies and nebulae, give their catalog spectral types and list known variable stars. The download is about 1.2 GB. Run the script without `sudo`.
 
    ```bash
    ./build/linux/setup_offline_catalogs.sh
@@ -86,6 +86,22 @@ The setup script installs uv and Python 3.15 for the current user, without `sudo
    ```
 
    The first start installs missing frontend packages with `npm ci`.
+
+## Download the Gaia star catalog
+
+This step is optional. Gaia is a European Space Agency catalog of star positions and brightness. You can keep its stars down to magnitude 18 on your computer, for the sky north of declination −45 degrees. Magnitude is a brightness scale on which larger numbers are fainter, and declination is a star's angle north or south of the sky's equator. The app then names these stars without the network and downloads only fainter ones.
+
+The download reads about 65 GB from a public copy that the Space Telescope Science Institute keeps, and about 11 GB stays on your disk. No account is needed. It takes one to several hours, depending on your connection, so keep the computer awake. Run the script without `sudo`. It reads the files with an extra tool that it sets up in a temporary place, apart from the app.
+
+```bash
+./build/linux/setup_offline_catalogs.sh --gaia
+```
+
+You can stop it with Ctrl+C at any time and start it again. It continues where it stopped, and the app uses the part that is already there. This command shows the size and how far the download is:
+
+```bash
+./build/linux/setup_offline_catalogs.sh --gaia --check
+```
 
 ## Configure the app
 

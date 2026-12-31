@@ -14,7 +14,7 @@ of the planning owners; tests replace it to control the time.
 """
 
 import threading
-from collections.abc import Callable, Collection, Hashable
+from collections.abc import Callable, Collection, Hashable, Sequence
 from datetime import UTC, date, datetime
 from functools import partial
 from typing import Any
@@ -283,14 +283,62 @@ def session_goes_on(context: PlanningContext, records: PlanRecords) -> bool:
     # Darks alone have no target and no count, and still follow the plan.
     if context.holds_darks():
         return True
+    return app_run_is_live(records)
+
+
+def app_run_is_live(records: PlanRecords) -> bool:
+    """Say whether this app takes pictures of a planned observation itself.
+
+    Returns
+    -------
+    is_live : `bool`
+        `True` while such a run is under way. It does not take up a change.
+    """
     return any(run_is_live(run) for item in records.observations.values() for run in item.runs if run.is_open)
 
 
-def refuse_change_of_tonight(context: PlanningContext, observation_ids: Collection[str] = ()) -> None:
-    """Refuse to change what tonight's session was sent.
+def _fixed_tonight(context: PlanningContext, records: PlanRecords) -> tuple[set[str], set[str]]:
+    """Find what of tonight's schedule the running night holds on to.
 
-    The telescope was given the order and the exposures at the start, so a
-    change would not reach it.
+    Returns
+    -------
+    current : `set` [`str`]
+        The observations being taken now.
+    begun : `set` [`str`]
+        The observations with pictures.
+    """
+    schedule = records.schedule_for_night(current_night(utc_now()))
+    members = [] if schedule is None else schedule.observation_ids
+    night = context.telescope_night()
+    current = set(night.current_ids or ()) if night is not None else set()
+    if night is not None and not current and night.current_target_id:
+        current = {
+            key
+            for key in members
+            if (item := records.observations.get(key)) and item.target_id == night.current_target_id
+        }
+    reader = observation_reader(context, records)
+    begun = set()
+    for key in members:
+        stored = records.observations.get(key)
+        if stored is None:
+            continue
+        counted = (night.counts or {}).get(key, {}) if night is not None else {}
+        if reader.is_locked(stored) or any((stored.telescope_rows or {}).values()) or any(counted.values()):
+            begun.add(key)
+    return current, begun
+
+
+_SESSION_REFUSAL = "A session is running, so tonight's plan cannot be changed now."
+"""Why a change that a running night cannot take is refused."""
+
+
+def refuse_change_of_tonight(context: PlanningContext, observation_ids: Collection[str] = ()) -> None:
+    """Refuse to change what a running night holds on to.
+
+    A change of a target that the telescope has not begun is sent to it
+    (`~wayfindinglib.Observatory.start`). The one being taken and those with
+    pictures stay as they were sent.
 
     Parameters
     ----------
@@ -303,14 +351,58 @@ def refuse_change_of_tonight(context: PlanningContext, observation_ids: Collecti
     Raises
     ------
     ConflictError
-        While a session goes on.
+        While a session goes on, for what it holds on to.
     """
     records = context.butler.read_plan()
     schedule = records.schedule_for_night(current_night(utc_now()))
     if schedule is None or (observation_ids and not set(observation_ids) & set(schedule.observation_ids)):
         return
-    if session_goes_on(context, records):
-        raise ConflictError("A session is running, so tonight's plan cannot be changed now.")
+    if not session_goes_on(context, records):
+        return
+    if observation_ids and not app_run_is_live(records):
+        current, begun = _fixed_tonight(context, records)
+        if not set(observation_ids) & (current | begun):
+            return
+    raise ConflictError(_SESSION_REFUSAL)
+
+
+def refuse_out_of_order(context: PlanningContext, wanted: Sequence[str]) -> None:
+    """Refuse a new order of tonight that a running night cannot take.
+
+    A target may be added, moved or taken out after the one being taken. Those
+    with pictures keep their order, and nothing comes ahead of the one being
+    taken.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    wanted : `~collections.abc.Sequence` [`str`]
+        The observations of tonight's schedule as they are to be.
+
+    Raises
+    ------
+    ConflictError
+        While a session goes on that cannot take the change.
+    """
+    records = context.butler.read_plan()
+    schedule = records.schedule_for_night(current_night(utc_now()))
+    if schedule is None or not session_goes_on(context, records):
+        return
+    if app_run_is_live(records):
+        raise ConflictError(_SESSION_REFUSAL)
+    current, begun = _fixed_tonight(context, records)
+    fixed = current | begun
+    old, new = schedule.observation_ids, list(wanted)
+    if [key for key in new if key in fixed] != [key for key in old if key in fixed]:
+        raise ConflictError(_SESSION_REFUSAL)
+    # With nothing being taken, the last one with pictures marks the place.
+    holding = [key for key in old if key in (current or fixed)]
+    if not holding:
+        return
+    ahead = set(old[: old.index(holding[-1]) + 1])
+    if any(key not in ahead for key in new[: new.index(holding[-1])]):
+        raise ConflictError(_SESSION_REFUSAL)
 
 
 def observation_reader(context: PlanningContext, records: PlanRecords | None = None) -> ObservationReader:

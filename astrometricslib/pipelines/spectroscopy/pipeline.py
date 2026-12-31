@@ -18,6 +18,7 @@ from typing import Any
 import numpy as np
 from astropy import units as u
 from astropy.coordinates import SkyCoord
+from astropy.time import Time
 
 from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
 from astrometricslib._internal.drivers.driver_set import Drivers
@@ -2256,7 +2257,9 @@ class SpectroscopyPipeline:
             for star in candidate_stars
             if (position := _star_pixel_position(star)[1])[0] is not None and position[1] is not None
         ]
-        self._name_unidentified_stars_locally(candidate_stars)
+        self._name_unidentified_stars_locally(
+            candidate_stars, mid_exposure_time(getattr(image, "header", None))
+        )
         selection = self.select_stars_for_spectra(image, candidate_stars, limit)
         self.last_run_skipped_no_trail_count = selection.skipped_no_trail_count
         self.last_run_skipped_unidentified_count = selection.skipped_unidentified_count
@@ -2295,7 +2298,9 @@ class SpectroscopyPipeline:
         ]
         return [self._star_with_spectrum(res, image) for res in results if "spectrum" in res]
 
-    def _name_unidentified_stars_locally(self, placements: Sequence[Any]) -> None:
+    def _name_unidentified_stars_locally(
+        self, placements: Sequence[Any], observation_time: Time | None = None
+    ) -> None:
         """Give dots no catalog names the catalog data of the local files.
 
         A dot no catalog names may still be stored by its sky position (see
@@ -2313,6 +2318,9 @@ class SpectroscopyPipeline:
         ----------
         placements : `~collections.abc.Sequence`
             The candidate dots.
+        observation_time : `astropy.time.Time`, optional
+            When the spectrum image was taken, so that the catalog stars are
+            looked for where they stood then.
         """
         records: dict[str, StellarObject] = {}
         for placement in placements:
@@ -2325,7 +2333,9 @@ class SpectroscopyPipeline:
             records[placement.star_id] = StellarObject(
                 id=position_id,
                 name=position_id,
-                sky=SkyCoord(right_ascension * u.deg, declination * u.deg, frame="icrs"),
+                sky=SkyCoord(
+                    right_ascension * u.deg, declination * u.deg, frame="icrs", obstime=observation_time
+                ),
             )
         name_position_only_stars_locally(list(records.values()), keep_ids=True)
         for dot_id, record in records.items():

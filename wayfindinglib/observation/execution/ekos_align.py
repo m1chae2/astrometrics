@@ -35,7 +35,7 @@ from wayfindinglib.astronomy.coordinate_transforms import (
 )
 from wayfindinglib.drivers.request_time import keeps_request_time
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
-from wayfindinglib.observation.execution import ekos_session
+from wayfindinglib.observation.execution import ekos_session, play_takeup
 from wayfindinglib.observation.execution.night_darks import (
     darks_of,
 )
@@ -63,6 +63,7 @@ logger = logging.getLogger(__name__)
 
 # Ekos's `AlignState` numbers (KStars 3.8.6, ``kstars/ekos/ekos.h``).
 _COMPLETE = 1
+_FAILED = 2
 _ABORTED = 3
 _BUSY = frozenset({4, 5, 6, 7, 8})
 """Working, solved, syncing, slewing or rotating."""
@@ -70,6 +71,12 @@ _BUSY = frozenset({4, 5, 6, 7, 8})
 _SLEW_TO_TARGET = 1
 """Ekos's number for "after a solve, sync and slew to the target". A night
 sets it too, and Ekos does not store it."""
+
+_SOLVE_ONLY = 2
+"""Ekos's number for "solve and do nothing more"."""
+
+_CHECK_SECONDS = 90.0
+"""The longest one picture without a slew may take."""
 
 _OPTIONS = ("/KStars", "org.kde.kstars")
 _ACCURACY_OPTION = "AlignAccuracyThreshold"
@@ -133,6 +140,10 @@ def center(
 
     Notes
     -----
+    With a play of the mount's gears set, it is taken up after the last slew,
+    and one more picture shows that the telescope did not move
+    (`play_takeup`). When it did, the target is centered again.
+
     It raises `ConflictError` with what to do first, `PermissionDeniedError`
     in monitor mode, `UnsafeMotionError` when the slew is not known to be safe
     and `ExternalServiceError` when the telescope computer does not answer.
@@ -157,12 +168,38 @@ def center(
     alignment = _Alignment(context, transport, position, getattr(destination, "id", None), stops_before)
     if alignment.is_stopped():
         return
-    hardware_operations.slew(context, position, solar_filter=solar_filter)
-    hardware_operations.wait_for_slew_end(context, stops_before=stops_before)
-    time.sleep(_SETTLE_SECONDS)
-    is_centered = alignment.run(max_iterations or context.correction_config.alignment_iteration_limit)
+    # Before the slew: how much to take up is worked out from the slews.
+    take_up = play_takeup.CenteringTakeUp.start(context, transport)
+    try:
+        hardware_operations.slew(context, position, solar_filter=solar_filter)
+        hardware_operations.wait_for_slew_end(context, stops_before=stops_before)
+        time.sleep(_SETTLE_SECONDS)
+        tries = max_iterations or context.correction_config.alignment_iteration_limit
+        is_centered = alignment.run(tries)
+        if take_up is not None and is_centered and not alignment.is_stopped():
+            is_centered = _take_up_play(alignment, take_up, tries)
+    finally:
+        if take_up is not None:
+            take_up.end()
     if not is_centered and not alignment.is_stopped():
         raise HardwareError("Ekos could not center the target.")
+
+
+def _take_up_play(alignment: _Alignment, take_up: play_takeup.CenteringTakeUp, tries: int) -> bool:
+    """Take up the mount's play, and see that the telescope did not move.
+
+    Returns
+    -------
+    is_centered : `bool`
+        Whether the target is centered afterwards, as far as known.
+    """
+    if not take_up.take_up():
+        return True
+    error_arcsec = alignment.look()
+    if error_arcsec is None or error_arcsec <= take_up.limit_arcsec:
+        return True
+    take_up.give_up(f"the picture after the take-up was {error_arcsec:.0f} arcsec off")
+    return alignment.run(alignment.tried + tries)
 
 
 class _Alignment:
@@ -311,6 +348,45 @@ class _Alignment:
                 self._fail("Ekos did not finish in time")
                 return False
             self._wait()
+
+    def look(self) -> float | None:
+        """Take one picture without a slew, and give how far off it points.
+
+        Ekos is then set back to slewing to the target, as it was.
+
+        Returns
+        -------
+        error_arcsec : `float` or `None`
+            `None` when nothing was solved, or the mount was stopped.
+        """
+        old = _solution(self.transport.run([ask(ALIGN, "getSolutionResult")])[0].value)
+        started = self.transport.run([
+            ask(ALIGN, "setSolverAction", "i", str(_SOLVE_ONLY)),
+            ask(ALIGN, "captureAndSolve"),
+        ])[-1]
+        try:
+            if started.value is not True:
+                return None
+            was_busy = False
+            end = time.monotonic() + _CHECK_SECONDS
+            while time.monotonic() < end and not self.is_stopped():
+                self._wait()
+                status, solution = self.transport.run([
+                    read_property(ALIGN, "status"),
+                    ask(ALIGN, "getSolutionResult"),
+                ])
+                found = _solution(solution.value)
+                was_busy = was_busy or (status.ok and status.value in _BUSY)
+                # A solution can equal the one before, to the last digit.
+                is_new = found is not None and (was_busy or found != old)
+                if status.ok and status.value == _COMPLETE and is_new:
+                    return self._error_of(found)
+                if status.ok and status.value in (_FAILED, _ABORTED):
+                    return None
+            _abort(self.transport)
+            return None
+        finally:
+            self.transport.run([ask(ALIGN, "setSolverAction", "i", str(_SLEW_TO_TARGET))])
 
     def _error_of(self, found: SkyPosition) -> float:
         """Give how far a picture is from the target.

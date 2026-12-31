@@ -150,6 +150,8 @@ class PlanService:
         """Set by the session: by exposure, the darks it has seen taken
         tonight, which are counted before they are downloaded."""
         self.night_end_live: Callable[[], tuple[datetime, float] | None] = lambda: None
+        # Gives a running night what was changed, in its own time.
+        self.tonight_changed: Callable[[], None] = lambda: None
         """Set by the session: when what is under way ends, worked out from the
         picture being taken, and that picture's length in seconds."""
         # The Moon of each night in `_nights`, and each target's sky tonight.
@@ -804,9 +806,11 @@ class PlanService:
         if delete:
             observations.delete(observation)
             self._announce_observation(observation, "deleted")
+            self.tonight_changed()
             return label_observation(observation)
         observation = observations.update(observation, **changes)
         self._announce_observation(observation, status or "edited")
+        self.tonight_changed()
         return label_observation(observation)
 
     def add_to_tonight(self, observation_id: str) -> ObservationSchedule:
@@ -837,6 +841,7 @@ class PlanService:
             schedule = schedules.update(current, observations=[*current.observations, observation])
         self._announce_schedule(schedule, "observations_changed")
         self._announce_observation(schedule.observations[-1], "planned")
+        self.tonight_changed()
         return self._as_the_apps_read(schedule)
 
     def arrange_schedule(self) -> ObservationSchedule:
@@ -915,7 +920,18 @@ class PlanService:
         self._announce_schedule(changed, "observations_changed")
         for key in members.keys() - set(kept):
             self._announce_observation(members[key], "edited")
+        if night == tonight:
+            self.tonight_changed()
         return self._as_the_apps_read(changed)
+
+    def note_sent(self) -> None:
+        """Have the screens read tonight again once the telescope got the plan.
+
+        Sending marks what is new on the telescope, which changes its revision.
+        """
+        schedule = self._tonight()
+        if schedule is not None and schedule.observations:
+            self._announce_observation(schedule.observations[-1], "edited")
 
     def _announce_schedule(self, schedule: ObservationSchedule, change: str) -> None:
         """Announce one successful write of a schedule.

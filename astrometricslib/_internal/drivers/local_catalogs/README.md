@@ -18,6 +18,8 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 | `hipparcos_stars.py` | Bright stars from the Hipparcos catalog (VizieR I/239) |
 | `bright_star_names.py` | Names from the Yale Bright Star Catalog (VizieR V/50) |
 | `catalog_files.py` | Says where each file comes from, and downloads and checks it |
+| `gaia_catalog.py` | Keeps and reads the Gaia stars to magnitude 18, which are read before any stored or online Gaia answer |
+| `gaia_download.py` | Downloads that catalog from the Space Telescope Science Institute's public copy of Gaia |
 | `status.py` | Says which catalogs are present |
 | `sky_index.py`, `column_cache.py` | Find stars near a position quickly. The saved search files are safe to delete |
 
@@ -28,7 +30,14 @@ build/linux/setup_offline_catalogs.sh           # download what is missing
 build/linux/setup_offline_catalogs.sh --check   # only report
 ```
 
-On Windows the setup script does this. To download one catalog again, use the Python script directly:
+On Windows the setup script does this. The Gaia catalog is large, so it is downloaded only when asked for:
+
+```bash
+build/linux/setup_offline_catalogs.sh --gaia           # download, or go on after a stop
+build/linux/setup_offline_catalogs.sh --gaia --check   # only report
+```
+
+Its download needs the Python package `pyarrow`, which must stay out of the app's environment, so the script runs it in a temporary one. Reading the catalog does not need it. To download one catalog again, use the Python script directly:
 
 ```bash
 .venv/bin/python -m astrometricslib.scripts.set_up_offline_catalogs --only vsx --force

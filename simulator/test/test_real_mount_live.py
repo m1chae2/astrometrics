@@ -267,7 +267,9 @@ def test_the_buttons_work_until_ekos_flips(ready: World) -> None:
     write_flip_option(ready.config_path.parent / "wayfinding", FlipOption(is_on=True, offset_deg=10.0))
     mount = ready.wayfinder.observatory.mount
     ready.slew(-0.1, 40.0)
-    ready.raw("TELESCOPE_SLEW_RATE", "8x")
+    # 65 times the sky. "8x" is 605 times, and the mount then coasts
+    # 1.7 degrees after the stop, past the limit below.
+    ready.raw("TELESCOPE_SLEW_RATE", "6x")
     mount.move("west")
     wait_until(lambda: hours_past_meridian(ready.listener.positions[-1][1]) > 0.42, 60.0)
     mount.move("west", start=False)
@@ -398,6 +400,12 @@ def test_only_the_newest_sync_counts(ready: World) -> None:
         """
         return round(float(support.read_property(ready.port, f"{REAL_MOUNT}.ALIGNCOUNT.ALIGNCOUNT_POINTS")))
 
+    # The tests before share the driver and leave their syncs: start from its
+    # own way of keeping them, with an empty list.
+    support.set_property(ready.port, f"{REAL_MOUNT}.ALIGNSYNCMODE.ALIGNAPPENDSYNC=On")
+    support.set_property(ready.port, f"{REAL_MOUNT}.ALIGNLIST.ALIGNLISTCLEAR=On")
+    wait_until(lambda: ready.switch("ALIGNSYNCMODE")["ALIGNAPPENDSYNC"] and points() == 0, 5.0)
+
     observatory.mount._sync(sky_position(-3.0, 40.5))
     wait_until(lambda: points() == 1, 5.0)
     before = steps(ready)
@@ -421,6 +429,9 @@ def test_only_the_newest_sync_counts(ready: World) -> None:
 
 def test_a_slew_that_a_guide_pulse_keeps_from_ending_is_ended(ready: World) -> None:
     """The pulse ends after a very short slew, so the driver tracks again."""
+    driver = ready.wayfinder.observatory._context.driver
+    # An earlier test's stop is kept: only a new one counts here.
+    stopped_before = driver.last_safety_stop()
     _at, ra_hours, dec_deg = ready.listener.positions[-1][:3]
     support.set_property(ready.port, f"{REAL_MOUNT}.TELESCOPE_TIMED_GUIDE_WE.TIMED_GUIDE_W=3000")
     time.sleep(1.0)
@@ -436,4 +447,4 @@ def test_a_slew_that_a_guide_pulse_keeps_from_ending_is_ended(ready: World) -> N
     before = steps(ready)
     time.sleep(5.0)
     assert steps(ready)[0] - before[0] == pytest.approx(5.0 * 42.1, abs=60.0)
-    assert ready.wayfinder.observatory._context.driver.last_safety_stop() is None
+    assert driver.last_safety_stop() == stopped_before

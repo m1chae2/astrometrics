@@ -18,7 +18,7 @@ do not hold.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from astropy.coordinates import SkyCoord
@@ -30,7 +30,7 @@ from astrometricslib.pipelines.shared import target_records
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["look_up_new_target", "resolve_name"]
+__all__ = ["look_up_new_target", "look_up_on_disk", "resolve_name"]
 
 
 def _target_resolution(catalog: Any, name: str) -> Resolution | None:
@@ -196,6 +196,24 @@ def _offline_object(name: str) -> Any:
         if found is not None:
             return found
     return None
+
+
+def look_up_on_disk(names: Iterable[str]) -> list[tuple[str, Any]]:
+    """Give the names the catalogs on the disk hold, with their objects.
+
+    Parameters
+    ----------
+    names : `Iterable` [`str`]
+        The names to look up.
+
+    Returns
+    -------
+    found : `list` [`tuple`]
+        Each name that is held, with its `OpenNgcObject`, `IauStarName` or
+        `BrightStar`, in the order given.
+    """
+    hits = ((name, _offline_object(name)) for name in names)
+    return [(name, hit) for name, hit in hits if hit is not None]
 
 
 def look_up_new_target(

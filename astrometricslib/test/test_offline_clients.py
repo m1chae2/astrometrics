@@ -108,7 +108,6 @@ def test_gaia_reddening_refuses_as_an_external_service_error() -> None:
         driver.get_reddening(4472832130942575872)
     with pytest.raises(ExternalServiceError, match="sends nothing off"):
         driver.prefetch_reddening([4472832130942575872])
-    assert driver._consecutive_failures == 0
 
 
 def test_the_online_plate_solver_is_not_asked() -> None:

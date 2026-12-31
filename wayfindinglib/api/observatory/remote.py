@@ -153,7 +153,8 @@ class RemoteControl(ControlChild):
         """Bring the guide and Ekos logs into the library's database.
 
         Downloads the new guide logs and Ekos analyze logs, then stores the
-        guiding samples and one session record per analyze file. Safe to
+        guiding samples and one session record per analyze file, and how the
+        telescope computer and its power did each night. Safe to
         repeat: a second run leaves the same data, and nothing is deleted.
         It does not refit the mount's periodic error model.
 

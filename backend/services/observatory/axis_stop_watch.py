@@ -45,8 +45,10 @@ SLIDE_SHARE_RANGE = (0.5, 1.5)
 """How far from the speed of the sky a slide may be, as a share of it. The
 guider's own corrections take off up to about 0.4."""
 
-SLIDE_INTERVALS = 3
-"""Readings in a row, after the first, that must slide the same way."""
+SLIDE_INTERVALS = 2
+"""Readings in a row, after the first, that must slide the same way. Far from
+the pole the guider loses a sliding star after about two, so more would be
+missed; 13 hours of recorded guiding gave no other such run of two."""
 
 LONGEST_GAP_SECONDS = 15.0
 """Two readings further apart than this do not show a speed."""
@@ -222,6 +224,8 @@ class AxisStopWatch:
         self._came_at = 0.0
         # Readings up to this one belong to a time that is over.
         self._over = 0.0
+        # Readings up to this one are upset by an RA axis that stood.
+        self._upset = 0.0
         # By axis: the alert, and the newest reading when it was raised.
         self._stops: dict[str, tuple[SystemAlert, float]] = {}
         # By axis: when the star followed again.
@@ -266,11 +270,17 @@ class AxisStopWatch:
                 if _follows(axis, since_then, sky_speed):
                     del self._stops[axis]
                     self._followed_at[axis] = now
+                    if axis == "RA":
+                        self._upset = self._newest
                 continue
             if axis == "RA":
                 start = _slide_start(readings, sky_speed) if is_told_by_ra else None
+            elif "RA" in self._stops:
+                # A star that slides away spoils every correction: DEC is
+                # judged again from the readings after RA follows.
+                start = None
             else:
-                start = _dec_stuck_start(readings)
+                start = _dec_stuck_start([item for item in readings if item.time > self._upset])
             if start is None:
                 continue
             began = now - (self._newest - start)

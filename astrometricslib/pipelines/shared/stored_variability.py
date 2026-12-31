@@ -13,7 +13,9 @@ the library's stored catalog answers (see ``drivers/catalog_cache.py``):
   through the stored sky tiles the backfill script uses
   (`variable_star_catalogs`), live only for a tile that was never stored or is
   past its lifetime.
-- Gaia answers come through those stored sky tiles in the same way.
+- Gaia answers come from the downloaded Gaia catalog's variability flag
+  (no request). A star that catalog does not hold is asked through those
+  stored sky tiles in the same way.
 - SIMBAD types come from the stored SIMBAD tiles of the field, matched by
   position. They are read from the store only, because the astrometry step
   that names the stars is what asks SIMBAD.
@@ -46,11 +48,15 @@ from astropy.coordinates import SkyCoord
 from astropy.table import vstack
 
 from astrometricslib._internal.drivers import outside_services
+from astrometricslib._internal.drivers.local_catalogs import gaia_catalog
 from astrometricslib._internal.drivers.local_catalogs.vsx_variables import get_vsx_catalog
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.foundation.service_run import service_run
 from astrometricslib.models.catalog_values import CatalogVariability, VsxEntry
 from astrometricslib.models.known_variability import (
+    GAIA_VARIABLE_FLAG,
+    NO_GAIA_MATCH,
     NOT_IN_VSX,
     KnownVariability,
     catalogs_consulted,
@@ -90,7 +96,7 @@ logger = logging.getLogger(__name__)
 
 
 # The longest one astrometry run may wait on VizieR for the variability fill
-# in all: every request, its other server and its tiles count. On Navi
+# in all: every request and its tiles count. On Navi
 # (2026-12-16) the fill spent 96 s on two failed VizieR questions: VSX got a
 # server error after 60 s, then Gaia variability failed after 36 s. A chosen
 # limit, not a measured one: about one slow field question. Past it the blank
@@ -314,8 +320,37 @@ def _vsx_entry(vsx_type: str, listed: Any | None) -> VsxEntry:
     )
 
 
+def _fill_gaia_from_downloaded_catalog(
+    stars: Sequence[StellarObject], report: VariabilityFillReport
+) -> list[StellarObject]:
+    """Fill Gaia's answer from the downloaded catalog's variability flag.
+
+    Parameters
+    ----------
+    stars : `Sequence` [`StellarObject`]
+        Stars with a Gaia source number and no Gaia answer; changed in place.
+    report : `VariabilityFillReport`
+        Receives the count.
+
+    Returns
+    -------
+    unanswered : `list` [`StellarObject`]
+        The stars the downloaded catalog does not hold.
+    """
+    numbers = [int(star.catalog.gaia_source_id) for star in stars]  # type: ignore[union-attr,arg-type]
+    flagged = {found.source_id: found.variable for found in gaia_catalog.stars_by_source_id(numbers)}
+    unanswered = []
+    for star, number in zip(stars, numbers, strict=True):
+        if number not in flagged:
+            unanswered.append(star)
+            continue
+        _store_answers(star, gaia_flag=GAIA_VARIABLE_FLAG if flagged[number] else NO_GAIA_MATCH)
+    report.filled["Gaia DR3"] += len(stars) - len(unanswered)
+    return unanswered
+
+
 def _fill_vsx_and_gaia(stars: Sequence[StellarObject], report: VariabilityFillReport) -> None:
-    """Fill the blank VSX and Gaia answers from the stored tiles.
+    """Fill the blank VSX and Gaia answers from the stored catalogs.
 
     Parameters
     ----------
@@ -328,6 +363,8 @@ def _fill_vsx_and_gaia(stars: Sequence[StellarObject], report: VariabilityFillRe
     named = [s for s in stars if s.catalog is not None and stored_position_degrees(s) is not None]
     need_vsx = [s for s in named if not _answers_of(s)[3]]
     need_gaia = [s for s in named if _answers_of(s)[1] is None and s.catalog.gaia_source_id]
+    if need_gaia:
+        need_gaia = _fill_gaia_from_downloaded_catalog(need_gaia, report)
     # The downloaded VSX file answers first; VizieR is asked only when the file
     # is not on the disk.
     local_vsx = open_optional_catalog("VSX", lambda folder: get_vsx_catalog(), None) if need_vsx else None
@@ -424,6 +461,7 @@ def _fill_simbad(stars: Sequence[StellarObject], simbad: Any, report: Variabilit
                 report.filled["SIMBAD"] += 1
 
 
+@service_run()
 def fill_known_variability(stars: Sequence[StellarObject], simbad: Any = None) -> VariabilityFillReport:
     """Fill each star's blank catalog answers from the stored catalog answers.
 

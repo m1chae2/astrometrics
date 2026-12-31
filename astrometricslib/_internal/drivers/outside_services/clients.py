@@ -4,7 +4,7 @@ Description: Every client that sends a request to an outside computer is
 imported and built here: astroquery's SIMBAD, VizieR, Gaia archive, SkyBoT and
 Astrometry.net classes, and the URL opener for downloads and for the
 Open-Meteo cloud forecast. Each function below
-asks one question through `call_service`, so the rate limit, the back-off, the
+asks one question through `call_service`, so the rate limit, the one try, the
 server choice and the counters apply to it. No other module of
 `astrometricslib` or `wayfindinglib` may import a network client; a test
 (``test_outside_services_enforcement.py``) and the import-linter contract
@@ -21,6 +21,7 @@ region question never makes a name lookup wait.
 import json
 import re
 import socket
+import threading
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -30,9 +31,11 @@ from http.client import HTTPException
 from typing import Any
 
 import astropy.units as u
+import requests
 from astropy.coordinates import SkyCoord
 from astropy.table import Table
 
+from astrometricslib._internal.drivers.outside_services.failures import NotATableError
 from astrometricslib._internal.drivers.outside_services.gateway import (
     call_service,
     run_with_deadline,
@@ -42,6 +45,7 @@ from astrometricslib._internal.drivers.outside_services.services import (
     ASTROMETRY_NET,
     DOWNLOADS,
     ESA_GAIA,
+    GAIA_CATALOG_COPY,
     OPEN_METEO,
     SIMBAD,
     SIMBAD_REGION_TIMEOUT_SECONDS,
@@ -296,7 +300,13 @@ def vizier_query_region(
     -------
     results : `astroquery.utils.TableList`
         The answer: one table for each catalog asked.
+
+    Notes
+    -----
+    A reply that is not a table (a web page while the server is down) raises
+    `NotATableError`, and VizieR is not asked again in the run.
     """
+    from astroquery.exceptions import TableParseError
     from astroquery.vizier import Vizier
 
     def ask(host: str) -> Any:
@@ -315,6 +325,11 @@ def vizier_query_region(
             -------
             results : `astroquery.utils.TableList`
                 The answer.
+
+            Raises
+            ------
+            NotATableError
+                If the reply was not a table.
             """
             vizier = Vizier(
                 columns=columns,
@@ -323,7 +338,20 @@ def vizier_query_region(
                 timeout=limit_seconds,
                 vizier_server=host,
             )
-            return vizier.query_region(center, radius=radius_degrees * u.deg, catalog=catalog)
+            # astroquery's own reply cache is off: it also keeps error pages,
+            # and would give one back for a week without asking the server.
+            try:
+                found = vizier.query_region(
+                    center, radius=radius_degrees * u.deg, catalog=catalog, cache=False
+                )
+            except TableParseError as error:
+                raise NotATableError(
+                    f"VizieR's reply could not be read as a table: {str(error)[:200]}"
+                ) from error
+            # For a reply that is no table, astroquery gives None or text.
+            if found is None or isinstance(found, str):
+                raise NotATableError("VizieR answered with a web page instead of data.")
+            return found
 
         return run_within_budget(VIZIER, timeout_seconds, send)
 
@@ -371,16 +399,16 @@ def gaia_archive_query(
         By default it is a synchronous job.
     deadline_seconds : `float`, optional
         Stop waiting after this long. The deadline is kept inside the gateway
-        call, so a hang counts as a timeout: the gateway pauses the archive
-        at once, and the next query fails with no network use. Without it the
-        query waits as long as astroquery does.
+        call, so a hang counts as a timeout: the run's next query to the
+        archive fails with no network use. Without it the query waits as long
+        as astroquery does.
 
     Returns
     -------
     table : `astropy.table.Table`
         The rows. When the archive answers with a web page or an empty
-        reply instead of a table (it does while it is down), an
-        `ExternalServiceError` saying so is raised.
+        reply instead of a table (it does while it is down), a
+        `NotATableError` saying so is raised and the archive is paused.
     """
 
     def ask(host: str) -> Table:
@@ -393,7 +421,7 @@ def gaia_archive_query(
 
         Raises
         ------
-        ExternalServiceError
+        NotATableError
             If the reply was not a table.
         ValueError
             If the reply was a table that could not be read.
@@ -417,7 +445,7 @@ def gaia_archive_query(
         except ValueError as error:
             if not _reply_was_not_a_table(error):
                 raise
-            raise ExternalServiceError(
+            raise NotATableError(
                 "The Gaia archive answered with a web page instead of data "
                 f"(the archive is probably down; the reply could not be read: {error})"
             ) from error
@@ -497,7 +525,7 @@ def get_gaia_archive() -> GaiaArchive:
     """Give the connection to the ESA Gaia archive.
 
     Every query passes through the gateway, so the archive's rate limit and
-    its pause after repeated trouble apply.
+    its one try in a run apply.
 
     Returns
     -------
@@ -623,6 +651,62 @@ def open_download(url: str, *, timeout_seconds: float | None = None) -> Any:
     )
 
 
+# One kept-open connection per thread, so that the many small reads of one
+# catalog download do not each open a new one.
+_catalog_copy_connections = threading.local()
+
+
+def read_gaia_catalog_copy(url: str, byte_range: tuple[int, int] | None = None) -> bytes:
+    """Read a file, or some bytes of it, from STScI's public copy of Gaia.
+
+    Parameters
+    ----------
+    url : `str`
+        An ``https://`` address on the copy's host.
+    byte_range : `tuple` [`int`, `int`], optional
+        The first and the last byte wanted (both counted). Default: the whole
+        reply.
+
+    Returns
+    -------
+    content : `bytes`
+        The bytes asked for.
+
+    Raises
+    ------
+    ExternalServiceError
+        If the server did not send the bytes asked for.
+    """
+    headers = {} if byte_range is None else {"Range": f"bytes={byte_range[0]}-{byte_range[1]}"}
+
+    def ask(_host: str) -> tuple[int, bytes]:
+        """Send the request on this thread's connection.
+
+        Returns
+        -------
+        status, content : `tuple` [`int`, `bytes`]
+            The reply's status, which is not an error, and its bytes.
+        """
+        session = getattr(_catalog_copy_connections, "session", None)
+        if session is None:
+            session = _catalog_copy_connections.session = requests.Session()
+        timeout = GAIA_CATALOG_COPY.timeout_seconds
+        with session.get(url, headers=headers, timeout=timeout, stream=True) as response:
+            response.raise_for_status()
+            # Large pieces: `response.content` reads 10 kB at a time, which
+            # costs much more processor time.
+            return response.status_code, b"".join(response.iter_content(chunk_size=1 << 20))
+
+    status, content = call_service(GAIA_CATALOG_COPY, ask, not_found_is_answer=True)
+    if byte_range is not None:
+        wanted = byte_range[1] - byte_range[0] + 1
+        if status != 206 or len(content) != wanted:
+            raise ExternalServiceError(
+                f"{GAIA_CATALOG_COPY.name} sent {len(content)} bytes where {wanted} were asked for."
+            )
+    return content
+
+
 def get_cloud_cover(
     latitude_deg: float, longitude_deg: float, *, days: int
 ) -> list[tuple[datetime, float | None]]:
@@ -689,9 +773,9 @@ def get_cloud_cover(
 def check_siril_gaia_catalog_server() -> None:
     """Prove that the server Siril asks for Gaia stars answers.
 
-    Opens a TCP connection to the server and closes it at once. A timeout
-    pauses the host for every process, so later calls raise
-    `ServicePausedError` without sending anything. An offline launch raises
+    Opens a TCP connection to the server and closes it at once. After a
+    failure, later calls of the same run raise `ServicePausedError` without
+    sending anything. An offline launch raises
     `OfflineModeError`, and a failed or timed-out connection raises `OSError`.
     """
 

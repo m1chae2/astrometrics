@@ -46,7 +46,11 @@ from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.plate_solution import PlateSolution
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import SourceDetector
-from astrometricslib.pipelines.astrometry.processing.catalog_matching import label_saturated_cores
+from astrometricslib.pipelines.astrometry.processing.catalog_matching import (
+    ADDED_CORE_STAR,
+    keep_bright_star_detections,
+    label_saturated_cores,
+)
 from astrometricslib.pipelines.astrometry.processing.detection_widths import measure_detection_widths
 from astrometricslib.pipelines.astrometry.processing.gaia_depth import (
     GaiaDepthPrediction,
@@ -86,10 +90,10 @@ logger = logging.getLogger(__name__)
 
 # --- Gaia connection health -------------------------------------------------
 #
-# When a Gaia service keeps failing, the outside-service gateway pauses its
-# host (see `_internal/drivers/outside_services`), and every later tile
-# request fails at once with no network use. The pause is shared by every
-# process and ends on its own. This run only records that it happened (see
+# When a Gaia service fails, the outside-service gateway asks it no more in
+# the run (see `_internal/drivers/outside_services`), and every later tile
+# request fails at once with no network use. A later run tries once again.
+# This run only records that it happened (see
 # `_GaiaRunState.circuit_open`), so the quality summary can say so. Locally
 # cached Gaia data is still used; SIMBAD identification is unaffected.
 
@@ -339,6 +343,53 @@ class StarIdentifier(PlateSolutionSteps):
             stellar_objects.append(obj)
         return stellar_objects
 
+    def _keep_bright_stars(
+        self, report: PointSourceReport | None, wcs: WCS, width: int, height: int, is_color_frame: bool
+    ) -> None:
+        """Put back the dropped detections that a bright catalog star sits on.
+
+        The point-source test runs before the field is solved, so it cannot
+        know that a detection is a bright star's (see
+        `keep_bright_star_detections`). The ones that come back join the run's
+        stars, ahead of the others, and the viewing list saved for the stack.
+
+        Parameters
+        ----------
+        report : `PointSourceReport` or `None`
+            What the test did to the run's list.
+        wcs : `astropy.wcs.WCS`
+            The solved sky map.
+        width, height : `int`
+            The image's size.
+        is_color_frame : `bool`
+            Whether the image was a color frame.
+        """
+        if not isinstance(report, PointSourceReport):
+            return
+        epoch = self._picture_epoch()
+        folder = self.local_catalog_folder
+        viewing = self.viewing_stars
+        if viewing is not None:
+            viewing.sources, _ = keep_bright_star_detections(
+                viewing.sources, viewing.report, wcs, width, height, folder, epoch
+            )
+        self.detected_unique_sources, returned = keep_bright_star_detections(
+            self.detected_unique_sources, report, wcs, width, height, folder, epoch
+        )
+        if not returned:
+            return
+        self._measure_widths(returned, is_color_frame)
+        first_free = len(self._sources_by_star) + 1
+        added = self._build_stellar_objects_from_sources(returned)
+        # Placeholder names that no other star of this image holds.
+        for number, star in enumerate(added, start=first_free):
+            star.id = star.name = f"Star_{number}"
+        self.stellar_objects[:0] = added
+        self.sources_detected = len(self.detected_unique_sources)
+        self.extended_detections_dropped_count = len(report.dropped)
+        if not report.dropped and FLAG_EXTENDED_DETECTIONS_DROPPED in self.astrometry_flags:
+            self.astrometry_flags.remove(FLAG_EXTENDED_DETECTIONS_DROPPED)
+
     def _measure_widths(self, unique_sources: list[dict], is_color_frame: bool) -> None:
         """Give each detection its width in pixels, for the detections table.
 
@@ -369,6 +420,8 @@ class StarIdentifier(PlateSolutionSteps):
         position, named by the star's id as it is now. When two stars have
         the same id (two detections the catalogs named as one star), the
         brighter detection keeps the row, so the table has one row per star.
+        A star added at the middle of a clipped core keeps its row over any
+        detection, and its flux and width are NaN.
 
         Parameters
         ----------
@@ -384,6 +437,7 @@ class StarIdentifier(PlateSolutionSteps):
             NaN when it could not be measured).
         """
         best: dict[str, tuple[float, float, float, float, float]] = {}
+        core_ids: set[str] = set()
         for star in stellar_objects:
             source = self._source_of(star)
             x = source.get("xcentroid", source.get("x_centroid"))
@@ -400,6 +454,12 @@ class StarIdentifier(PlateSolutionSteps):
                 float("nan") if radius is None else float(radius),
                 float("nan") if width is None else float(width),
             )
+            if star.id in core_ids:
+                continue
+            if source.get(ADDED_CORE_STAR):
+                core_ids.add(star.id)
+                best[star.id] = row
+                continue
             kept = best.get(star.id)
             if kept is None or (math.isfinite(row[2]) and (not math.isfinite(kept[2]) or row[2] > kept[2])):
                 best[star.id] = row
@@ -773,6 +833,7 @@ class StarIdentifier(PlateSolutionSteps):
                     record_plate_scale(wcs)
                     if solve_only:
                         return self.stellar_objects, wcs, self.detections
+                    self._keep_bright_stars(report, wcs, w, h, is_color_frame)
                     step(0.55, "Checking the solution against Gaia")
                     self._measure_wcs_against_gaia(wcs, all_detected_sources, h, w)
                     step(0.7, "Naming the stars with SIMBAD and Gaia")

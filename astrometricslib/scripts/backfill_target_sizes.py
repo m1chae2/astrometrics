@@ -41,7 +41,6 @@ from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.target import Target, TargetCatalogValues
 from astrometricslib.pipelines.shared.simbad_object_types import (
-    CONSECUTIVE_FAILURE_LIMIT,
     TARGETS_PER_REQUEST,
     index_rows_by_name,
     name_variants,
@@ -250,7 +249,6 @@ def run_size_backfill(
     ]
     report.candidates = len(chosen)
     log(f"{len(chosen)} target(s) to look up.")
-    consecutive_failures = 0
     for start in range(0, len(chosen), TARGETS_PER_REQUEST):
         batch = chosen[start : start + TARGETS_PER_REQUEST]
         names = [name for target in batch for name in names_to_try(target)]
@@ -258,14 +256,9 @@ def run_size_backfill(
             rows = index_rows_by_name(simbad_driver.query_tap(build_size_query(names)))
         except ExternalServiceError as error:
             report.failed_requests += 1
-            consecutive_failures += 1
-            log(f"  request failed ({error}); {len(batch)} target(s) left for a later run.")
-            if consecutive_failures >= CONSECUTIVE_FAILURE_LIMIT:
-                log("SIMBAD seems to be unreachable; stopping.")
-                report.stopped_early = True
-                return report
-            continue
-        consecutive_failures = 0
+            log(f"  request failed ({error}); the rest is left for a later run.")
+            report.stopped_early = True
+            return report
         to_save = []
         for target in batch:
             outcome, size = decide_size(target, rows)

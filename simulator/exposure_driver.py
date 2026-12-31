@@ -79,7 +79,8 @@ from simulator.focus_drift import FALLBACK_STEPS_PER_C, FocusDrift, FocusDriftSe
 from simulator.frame_source import FrameSource
 from simulator.goto_scatter import GotoScatter, GotoScatterSettings
 from simulator.guide_log_replay import ReplayItem, load_replay_items, render_line, replay
-from simulator.mount_driver import POLLING_MS, REAL_MOUNT, connection_settings
+from simulator.motor_controller import read_hidden_steps
+from simulator.mount_driver import POLLING_MS, REAL_MOUNT, connection_settings, hidden_steps_file
 from simulator.mount_pointing import SMALLEST_STEP_COUNT, MountPointing
 from simulator.trouble import Trouble
 
@@ -496,7 +497,13 @@ class ExposureDriver:
         self.focus_drift = FocusDrift(focus_drift, self._get, self._set) if focus_drift else None
         self.go_to_scatter: GotoScatter | MountPointing | None = None
         if mount_root is not None:
-            self.go_to_scatter = MountPointing(self._get_all, self._set, go_to_scatter, trouble)
+            self.go_to_scatter = MountPointing(
+                self._get_all,
+                self._set,
+                go_to_scatter,
+                trouble,
+                hidden=functools.partial(read_hidden_steps, hidden_steps_file(mount_root)),
+            )
         elif go_to_scatter:
             self.go_to_scatter = GotoScatter(go_to_scatter, self._get, self._set)
         self._resolved_position: tuple[float, float] | None = None

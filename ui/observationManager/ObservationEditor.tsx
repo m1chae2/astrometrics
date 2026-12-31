@@ -176,9 +176,9 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
     };
 
     const hasPictures = !!edited?.is_plan_fixed;
-    // What was sent to the telescope at the start of a session cannot change.
-    const isSent = !!edited && isTonight && isSessionRunning;
-    const isFixed = hasPictures || isSent;
+    /** A target of tonight while a session runs: only its exposures can change, until the telescope begins it. */
+    const isInSession = isTonight && isSessionRunning;
+    const isFixed = hasPictures || (isInSession && edited?.status === 'running');
     /** The one the telescope is on: it shows its rows and nothing to press. */
     const isBeingTaken = edited?.status === 'running';
 
@@ -204,9 +204,6 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
                 className={edited && isTonight && onSaveNote
                     ? 'target-planner__planner target-planner__planner--noted' : 'target-planner__planner'}
             >
-                        {isSent && !hasPictures && !isBeingTaken && (
-                            <p className="screen-reader-only">A session is running, so the plan cannot change.</p>
-                        )}
                         {edited && isFixed && requests.length > 0 && (
                             <ExposureTable rows={requests} target={edited.target_id} />
                         )}
@@ -224,13 +221,15 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
                                             onChange={onChangeTiming}
                                         />
                                     )}
-                                    <DitherSettings
-                                        enabled={dither.enabled}
-                                        everyN={dither.everyN}
-                                        scale={dither.pixels}
-                                        onChange={(enabled, everyNFrames, pixels) =>
-                                            onChangeDither({ enabled, every_n_frames: everyNFrames, pixels })}
-                                    />
+                                    {!isInSession && (
+                                        <DitherSettings
+                                            enabled={dither.enabled}
+                                            everyN={dither.everyN}
+                                            scale={dither.pixels}
+                                            onChange={(enabled, everyNFrames, pixels) =>
+                                                onChangeDither({ enabled, every_n_frames: everyNFrames, pixels })}
+                                        />
+                                    )}
                                     {!isSessionRunning && onSetExposures && offersDarks && (
                                         <Checkbox
                                             size="compact"
@@ -271,7 +270,7 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
                                 target={edited.target_id}
                                 note={edited.notes ?? ''}
                                 reason={edited.suggestion?.reason}
-                                readOnly={isSent}
+                                readOnly={isInSession}
                                 onSave={(note) => onSaveNote(edited, note)}
                             />
                         )}
@@ -279,7 +278,7 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
             {beside}
             </div>
             <ImageRow
-                actions={edited && !isFixed && (
+                actions={edited && !isFixed && !isInSession && (
                     <>
                         {!cameraCommandable && <InfoButton label="Why unavailable?" text={cameraReason} />}
                         <Button

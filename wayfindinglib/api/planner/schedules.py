@@ -169,9 +169,10 @@ class PlannerSchedules:
         -----
         Raises `ConflictError` if the schedule changed since it was read, an
         observation that has pictures is left out, an observation is in
-        another schedule, or a session runs and tonight's observations, darks
-        or night would change. Raises `InvalidArgumentError` for a calibration
-        row that is not a dark row, or that the camera cannot take.
+        another schedule, or a session runs and the change would come ahead
+        of the target being taken, reorder those with pictures, or change
+        tonight's darks or night. Raises `InvalidArgumentError` for a
+        calibration row that is not a dark row, or that the camera cannot take.
         """
         from wayfindinglib.observation.planning.schedule_records import update_schedule
 

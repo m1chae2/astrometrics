@@ -37,7 +37,7 @@ The steps of photometry, in order. A dashed box holds the frames a step sets asi
    :class: tip
    - Barycentric time: [`astropy.time.Time.light_travel_time`](https://docs.astropy.org/en/stable/api/astropy.time.Time.html#astropy.time.Time.light_travel_time).
    :::
-5. **Normalize the frames.** The pipeline chooses comparison stars in the field that are bright, never saturated and not listed as variable in a catalog, and divides each star by their combined brightness in the same frame. Cloud and haze affect all stars alike and cancel out. Outlier frames are dropped. Learn more: [*Introductory Statistics 2e*, 12.6 Outliers](https://openstax.org/books/introductory-statistics-2e/pages/12-6-outliers).
+5. **Normalize the frames.** The pipeline chooses comparison stars in the field that are bright, never saturated, a point of light in the stacked image and not listed as variable in a catalog, and divides each star by their combined brightness in the same frame. Cloud and haze affect all stars alike and cancel out. Outlier frames are dropped. Learn more: [*Introductory Statistics 2e*, 12.6 Outliers](https://openstax.org/books/introductory-statistics-2e/pages/12-6-outliers).
 
    :::{admonition} Tools used
    :class: tip

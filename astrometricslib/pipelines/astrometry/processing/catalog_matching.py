@@ -9,14 +9,25 @@ shared too: `catalog_star_identity.name_simbad_star` for a SIMBAD star and
 `gaia_record_ids.gaia_record_id` for a Gaia star.
 
 A very bright star needs one more step. Its core is clipped flat at the
-stack's ceiling, so the star finder has no peak to center on and can put the
+stack's ceiling, so the star finder has no peak to center on. It can put the
 detection near the edge of the flat top, too far from the catalog position to
-match. `bright_stars_in_cores` finds the bright local catalog star that lies
-inside such a core, and gives the middle of the core as the star's measured
-position. The size of the core, not a wider match radius, decides which
-detection it is.
+match, or report no detection on the core at all. `bright_stars_in_cores`
+finds the bright local catalog star that lies inside such a core, and gives the
+middle of the core as the star's measured position. The size of the core, not a
+wider match radius, decides which detection it is. A core with a bright star
+and no detection is that star all the same: both paths then add one entry for
+it at the middle, with no flux and no width, since neither can be measured.
+
+A bright star can also be lost before any of this. The point-source test (see
+`point_source_test`) runs before the field is solved and drops a detection
+whose shape is not a star's, and the image of a very bright star often is not
+(a bloomed or blended core). Once the field is solved,
+`keep_bright_star_detections` puts such a detection back: a star a real one
+cannot be missed, so the light there is the star's, whatever its shape. The
+test's scores stay on the detection as a note.
 """
 
+import logging
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -35,7 +46,15 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
+from astrometricslib.pipelines.astrometry.processing.point_source_test import (
+    STATUS_KEPT_BRIGHT_STAR,
+    PointSourceReport,
+)
+from astrometricslib.pipelines.shared.catalog_star_identity import CATALOG_MATCH_RADIUS_ARCSEC
 from astrometricslib.pipelines.shared.local_star_names import (
+    BRIGHT_STAR_SOURCE_NAME,
+    HIPPARCOS_SOURCE_NAME,
+    IAU_SOURCE_NAME,
     UNRESOLVED_COMPANION_RADIUS_ARCSEC,
     LocalStarAnswer,
     local_stars_in_circle,
@@ -47,12 +66,20 @@ from astrometricslib.pipelines.shared.quality.saturation import (
 )
 
 __all__ = [
+    "ADDED_CORE_STAR",
     "CoreStar",
     "bright_stars_in_cores",
+    "keep_bright_star_detections",
     "label_saturated_cores",
     "nearest_catalog_entries",
     "pixels_to_sky",
 ]
+
+logger = logging.getLogger(__name__)
+
+ADDED_CORE_STAR = "added_at_clipped_core"
+"""Marks the row of a star added at a clipped core that holds no detection.
+Such a row is no measurement of the finder's: it has a position only."""
 
 # Two catalog stars inside one clipped core are comparable, and the core is
 # then given to neither, when their magnitudes differ by less than this. A
@@ -80,7 +107,8 @@ class CoreStar:
     ----------
     members : `tuple` [`int`]
         The detections that lie on the core, as positions in the list given,
-        in that list's order (brightest first).
+        in that list's order (brightest first). Empty when the star finder
+        reported none there.
     x, y : `float`
         The middle of the core, 0-based. It is the star's measured position.
     answer : `LocalStarAnswer`
@@ -92,6 +120,161 @@ class CoreStar:
     x: float
     y: float
     answer: LocalStarAnswer
+
+
+# The faintest V magnitude at which a catalog star keeps a detection the
+# point-source test dropped. 6.5 is the limit of the Bright Star Catalogue and
+# of the naked eye. Why a real star that bright must be seen: it sends over ten
+# magnitudes (10,000 times) more light than the faintest stars our stacks
+# show. Why no galaxy core or nebula knot can pass for it: the brightest core
+# measured, M 31's, is as bright in the star finder's small box as a star of
+# about magnitude 10 (2026-12-30), some 30 times fainter.
+BRIGHT_STAR_KEEP_MAGNITUDE = TunedParameter(
+    name="astrometry.bright_star_keep_magnitude",
+    default=6.5,
+    unit="mag",
+    description="A catalog star this bright or brighter keeps the detection it sits on.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 31", "M 27", "M 57"),
+)
+
+# How bright in the picture such a detection must be: among this share of the
+# brightest detections. On 9 stacks checked on 2026-12-30 the detections on
+# real bright stars ranked in the top 0.5 percent (1st to 48th of 2,600 to
+# 36,000), so 1 percent leaves a factor of two.
+BRIGHT_STAR_KEEP_BRIGHTEST_SHARE = TunedParameter(
+    name="astrometry.bright_star_keep_brightest_share",
+    default=0.01,
+    unit="share of detections",
+    description="A bright star's dropped detection is kept only among this share of the brightest.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Albireo", "M 27", "M 57", "NGC 2024", "NGC 6888"),
+)
+
+# A picture with few detections: the share above would leave room for one or
+# two stars only, and a field like M 45 holds about ten bright ones.
+BRIGHT_STAR_KEEP_BRIGHTEST_COUNT = TunedParameter(
+    name="astrometry.bright_star_keep_brightest_count",
+    default=10,
+    unit="detections",
+    description="At least this many of the brightest detections count as bright enough.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    status=EvidenceStatus.DESIGN_ESTIMATE,
+)
+
+# The local catalogs that list stars only. Skiff's list of spectral types also
+# holds galaxies and nebulae (NGC 224, the Andromeda Galaxy, at magnitude
+# 3.4), so a name from it alone keeps nothing.
+_STAR_CATALOGS = frozenset({IAU_SOURCE_NAME, HIPPARCOS_SOURCE_NAME, BRIGHT_STAR_SOURCE_NAME})
+
+
+def keep_bright_star_detections(
+    kept: list[dict],
+    report: PointSourceReport | None,
+    wcs: Any,
+    width: int,
+    height: int,
+    folder: str | Path | None = None,
+    epoch: float | None = None,
+) -> tuple[list[dict], list[dict]]:
+    """Put back the dropped detections that a bright catalog star sits on.
+
+    A dropped detection comes back when a star of a star catalog
+    (`_STAR_CATALOGS`) of magnitude `BRIGHT_STAR_KEEP_MAGNITUDE` or brighter
+    lies within `CATALOG_MATCH_RADIUS_ARCSEC` of it, and it is one of the
+    picture's brightest detections (`BRIGHT_STAR_KEEP_BRIGHTEST_SHARE`, at
+    least `BRIGHT_STAR_KEEP_BRIGHTEST_COUNT`). Of the detections that bright
+    within the radius, the nearest to the star is the star's own: it comes
+    back when it was dropped, and nothing does when it was kept. So a kept
+    companion a little farther off does not stand in for the star.
+
+    Parameters
+    ----------
+    kept : `list` [`dict`]
+        The detections the test kept, brightest first, with 0-based
+        ``x_centroid``/``xcentroid``, ``y_centroid``/``ycentroid`` and
+        ``flux``.
+    report : `PointSourceReport` or `None`
+        The test's report. A detection that comes back leaves its ``dropped``
+        list. `None` (the test did not run) changes nothing.
+    wcs : `astropy.wcs.WCS`
+        The picture's plate solution.
+    width, height : `int`
+        The picture's size, in pixels.
+    folder : `str` or `pathlib.Path`, optional
+        The catalogs folder. Default: the app's catalogs folder.
+    epoch : `float`, optional
+        The date of the picture, as a Julian year, so that a star with a large
+        proper motion is looked for where the picture shows it.
+
+    Returns
+    -------
+    kept : `list` [`dict`]
+        All the detections that stay, brightest first.
+    returned : `list` [`dict`]
+        Those that came back. Each keeps its ``point_source`` scores, with the
+        status `STATUS_KEPT_BRIGHT_STAR`.
+    """
+    if report is None or not report.dropped:
+        return kept, []
+    everything = [*kept, *report.dropped]
+    flux = np.nan_to_num(np.array([source.get("flux", 0.0) for source in everything], dtype=float))
+    allowed = max(
+        int(resolve(BRIGHT_STAR_KEEP_BRIGHTEST_COUNT).value),
+        int(len(everything) * float(resolve(BRIGHT_STAR_KEEP_BRIGHTEST_SHARE).value)),
+    )
+    bright = flux >= np.sort(flux)[::-1][min(allowed, len(flux)) - 1]
+
+    middle_ra, middle_dec = pixels_to_sky(wcs, [width / 2.0, 0.0], [height / 2.0, 0.0])
+    middle = SkyCoord(middle_ra[0] * u.deg, middle_dec[0] * u.deg)
+    reach = float(middle.separation(SkyCoord(middle_ra[1] * u.deg, middle_dec[1] * u.deg)).deg)
+    limit = float(resolve(BRIGHT_STAR_KEEP_MAGNITUDE).value)
+    stars = [
+        answer
+        for answer in local_stars_in_circle(float(middle_ra[0]), float(middle_dec[0]), reach, folder, epoch)
+        if answer.magnitude is not None
+        and answer.magnitude <= limit
+        and _STAR_CATALOGS.intersection(answer.sources)
+    ]
+    candidates = np.flatnonzero(bright)
+    if not stars or candidates.size == 0:
+        return kept, []
+    ra, dec = pixels_to_sky(
+        wcs,
+        [everything[n].get("x_centroid", everything[n].get("xcentroid")) for n in candidates],
+        [everything[n].get("y_centroid", everything[n].get("ycentroid")) for n in candidates],
+    )
+    positions = SkyCoord(ra=ra * u.deg, dec=dec * u.deg)
+    radius = float(resolve(CATALOG_MATCH_RADIUS_ARCSEC).value)
+    back: set[int] = set()
+    for star in sorted(stars, key=lambda answer: answer.magnitude):
+        separation = positions.separation(SkyCoord(star.ra_deg * u.deg, star.dec_deg * u.deg)).arcsec
+        within = np.flatnonzero(separation <= radius)
+        if within.size == 0:
+            continue
+        own = int(candidates[within[np.argmin(separation[within])]])
+        if own >= len(kept):
+            back.add(own - len(kept))
+    if not back:
+        return kept, []
+    returned = []
+    for number in sorted(back):
+        source = dict(report.dropped[number])
+        source.pop("drop_reason", None)
+        source["point_source"] = {**source["point_source"], "status": STATUS_KEPT_BRIGHT_STAR}
+        returned.append(source)
+    report.dropped[:] = [source for number, source in enumerate(report.dropped) if number not in back]
+    logger.info("Kept %s extended detection(s) that a bright catalog star sits on.", len(returned))
+    everything = sorted([*kept, *returned], key=lambda source: source.get("flux", 0.0), reverse=True)
+    return everything, returned
 
 
 def pixels_to_sky(wcs: Any, x: Any, y: Any) -> tuple[np.ndarray, np.ndarray]:
@@ -199,8 +382,9 @@ def bright_stars_in_cores(
     y: Any,
     wcs: Any,
     folder: str | Path | None = None,
+    epoch: float | None = None,
 ) -> list[CoreStar]:
-    """Find the bright catalog star inside each clipped core with a detection.
+    """Find the bright catalog star inside each clipped core.
 
     A star belongs to a core when the pixel it should fall on is one of the
     core's pixels. The brightest local catalog star of the core is the core's
@@ -219,11 +403,15 @@ def bright_stars_in_cores(
         The stack's plate solution.
     folder : `str` or `pathlib.Path`, optional
         The catalogs folder. Default: the app's catalogs folder.
+    epoch : `float`, optional
+        The date of the stack, as a Julian year, so that a star with a large
+        proper motion is looked for where the stack shows it. Default: J2000.
 
     Returns
     -------
     core_stars : `list` [`CoreStar`]
-        One entry for each core that holds a detection and a bright star.
+        One entry for each core that holds a bright star, with or without a
+        detection on it.
     """
     if cores is None:
         return []
@@ -232,17 +420,16 @@ def bright_stars_in_cores(
         number = _core_at(cores, column, row)
         if number:
             members.setdefault(number, []).append(index)
-    if not members:
-        return []
     boxes = ndimage.find_objects(cores)
+    sizes = np.bincount(cores.ravel())
+    large_enough = np.flatnonzero(sizes >= resolve(SATURATED_BLOB_MINIMUM_PIXELS).value)
     degrees_per_pixel = float(np.mean(proj_plane_pixel_scales(wcs)))
     gap = float(resolve(SATURATED_CORE_COMPARABLE_MAGNITUDE_GAP).value)
     found: list[CoreStar] = []
-    for number, inside_core in members.items():
+    # Number 0 is every pixel that is not clipped.
+    for number in (int(value) for value in large_enough if value):
         box = boxes[number - 1]
         rows, columns = np.nonzero(cores[box] == number)
-        if rows.size < resolve(SATURATED_BLOB_MINIMUM_PIXELS).value:
-            continue
         rows, columns = rows + box[0].start, columns + box[1].start
         center_x, center_y = float(columns.mean()), float(rows.mean())
         reach_px = float(np.hypot(columns - center_x, rows - center_y).max()) + 1.0
@@ -250,7 +437,7 @@ def bright_stars_in_cores(
         stars = [
             answer
             for answer in local_stars_in_circle(
-                float(ra[0]), float(dec[0]), reach_px * degrees_per_pixel, folder
+                float(ra[0]), float(dec[0]), reach_px * degrees_per_pixel, folder, epoch
             )
             if answer.magnitude is not None
             and _core_at(cores, *wcs.all_world2pix(answer.ra_deg, answer.dec_deg, 0, quiet=True)) == number
@@ -270,7 +457,7 @@ def bright_stars_in_cores(
         separation = float(position.separation(SkyCoord(ra[0] * u.deg, dec[0] * u.deg)).arcsec)
         found.append(
             CoreStar(
-                members=tuple(inside_core),
+                members=tuple(members.get(number, ())),
                 x=center_x,
                 y=center_y,
                 answer=replace(brightest, separation_arcsec=separation),

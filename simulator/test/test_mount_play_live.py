@@ -2,10 +2,13 @@
 
 Description: The real mount's driver runs on simulated motors, with INDI's
 guide camera simulator and the driver that adds to the mount. The guide
-camera's pictures show whether the sky stands where the telescope points.
+camera's pictures show whether the sky stands where the telescope points. The
+app's script that takes up the play runs here against the same driver, with
+the real INDI tools.
 """
 
 import math
+import shutil
 import subprocess
 import sys
 import time
@@ -18,10 +21,11 @@ from astropy.io import fits
 from astropy.time import Time
 
 from simulator import mount_extras, observatory, trouble
-from simulator.motor_controller import PARK_DEC_STEPS, STEPS_PER_TURN
-from simulator.mount_driver import REAL_MOUNT
+from simulator.motor_controller import PARK_DEC_STEPS, STEPS_PER_TURN, read_hidden_steps
+from simulator.mount_driver import REAL_MOUNT, hidden_steps_file
 from simulator.mount_pointing import MountPointing
 from simulator.test import indi_server_support as support
+from wayfindinglib.drivers.ekos.play_files import write_take_up_script
 
 pytestmark = [
     support.needs_indi_simulators,
@@ -172,6 +176,87 @@ def test_the_guide_camera_sees_the_telescope_stand_still(tmp_path: Path) -> None
         assert abs(y) <= 2
         now = support.read_property(port, f"{REAL_MOUNT}.EQUATORIAL_EOD_COORD.RA")
         assert float(now) == pytest.approx(float(report), abs=1e-4)  # hours: it stands still
+
+
+def test_the_take_up_script_closes_the_gap_on_the_real_driver(tmp_path: Path) -> None:
+    """After a slew east the telescope follows at once, and no report moves."""
+    extras = tmp_path / "extras"
+    mount_extras.write_program(extras, sys.executable, REAL_MOUNT)
+    folder = tmp_path / "takeup"
+    folder.mkdir()
+    script, text = next(iter(write_take_up_script(str(folder)).items()))
+    Path(script).write_text(text)
+    with support.running_real_mount(tmp_path, ("indi_simulator_guide", str(extras)), (GUIDE,)) as port:
+        set_value(port, f"{GUIDE}.CONNECTION.CONNECT", "On")
+        time.sleep(1.0)
+        size = f"{GUIDE}.SIMULATOR_SETTINGS.SIM_XRES;SIM_YRES;SIM_XSIZE;SIM_YSIZE"
+        set_value(port, size, "1280;960;3.75;3.75")
+        set_value(port, f"{GUIDE}.SCOPE_INFO.FOCAL_LENGTH;APERTURE", "121;32")
+        set_value(port, f"{GUIDE}.UPLOAD_MODE.UPLOAD_LOCAL", "On")
+        set_value(port, f"{GUIDE}.UPLOAD_SETTINGS.UPLOAD_DIR;UPLOAD_PREFIX", f"{tmp_path}/;guide_XXX")
+        ra_hours = start_tracking(port, hour_angle=3.0)
+        later = [0.0]
+        pointing = MountPointing(
+            lambda names: read_many(port, names),
+            lambda setting: write_if_there(port, setting),
+            clock=lambda: time.monotonic() + later[0],
+            hidden=lambda: read_hidden_steps(hidden_steps_file(tmp_path)),
+        )
+        pointing.check()
+        rate = f"{REAL_MOUNT}.TELESCOPE_SLEW_RATE"
+        set_value(port, f"{rate}.SLEW_MAX", "On")
+
+        # The script follows the slew, as it does for the app's centering.
+        command = [shutil.which("sh"), script, "center", "30", "10", str(port), "tok"]
+        running = subprocess.Popen(command)
+        try:
+            time.sleep(6.0)
+            set_value(
+                port, f"{REAL_MOUNT}.EQUATORIAL_EOD_COORD.RA;DEC", f"{(ra_hours + 0.2) % 24.0};{DEC_DEG}"
+            )
+            wait_for_slew(port, pointing.check)
+            pointing.check()
+            time.sleep(2.0)
+            pointing.check()
+            play = 0.5 / 360.0 * STEPS_PER_TURN["1"]
+            assert pointing.play.ra_gap_steps == pytest.approx(play, rel=0.01)
+            report = float(support.read_property(port, f"{REAL_MOUNT}.EQUATORIAL_EOD_COORD.RA"))
+
+            (folder / "take-up-go").write_text("tok")
+            end = time.time() + 60.0
+            while running.poll() is None:
+                assert time.time() < end, "the script did not end"
+                pointing.check()
+                time.sleep(0.25)
+        finally:
+            running.terminate()
+            running.wait(timeout=20)
+        pointing.check()
+        log = (folder / "take-up.log").read_text()
+
+        assert (folder / "take-up-done").read_text() == "tok taken 30.0\n", log
+        assert read_hidden_steps(hidden_steps_file(tmp_path)) == (pytest.approx(play, rel=0.01), 0.0)
+        assert pointing.play.ra_gap_steps == pytest.approx(0.0, abs=50)
+        now = float(support.read_property(port, f"{REAL_MOUNT}.EQUATORIAL_EOD_COORD.RA"))
+        # Hours. Tracking stands for a second or two of the take-up, which
+        # the report follows; the 0.033 hours the motor turned do not show.
+        assert now == pytest.approx(report, abs=1e-3)
+        # Everything is left as it was.
+        assert support.read_property(port, f"{rate}.SLEW_MAX") == "On"
+        assert support.read_property(port, f"{REAL_MOUNT}.USEBACKLASH.USEBACKLASHRA") == "Off"
+        assert support.read_property(port, f"{REAL_MOUNT}.TELESCOPE_MOTION_WE.MOTION_EAST") == "Off"
+        assert not list(folder.glob("take-up.*.stream"))
+
+        # Past the longest time the telescope goes along with the motor.
+        later[0] = 200.0
+        first = picture(port, tmp_path)
+        end = time.time() + 12.0
+        while time.time() < end:
+            pointing.check()
+            time.sleep(0.25)
+        x, y = shift_pixels(first, picture(port, tmp_path))
+        assert abs(x) <= 2
+        assert abs(y) <= 2
 
 
 def test_a_short_park_says_parked_away_from_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

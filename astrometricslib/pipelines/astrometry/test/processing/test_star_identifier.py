@@ -328,14 +328,14 @@ class TestGaiaCircuitBreaker:
         assert gaia_tile_queries._gaia_remote_queries_disabled() is True
 
     def test_open_breaker_gives_no_tile_fetcher_and_says_so(self, caplog: pytest.LogCaptureFixture) -> None:
-        """An open breaker downloads nothing, and a warning says why."""
+        """An open breaker downloads nothing, and the log says why."""
         gaia_tile_queries._record_gaia_failure(_paused_failure())
 
-        with caplog.at_level(logging.WARNING):
+        with caplog.at_level(logging.INFO):
             fetch, reason = gaia_tile_queries.make_gaia_tile_fetcher()
 
         assert fetch is None
-        assert "paused" in reason
+        assert "not asked again" in reason
         assert any("Gaia downloads are skipped" in record.message for record in caplog.records)
 
     def test_open_breaker_still_serves_locally_cached_gaia_tiles(self, tmp_path: Path) -> None:

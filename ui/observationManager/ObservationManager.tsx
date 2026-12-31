@@ -394,7 +394,6 @@ export const ObservationManager: React.FC = () => {
                             onRemoveRow={handleRemoveRow}
                             onDelete={(observation) => { void handleDelete(observation); }}
                             onPlanAgain={handlePlanAgain}
-                            isTonightLocked={isSessionOn}
                             addStates={tonight.addStates}
                             onAddToTonight={(observation) => { void handleAddToTonight(observation); }}
                             refreshNotice={refreshNotice}

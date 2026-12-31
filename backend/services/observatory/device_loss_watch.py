@@ -406,6 +406,16 @@ class DeviceLossWatch:
             if loss.device.guides and loss.guiding_id is None:
                 loss.guiding_id = take(loss.last_seen_at, loss.since)
 
+    def is_mount_lost(self) -> bool:
+        """Say whether the mount is told as dropped out.
+
+        Returns
+        -------
+        is_lost : `bool`
+            Until it is back.
+        """
+        return any(loss.device.words == "mount" for loss in self._alerts.values())
+
     def alerts(self) -> list[dict[str, str]]:
         """Give the alerts that are raised now.
 

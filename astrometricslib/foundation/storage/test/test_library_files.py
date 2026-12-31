@@ -274,6 +274,8 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("_internal/drivers/fits_access.py", "write_table_file"): "writes into a handle the caller opened",
     ("_internal/drivers/local_catalogs/catalog_files.py", "*"): "catalog downloads",
     ("_internal/drivers/local_catalogs/column_cache.py", "*"): "catalog column cache",
+    ("_internal/drivers/local_catalogs/gaia_catalog.py", "*"): "the Gaia catalog, in the cache folder",
+    ("_internal/drivers/local_catalogs/gaia_download.py", "*"): "the Gaia catalog download",
     ("_internal/drivers/local_database.py", "*"): "database snapshots and backups",
     ("_internal/drivers/program_setup.py", "*"): "downloads and unpacks outside programs",
     ("_internal/drivers/siril/astrometry/plate_solve.py", "*"): "Siril work folder",

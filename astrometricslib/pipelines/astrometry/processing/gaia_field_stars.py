@@ -14,6 +14,11 @@ brightest first. Such a tile is fetched again as its four children one level
 finer, which hold a quarter of the stars each, and is complete only to the
 shallowest depth the four children reached.
 
+Where the downloaded Gaia catalog (every star to G = 18, see
+``local_catalogs/gaia_catalog``) holds a tile, only stars fainter than that
+are ever downloaded. When those cannot be had, the tile is listed as missing
+to the depth wanted, but its stars to the catalog's limit are still used.
+
 This module does not decide when to go online or how long to wait. The
 caller passes a `TileFetcher` (one function that fetches one tile at one
 level), so the circuit breaker and the time limits stay in the star
@@ -33,12 +38,15 @@ from astropy.table import Table
 
 from astrometricslib._internal.drivers import catalog_store
 from astrometricslib._internal.drivers.gaia_cone_driver import TileFetch
+from astrometricslib._internal.drivers.local_catalogs import gaia_catalog
 from astrometricslib._internal.drivers.sky_tiles import tiles_for_footprint
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_abandonment import raise_if_abandoned
+from astrometricslib.foundation.service_run import service_run
 from astrometricslib.pipelines.shared.catalog_star_identity import CATALOG_MATCH_RADIUS_ARCSEC
 from astrometricslib.pipelines.shared.header_wcs import image_corners_on_sky
+from astrometricslib.utilities.gaia_record_ids import GAIA_DR3_PREFIX
 from astrometricslib.utilities.table_cells import optional_float
 
 logger = logging.getLogger(__name__)
@@ -73,10 +81,11 @@ class FieldGaiaStars:
     Attributes
     ----------
     table : `astropy.table.Table` or `None`
-        The stars of the complete tiles brighter than `depth`: columns
+        The stars of the complete and the shallow tiles brighter than
+        `depth`: columns
         ``source_id``, ``ra``, ``dec`` (epoch 2016.0), ``phot_g_mean_mag``,
         ``DESIGNATION``, ``pmra`` and ``pmdec`` (NaN when unknown). `None`
-        when no tile is complete.
+        when no tile holds any.
     coords : `astropy.coordinates.SkyCoord` or `None`
         The positions of `table`, in the same order.
     depth : `float`
@@ -88,6 +97,9 @@ class FieldGaiaStars:
     missing_tiles : `list` [`int`]
         The tiles not complete to `depth`: never downloaded, failed, cut
         short, or skipped because the run may not go online.
+    shallow_tiles : `list` [`int`]
+        The missing tiles whose stars are in `table` to the downloaded
+        catalog's limit only.
     failed_tiles : `list` [`int`]
         The tiles whose download failed on every service in this call.
     split_tiles : `list` [`int`]
@@ -102,6 +114,7 @@ class FieldGaiaStars:
     tiles: list[int] = field(default_factory=list)
     complete_tiles: list[int] = field(default_factory=list)
     missing_tiles: list[int] = field(default_factory=list)
+    shallow_tiles: list[int] = field(default_factory=list)
     failed_tiles: list[int] = field(default_factory=list)
     split_tiles: list[int] = field(default_factory=list)
     skipped_reason: str = ""
@@ -153,11 +166,15 @@ def field_catalog_density(field: FieldGaiaStars, wcs: Any, width: int, height: i
     density : `float` or `None`
         The Gaia stars that fall on the image, to the tiles' depth, divided
         by the image's area on the sky (pixel count times the area of one
-        pixel at the reference point). `None` when a tile under the image is
-        missing, so a count would be too low, or there is no sky map.
+        pixel at the reference point). `None` when a tile under the image has
+        no stars at all, so a count would be too low, or there is no sky map.
+        With shallow tiles it counts the stars the detections are compared
+        with, which is what the check needs.
     """
     celestial = getattr(wcs, "celestial", None)
-    if celestial is None or field.coords is None or field.missing_tiles or width <= 0 or height <= 0:
+    if celestial is None or field.coords is None or width <= 0 or height <= 0:
+        return None
+    if set(field.missing_tiles) - set(field.shallow_tiles):
         return None
     area_square_degrees = float(celestial.proj_plane_pixel_area().to_value(u.deg**2)) * width * height
     if not np.isfinite(area_square_degrees) or area_square_degrees <= 0.0:
@@ -253,6 +270,7 @@ def _fetch_one_tile(
     return reached, split
 
 
+@service_run()
 def fill_field_tiles(
     config: Any, tiles: Sequence[int], depth: float, fetch: TileFetcher
 ) -> tuple[list[int], list[int]]:
@@ -281,6 +299,7 @@ def fill_field_tiles(
     depths = catalog_store.tile_status(config, tiles)
     failed: list[int] = []
     split_tiles: list[int] = []
+    last_error = ""
     for tile, held in depths.items():
         if held is not None and held >= depth - _DEPTH_TOLERANCE:
             continue
@@ -291,40 +310,46 @@ def fill_field_tiles(
         except ExternalServiceError as error:
             catalog_store.record_tile_failure(config, tile, str(error))
             failed.append(tile)
+            last_error = str(error)
             continue
         if split:
             split_tiles.append(tile)
+    if failed:
+        logger.warning(
+            "%d Gaia tile(s) could not be downloaded and are left for a later run (last: %s)",
+            len(failed),
+            last_error,
+        )
     return failed, split_tiles
 
 
-def _stars_table(rows: list[tuple]) -> tuple[Table, SkyCoord]:
-    """Build the star table and positions from cached rows.
+def _stars_table(stars: np.ndarray) -> tuple[Table, SkyCoord]:
+    """Build the star table and positions from the stored stars.
 
     Parameters
     ----------
-    rows : `list` [`tuple`]
-        Cached stars with proper motion (see `catalog_store.stars_in_tiles`).
+    stars : `numpy.ndarray`
+        The stars (see `catalog_store.star_places_in_tiles`).
 
     Returns
     -------
     table, coords : `astropy.table.Table`, `astropy.coordinates.SkyCoord`
         The stars and their positions at epoch 2016.0.
     """
-    ras = np.array([row[1] for row in rows], dtype=float)
-    decs = np.array([row[2] for row in rows], dtype=float)
+    numbers = stars["source_id"].astype("U19")
     table = Table(
         [
-            [row[0] for row in rows],
-            ras,
-            decs,
-            np.array([np.nan if row[3] is None else row[3] for row in rows], dtype=float),
-            [row[4] for row in rows],
-            np.array([np.nan if row[5] is None else row[5] for row in rows], dtype=float),
-            np.array([np.nan if row[6] is None else row[6] for row in rows], dtype=float),
+            numbers,
+            stars["ra"],
+            stars["dec"],
+            stars["g"],
+            np.char.add(GAIA_DR3_PREFIX, numbers),
+            stars["pmra"],
+            stars["pmdec"],
         ],
         names=["source_id", "ra", "dec", "phot_g_mean_mag", "DESIGNATION", "pmra", "pmdec"],
     )
-    return table, SkyCoord(ra=ras * u.deg, dec=decs * u.deg)
+    return table, SkyCoord(ra=stars["ra"] * u.deg, dec=stars["dec"] * u.deg)
 
 
 def load_field_gaia_stars(
@@ -363,11 +388,14 @@ def load_field_gaia_stars(
     missing = catalog_store.missing_tiles(config, tile_list, depth)
     missing_set = set(missing)
     complete = [tile for tile in tile_list if tile not in missing_set]
+    level = int(resolve(catalog_store.GAIA_TILE_LEVEL).value)
+    held = gaia_catalog.complete_tiles(missing, level)
+    shallow = [tile for tile in missing if tile in held]
     table = coords = None
-    if complete:
-        rows = catalog_store.stars_in_tiles(config, complete, depth, include_proper_motion=True)
-        if rows:
-            table, coords = _stars_table(rows)
+    if complete or shallow:
+        stars = catalog_store.star_places_in_tiles(config, complete + shallow, depth)
+        if len(stars):
+            table, coords = _stars_table(stars)
     return FieldGaiaStars(
         table=table,
         coords=coords,
@@ -375,6 +403,7 @@ def load_field_gaia_stars(
         tiles=tile_list,
         complete_tiles=complete,
         missing_tiles=missing,
+        shallow_tiles=shallow,
         failed_tiles=failed,
         split_tiles=split_tiles,
         skipped_reason=skipped_reason if fetch is None and missing else "",

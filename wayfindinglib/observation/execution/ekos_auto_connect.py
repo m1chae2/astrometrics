@@ -546,8 +546,10 @@ def _reconnect_guider(context: ControlContext, device_name: str) -> None:
 
     This follows a Connect of the guide camera or of the mount, also during a
     night. While the other one is still disconnected, nothing is done: its own
-    Connect does it. It starts, stops and calibrates no guiding: that stays
-    with Ekos. A PHD2 that does not answer is left alone: that is a status.
+    Connect does it. It starts and calibrates no guiding: that stays with
+    Ekos. Guiding that runs without its equipment is stopped, because PHD2
+    connects nothing until then. A PHD2 that does not answer is left alone:
+    that is a status.
     Ekos may connect PHD2 at the same moment, so a refusal counts only when its
     equipment is still off.
 

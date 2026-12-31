@@ -47,3 +47,7 @@ project-excludes = [
     "build/agent_tools/plate_solver_study/**",
     "scripts/**",
 ]
+
+# The script that fetches the Gaia catalog runs in an environment of its own.
+# pyarrow is never installed beside the app, so it cannot be checked here.
+ignore-missing-imports = ["pyarrow", "pyarrow.*"]

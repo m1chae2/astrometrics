@@ -9,6 +9,8 @@ a device's Connect (`ekos_auto_connect`) and the start of a night
 from __future__ import annotations
 
 import logging
+import time
+from functools import partial
 from typing import TYPE_CHECKING
 
 from astrometricslib.exceptions import AstrometricsError, HardwareError
@@ -32,10 +34,18 @@ _REFUSED_AT_START = (
 )
 
 
+_STOP_CAPTURE_S = 20.0
+"""Longest wait for PHD2 to stop: a guide exposure and its correction."""
+
+_STOP_POLL_S = 0.5
+"""Time between two looks."""
+
+
 def is_connected(context: ControlContext, *, connect: bool, timeout_s: float | None = None) -> bool:
     """Say whether PHD2 has its camera and mount, and connect them if asked.
 
-    PHD2 starts no exposure when it connects them.
+    PHD2 starts no exposure when it connects them. Capture that runs without
+    them is stopped first.
 
     Parameters
     ----------
@@ -52,10 +62,14 @@ def is_connected(context: ControlContext, *, connect: bool, timeout_s: float | N
     is_connected : `bool`
         `True` also when the telescope does not guide with PHD2.
 
+    Raises
+    ------
+    AstrometricsError
+        When PHD2 does not answer or does not connect.
+
     Notes
     -----
-    Raises `OSError` when PHD2 does not take the connection, and
-    `AstrometricsError` when it does not answer or does not connect.
+    Raises `OSError` when PHD2 does not take the connection.
     """
     guider = reach_guider(context)
     if guider is None:
@@ -65,10 +79,24 @@ def is_connected(context: ControlContext, *, connect: bool, timeout_s: float | N
             return True
         if not connect:
             return False
-        if timeout_s is None:
-            guider.set_connected(True)
-        else:
-            guider.set_connected(True, timeout_seconds=timeout_s)
+        connect_it = (
+            partial(guider.set_connected, True)
+            if timeout_s is None
+            else partial(guider.set_connected, True, timeout_seconds=timeout_s)
+        )
+        try:
+            connect_it()
+        except AstrometricsError:
+            if guider.get_app_state() == "Stopped":
+                raise
+            # PHD2 connects nothing while it takes pictures, and with its
+            # mount or camera gone those show nothing. Ekos starts it again.
+            guider.stop_capture()
+            # It answers at once, but stops only after the exposure under way.
+            deadline = time.monotonic() + _STOP_CAPTURE_S
+            while guider.get_app_state() != "Stopped" and time.monotonic() < deadline:
+                time.sleep(_STOP_POLL_S)
+            connect_it()
         return True
 
 

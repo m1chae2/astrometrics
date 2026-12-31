@@ -44,7 +44,7 @@ def _run(tmp_path: Path, *, scheduler: int = 2, token: str = _SEND, waiting: str
     files = write_dawn_script(str(folder), _SEND)
     for path, text in files.items():
         Path(path).write_text(text)
-    (folder / "dawn-send").write_text(token)
+    (folder / "night-send").write_text(token)
     if waiting is not None:
         (folder / "waiting").write_text(waiting)
     programs = tmp_path / "bin"

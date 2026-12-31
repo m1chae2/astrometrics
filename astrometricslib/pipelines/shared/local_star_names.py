@@ -8,7 +8,12 @@ entries that are one star and gives the one the position names as a
 `LocalStarAnswer`. Two entries are one star when they share a Henry Draper
 (HD) number, or, when either has none, when they lie within `SAME_STAR_ARCSEC`
 of each other after the Hipparcos and Bright Star positions are moved to J2000
-by proper motion. The answer holds every name the star has
+by proper motion. A caller that matches against a picture gives its date
+(`epoch`): each star is then placed where it was on that date, moved by the
+proper motion the Hipparcos or Bright Star entry gives, so a fast star such as
+Altair or Arcturus is found where the picture shows it. The catalog's J2000
+position stays in the answer for the star's record. The answer holds every
+name the star has
 (written the way SIMBAD writes them, so the library's one ranking of names
 applies, see `catalog_star_identity.most_familiar_name`), its HD number, its V
 magnitude and its comparison spectral type (Skiff's, else the Bright Star
@@ -29,12 +34,13 @@ nothing and the run asks the online services instead.
 import math
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import astropy.units as u
-from astropy.coordinates import Angle
+from astropy.coordinates import Angle, SkyCoord, search_around_sky
+from astropy.time import Time
 
 from astrometricslib._internal.drivers.local_catalogs.bright_star_names import (
     BrightStar,
@@ -43,6 +49,8 @@ from astrometricslib._internal.drivers.local_catalogs.bright_star_names import (
 from astrometricslib._internal.drivers.local_catalogs.hipparcos_stars import (
     HipparcosStar,
     get_hipparcos_catalog,
+    propagate_position,
+    separation_arcsec,
 )
 from astrometricslib._internal.drivers.local_catalogs.iau_star_names import IauStarName, get_iau_star_names
 from astrometricslib._internal.drivers.local_catalogs.skiff_types import SkiffStar, get_skiff_catalog
@@ -70,9 +78,11 @@ __all__ = [
     "UNRESOLVED_COMPANION_RADIUS_ARCSEC",
     "LocalStarAnswer",
     "apply_local_answer",
+    "epoch_of",
     "local_catalogs_are_present",
     "local_stars_in_circle",
     "look_up_local_star",
+    "without_unresolved_companions",
 ]
 
 SKIFF_SOURCE_NAME = "Skiff B/mk"
@@ -162,7 +172,8 @@ class LocalStarAnswer:
     hd_id : `str`
         ``HD <number>`` when the star has an HD number, else ``""``.
     ra_deg, dec_deg : `float`
-        The catalog position (J2000), in degrees.
+        The star's position in degrees: on the date asked for, or the catalog
+        position (J2000) when no date was given.
     magnitude : `float` or `None`
         The catalog magnitude (the IAU list's when it has one, else Skiff's).
     magnitude_band : `str`
@@ -174,6 +185,9 @@ class LocalStarAnswer:
     separation_arcsec : `float`
         How far the catalog star is from the position asked, in arcseconds
         (0 when listing a circle).
+    j2000_ra_deg, j2000_dec_deg : `float` or `None`
+        The catalog position (J2000), in degrees; `None` means `ra_deg` and
+        `dec_deg` are it.
     """
 
     identifiers: tuple[str, ...]
@@ -185,6 +199,24 @@ class LocalStarAnswer:
     spectral_type: str
     sources: tuple[str, ...]
     separation_arcsec: float = 0.0
+    j2000_ra_deg: float | None = None
+    j2000_dec_deg: float | None = None
+
+
+def epoch_of(time: Time | None) -> float | None:
+    """Give the date of a picture as the catalogs are asked for it.
+
+    Parameters
+    ----------
+    time : `astropy.time.Time` or `None`
+        When the picture was taken.
+
+    Returns
+    -------
+    epoch : `float` or `None`
+        The Julian year, or `None` when the date is not known.
+    """
+    return None if time is None else float(time.jyear)
 
 
 def local_catalogs_are_present(folder: str | Path | None = None) -> bool:
@@ -297,6 +329,10 @@ class _Entry:
         The spectral type, empty when none.
     separation_arcsec : `float`
         Distance from the position asked, in arcseconds.
+    motion : `tuple` [`float`, `float`] or `None`
+        Proper motion in right ascension (with the cosine of the declination)
+        and in declination, in milliarcseconds per year. `None` for a catalog
+        that gives none.
     """
 
     source: str
@@ -308,6 +344,7 @@ class _Entry:
     band: str
     spectral_type: str
     separation_arcsec: float
+    motion: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -322,11 +359,15 @@ class _Group:
         The smallest separation of any entry from the position asked.
     magnitude : `float` or `None`
         The first magnitude among the entries, in that order.
+    position : `tuple` [`float`, `float`] or `None`
+        Where the star was on the date asked for, in degrees; `None` when no
+        date was given.
     """
 
     entries: tuple[_Entry, ...]
     separation_arcsec: float
     magnitude: float | None
+    position: tuple[float, float] | None = None
 
 
 def _iau_entry(entry: IauStarName) -> _Entry:
@@ -383,6 +424,7 @@ def _hipparcos_entry(star: HipparcosStar) -> _Entry:
         band="V" if star.magnitude is not None else "",
         spectral_type=star.spectral_type,
         separation_arcsec=star.separation_arcsec,
+        motion=(star.pm_ra_mas_per_year, star.pm_dec_mas_per_year),
     )
 
 
@@ -413,6 +455,7 @@ def _bright_star_entry(star: BrightStar) -> _Entry:
         band="V" if star.magnitude is not None else "",
         spectral_type=star.spectral_type,
         separation_arcsec=star.separation_arcsec,
+        motion=(star.pm_ra_mas_per_year, star.pm_dec_mas_per_year),
     )
 
 
@@ -543,11 +586,77 @@ def _group_stars(entries: list[_Entry]) -> list[_Group]:
     return sorted(groups, key=lambda group: group.separation_arcsec)
 
 
+def _stars_near(
+    ra_deg: float, dec_deg: float, radius_arcsec: float, folder: str | Path | None, epoch: float | None
+) -> list[_Group]:
+    """Group the catalog stars inside a circle, placed at a date.
+
+    Only Hipparcos and the Bright Star Catalogue give a proper motion. The IAU
+    and Skiff positions stay at J2000, so their entries of a star that moved
+    into the circle are looked for where that star was in J2000, and move with
+    it.
+
+    Parameters
+    ----------
+    ra_deg, dec_deg : `float`
+        The center, in degrees.
+    radius_arcsec : `float`
+        The radius, in arcseconds.
+    folder : `str` or `pathlib.Path` or `None`
+        The catalogs folder.
+    epoch : `float` or `None`
+        The date, as a Julian year; `None` keeps the J2000 positions.
+
+    Returns
+    -------
+    groups : `list` [`_Group`]
+        One group per star inside the circle at that date, nearest first.
+    """
+    entries = _entries_near(ra_deg, dec_deg, radius_arcsec, folder)
+    if epoch is None:
+        return _group_stars(entries)
+    years = epoch - _QUERY_EPOCH
+    # Where each star that is in the circle at the date stood in J2000.
+    origins: list[tuple[float, float]] = []
+    for opener, label in ((get_hipparcos_catalog, "Hipparcos"), (get_bright_star_catalog, "Bright Star")):
+        catalog = open_optional_catalog(label, opener, folder)
+        if catalog is None:
+            continue
+        for star in catalog.cone(ra_deg, dec_deg, radius_arcsec, epoch):
+            was_ra, was_dec = propagate_position(
+                star.ra_deg, star.dec_deg, star.pm_ra_mas_per_year, star.pm_dec_mas_per_year, -years
+            )
+            origins.append((float(was_ra), float(was_dec)))
+    reach = float(resolve(SAME_STAR_ARCSEC).value)
+    seen = {(entry.source, entry.identifiers) for entry in entries}
+    for was_ra, was_dec in origins:
+        if separation_arcsec(was_ra, was_dec, ra_deg, dec_deg) + reach <= radius_arcsec:
+            continue
+        for entry in _entries_near(was_ra, was_dec, reach, folder):
+            if (entry.source, entry.identifiers) not in seen:
+                seen.add((entry.source, entry.identifiers))
+                entries.append(entry)
+    # One catalog's entries first, as `_entries_near` gives them.
+    order = (IAU_SOURCE_NAME, HIPPARCOS_SOURCE_NAME, BRIGHT_STAR_SOURCE_NAME, SKIFF_SOURCE_NAME)
+    entries.sort(key=lambda entry: order.index(entry.source))
+    placed = []
+    for group in _group_stars(entries):
+        first = group.entries[0]
+        motion = next((entry.motion for entry in group.entries if entry.motion is not None), (0.0, 0.0))
+        now_ra, now_dec = propagate_position(first.ra_deg, first.dec_deg, *motion, years)
+        separation = float(separation_arcsec(now_ra, now_dec, ra_deg, dec_deg))
+        if separation <= radius_arcsec:
+            position = (float(now_ra), float(now_dec))
+            placed.append(replace(group, separation_arcsec=separation, position=position))
+    return sorted(placed, key=lambda group: group.separation_arcsec)
+
+
 def _join(group: _Group, separation_arcsec: float) -> LocalStarAnswer:
     """Join the entries of one star into one answer.
 
     Names come from every entry, in the order IAU, Hipparcos, Bright Star,
-    Skiff. The position is the first entry's. The magnitude is the first one
+    Skiff. The J2000 position is the first entry's, and the position is the
+    group's at the date asked for. The magnitude is the first one
     any entry has. The spectral type is Skiff's, else the Bright Star
     Catalogue's, else Hipparcos's.
 
@@ -574,11 +683,14 @@ def _join(group: _Group, separation_arcsec: float) -> LocalStarAnswer:
         )
         if spectral_type:
             break
+    ra_deg, dec_deg = group.position or (entries[0].ra_deg, entries[0].dec_deg)
     return LocalStarAnswer(
         identifiers=tuple(identifiers),
         hd_id=f"HD {hd_number}" if hd_number is not None else "",
-        ra_deg=float(entries[0].ra_deg),
-        dec_deg=float(entries[0].dec_deg),
+        ra_deg=float(ra_deg),
+        dec_deg=float(dec_deg),
+        j2000_ra_deg=float(entries[0].ra_deg),
+        j2000_dec_deg=float(entries[0].dec_deg),
         magnitude=with_magnitude.magnitude if with_magnitude is not None else None,
         magnitude_band=with_magnitude.band if with_magnitude is not None else "",
         spectral_type=spectral_type,
@@ -616,8 +728,46 @@ def _brightest_unresolved(stars: list[Any], magnitude_of: Callable[[Any], float 
     return min(with_magnitude, key=magnitude_of)
 
 
+def without_unresolved_companions(answers: list[LocalStarAnswer]) -> list[LocalStarAnswer]:
+    """Leave out each star that cannot be told apart from a brighter one.
+
+    It is the rule of `look_up_local_star` for a caller that lists the stars
+    of a whole field and matches them by distance itself: of two entries
+    closer than `UNRESOLVED_COMPANION_RADIUS_ARCSEC`, only the brighter may
+    name a detection. A star with no magnitude counts as the faintest.
+
+    Parameters
+    ----------
+    answers : `list` [`LocalStarAnswer`]
+        The stars of a field.
+
+    Returns
+    -------
+    answers : `list` [`LocalStarAnswer`]
+        Those that no brighter one covers, in the same order.
+    """
+    if len(answers) < 2:
+        return answers
+    positions = SkyCoord(
+        ra=[answer.ra_deg for answer in answers] * u.deg, dec=[answer.dec_deg for answer in answers] * u.deg
+    )
+    radius = float(resolve(UNRESOLVED_COMPANION_RADIUS_ARCSEC).value)
+    first, second, _, _ = search_around_sky(positions, positions, radius * u.arcsec)
+    # Brightness first, then the place in the list, so equals keep one of two.
+    rank = [(math.inf if a.magnitude is None else a.magnitude, number) for number, a in enumerate(answers)]
+    covered: set[int] = set()
+    for number, other in sorted(zip(first.tolist(), second.tolist(), strict=True), key=lambda p: rank[p[0]]):
+        if number not in covered and rank[other] > rank[number]:
+            covered.add(other)
+    return [answer for number, answer in enumerate(answers) if number not in covered]
+
+
 def look_up_local_star(
-    ra_deg: float, dec_deg: float, radius_arcsec: float, folder: str | Path | None = None
+    ra_deg: float,
+    dec_deg: float,
+    radius_arcsec: float,
+    folder: str | Path | None = None,
+    epoch: float | None = None,
 ) -> LocalStarAnswer | None:
     """Find the star of the local catalogs that a position names.
 
@@ -627,11 +777,14 @@ def look_up_local_star(
     Parameters
     ----------
     ra_deg, dec_deg : `float`
-        The position (J2000), in degrees.
+        The position, in degrees, as measured on the date `epoch`.
     radius_arcsec : `float`
         The search radius, in arcseconds.
     folder : `str` or `pathlib.Path`, optional
         The catalogs folder. Default: the app's catalogs folder.
+    epoch : `float`, optional
+        The date of the measurement, as a Julian year. Catalog stars are moved
+        to it by their proper motion. Default: J2000.
 
     Returns
     -------
@@ -640,7 +793,7 @@ def look_up_local_star(
         are the star, joined. `None` when no file has a star in the circle or
         no file is on the disk.
     """
-    groups = _group_stars(_entries_near(ra_deg, dec_deg, radius_arcsec, folder))
+    groups = _stars_near(ra_deg, dec_deg, radius_arcsec, folder, epoch)
     if not groups:
         return None
     group = _brightest_unresolved(groups, lambda candidate: candidate.magnitude)
@@ -648,18 +801,25 @@ def look_up_local_star(
 
 
 def local_stars_in_circle(
-    ra_deg: float, dec_deg: float, radius_deg: float, folder: str | Path | None = None
+    ra_deg: float,
+    dec_deg: float,
+    radius_deg: float,
+    folder: str | Path | None = None,
+    epoch: float | None = None,
 ) -> list[LocalStarAnswer]:
     """List the stars of the local catalogs inside a circle of sky.
 
     Parameters
     ----------
     ra_deg, dec_deg : `float`
-        The center of the circle (J2000), in degrees.
+        The center of the circle, in degrees, on the date `epoch`.
     radius_deg : `float`
         The radius, in degrees.
     folder : `str` or `pathlib.Path`, optional
         The catalogs folder. Default: the app's catalogs folder.
+    epoch : `float`, optional
+        The date of the picture, as a Julian year. Catalog stars are moved to
+        it by their proper motion. Default: J2000.
 
     Returns
     -------
@@ -667,7 +827,7 @@ def local_stars_in_circle(
         One answer per star, joining the entries of every catalog that lists
         it. Empty when no file is on the disk.
     """
-    groups = _group_stars(_entries_near(ra_deg, dec_deg, radius_deg * 3600.0, folder))
+    groups = _stars_near(ra_deg, dec_deg, radius_deg * 3600.0, folder, epoch)
     return [_join(group, 0.0) for group in groups]
 
 
@@ -740,7 +900,11 @@ def apply_local_answer(stellar_object: Any, answer: LocalStarAnswer) -> None:
         catalog = CatalogValues(
             source="",
             job_id="",
-            sky=_catalog_sky(answer.ra_deg, answer.dec_deg, _SIMBAD_EPOCH),
+            sky=_catalog_sky(
+                answer.ra_deg if answer.j2000_ra_deg is None else answer.j2000_ra_deg,
+                answer.dec_deg if answer.j2000_dec_deg is None else answer.j2000_dec_deg,
+                _SIMBAD_EPOCH,
+            ),
             quality=CatalogMatch(separation=Angle(answer.separation_arcsec, u.arcsec), matched_via="local"),
         )
     update: dict[str, Any] = {

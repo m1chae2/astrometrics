@@ -68,6 +68,7 @@ from astrometricslib.pipelines.photometry.pre_processing.stack_star_list import 
     add_stars_outside_the_stack,
     log_star_list,
     merge_blended_stars,
+    read_extended_star_ids,
     read_run_star_list,
     seed_stars_for_session,
 )
@@ -240,6 +241,7 @@ def measure_run(
         and the run's star list.
     """
     star_list = read_run_star_list(detections, catalog_access)
+    star_list.extended_ids = read_extended_star_ids(detections, stack_path)
     frame_maps = build_frame_maps(
         [path for session in sessions for path in session.frame_paths], orientation, star_list, max_workers
     )
@@ -396,6 +398,8 @@ def measure_sessions(
         for state in analyzer.states:
             if state.star_id in blended_ids:
                 state.crowded = True
+            if state.star_id in star_list.extended_ids:
+                state.extended_image = True
     for analyzer in analyzers:
         analyzer.not_recentered_star_ids = uncentered_ids
     return analyzers
@@ -946,13 +950,13 @@ def _tie_levels(
     levels : `list` [`float` or `None`]
         For each star, the median of its normalized fluxes (no units). `None`
         when the median is not above zero, the star has too few points, lost a
-        saturated point, or a catalog lists it as variable (it cannot be
-        assumed constant).
+        saturated point, its image in the stack is extended, or a catalog lists
+        it as variable (it cannot be assumed constant).
     """
     levels: list[float | None] = [None] * len(states)
     stars_by_length: dict[int, list[int]] = {}
     for index, state in enumerate(states):
-        if state.saturated_removed > 0 or listed_variable[index]:
+        if state.saturated_removed > 0 or listed_variable[index] or state.extended_image:
             continue
         stars_by_length.setdefault(len(state.curve), []).append(index)
     for length, indices in stars_by_length.items():

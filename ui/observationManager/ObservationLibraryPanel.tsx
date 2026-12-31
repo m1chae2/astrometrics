@@ -85,8 +85,6 @@ export interface ObservationLibraryPanelProps {
     onPlanAgain?: (observation: Observation) => void;
     /** Called when the user chooses Add on a card of the Observations tab. Omit to hide the button. */
     onAddToTonight?: (observation: Observation) => void;
-    /** True while a session runs or is paused: nothing can be added to tonight. */
-    isTonightLocked?: boolean;
     /** Observations being added to tonight, and those whose last add failed. */
     addStates?: ReadonlyMap<string, 'adding' | 'failed'>;
     /** The line after a refresh, such as "Suggestions updated: 1 added" (announced politely), or null. */
@@ -104,7 +102,7 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
     lists, isLoading, isCompleteLoading = false, error, onRetry, selectedObservationId, onSelectObservation, onNewObservation, onAddTarget,
     actionError = null, onDismissActionError, onDismissSuggestion, onPlanAgain,
     refreshNotice = null, undoNotice = null, onAddToTonight,
-    isTonightLocked = false, addStates, draft = null, editingRow = null, onEditRow, onRemoveRow, onDelete,
+    addStates, draft = null, editingRow = null, onEditRow, onRemoveRow, onDelete,
     onSaveNote,
 }) => {
     /** The one row that is open. Picking a row opens it. */
@@ -305,7 +303,6 @@ export const ObservationLibraryPanel: React.FC<ObservationLibraryPanelProps> = (
                                         onSelect={() => { setOpenId(observation.id); onSelectObservation(observation); }}
                                         onDismiss={onDismissSuggestion ? () => onDismissSuggestion(observation) : undefined}
                                         onPlanAgain={onPlanAgain ? () => onPlanAgain(observation) : undefined}
-                                        isTonightLocked={isTonightLocked}
                                         addState={addStates?.get(observation.id)}
                                         showsNight={definition.id === 'complete' || allLists.open.filter(
                                             (other) => targetKey(other.target_id) === targetKey(observation.target_id)
@@ -354,8 +351,6 @@ interface ObservationRowProps {
     onDismiss?: () => void;
     /** Shows a "Add Observation" button (complete ones only) when given. */
     onPlanAgain?: () => void;
-    /** True while nothing can be added to tonight. */
-    isTonightLocked: boolean;
     /** How an add to tonight stands. */
     addState?: 'adding' | 'failed';
     /** Whether the night is shown, to tell two observations of one target apart. */
@@ -384,7 +379,7 @@ interface ObservationRowProps {
  */
 const ObservationRow: React.FC<ObservationRowProps> = ({
     observation, tabId, setText, selected, onSelect, onDismiss, onPlanAgain, onAddToTonight,
-    onFocusCard, onBlurCard, isTonightLocked, addState, showsNight, isOpen, onToggle, onDelete, onEditRow, onRemoveRow, editingIndex,
+    onFocusCard, onBlurCard, addState, showsNight, isOpen, onToggle, onDelete, onEditRow, onRemoveRow, editingIndex,
     onSaveNote,
 }) => {
     const detailsId = useId();
@@ -526,7 +521,7 @@ const ObservationRow: React.FC<ObservationRowProps> = ({
                         size="small"
                         fit
                         className="observation-row__add"
-                        disabled={isTonightLocked || addState === 'adding'}
+                        disabled={addState === 'adding'}
                         aria-label={`Add ${observation.target_id} to tonight`}
                         onClick={() => onAddToTonight?.()}
                     >

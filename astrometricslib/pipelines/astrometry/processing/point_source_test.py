@@ -137,6 +137,7 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "POINT_SOURCE_DROP_PROBABILITY",
     "STATUS_DROPPED",
+    "STATUS_KEPT_BRIGHT_STAR",
     "STATUS_SATURATED",
     "STATUS_TESTED",
     "STATUS_UNTESTED",
@@ -153,6 +154,9 @@ STATUS_TESTED = "tested"
 STATUS_SATURATED = "saturated"
 STATUS_UNTESTED = "untested"
 STATUS_DROPPED = "dropped"
+# The test called it extended, but a bright catalog star sits on it, so it is
+# kept (see `catalog_matching.keep_bright_star_detections`).
+STATUS_KEPT_BRIGHT_STAR = "kept_bright_star"
 
 _REGISTER_ENTRY = "AST-26"
 # The targets the point-source test settings were partly measured on.

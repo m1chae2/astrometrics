@@ -7,7 +7,8 @@ StellarMate). The telescope status poll reports the camera state about every
 ended. `AutoDownloadService` then waits a moment for the file to be
 written and starts the same sync as the "Download Frames" button, never more
 than one at a time per target. The same service also starts the guide log
-sync: after a frame sync ends, at most every
+sync: once when the telescope is first reached, so that a night the app
+was closed for is copied, after a frame sync ends, at most every
 `GUIDE_LOG_MINIMUM_INTERVAL_SECONDS`, and once more after imaging has
 stopped. It is the only scheduler of both downloads, and both use the
 library's one copy code.
@@ -124,6 +125,7 @@ class AutoDownloadService:
         self._timers: dict[str, TimerLike] = {}
         self._last_start: dict[str, float] = {}
         self._last_log_sync_start: float | None = None
+        self._computer_was_reached = False
         self._idle_timer: TimerLike | None = None
         self._stopped = False
 
@@ -152,6 +154,23 @@ class AutoDownloadService:
             log_failure(logger, error, "Automatic frame download could not handle a camera status")
         except Exception:  # the status poll must never fail because of this feature
             logger.exception("Automatic frame download could not handle a camera status")
+
+    def on_computer_reached(self) -> None:
+        """Copy the logs once, the first time the telescope is reached.
+
+        Called on every telescope poll that reaches it. Never raises.
+        """
+        with self._lock:
+            if self._computer_was_reached or self._stopped:
+                return
+            self._computer_was_reached = True
+        try:
+            if self._is_enabled():
+                self._start_log_sync(respect_interval=False)
+        except AstrometricsError as error:
+            log_failure(logger, error, "The first log download could not start")
+        except Exception:  # the status poll must never fail because of this feature
+            logger.exception("The first log download could not start")
 
     def pending_timer_count(self) -> int:
         """Count the frame downloads that are waiting for their timer.

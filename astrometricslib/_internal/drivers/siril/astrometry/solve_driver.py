@@ -12,7 +12,7 @@ solver to fall back to. Siril's own reason is kept in `last_failure_reason`
 and logged as a warning, so the job that asked for the solve can list it.
 Only a frame with no start position, which Siril cannot solve, goes to the
 online Astrometry.net service (`AstrometryNetOnlineClient`). That needs an API
-key and the internet, and it retries when the connection drops.
+key and the internet, and it is asked once.
 """
 
 import logging
@@ -84,7 +84,7 @@ class SirilPlateSolveDriver(PlateSolveDriver):
             The image size, needed for the online solve from `sources`.
         **hints
             The hints of `PlateSolveDriver.solve`. ``solve_timeout`` is the
-            time for the whole solve, with its retries.
+            time for the whole solve.
 
         Returns
         -------

@@ -2003,7 +2003,8 @@ export interface RingNeighbor {
  * to 1, with a prior of 0.5. Detections below 0.05 are left out of the
  * star list, so a listed detection has at least that. It is 0.5 when the
  * detection could not be tested (``status`` says why). `None` when not
- * set.
+ * set. One status is the exception to the floor: a detection that a
+ * bright catalog star sits on stays listed however low this is.
  * qfit : `float` or `None`
  * The fit residual of the image's own star shape, relative to the flux
  * (photutils' ``qfit``). A star is small; an extended source is large.
@@ -2015,8 +2016,11 @@ export interface RingNeighbor {
  * The signal-to-noise ratio in an aperture, with the background and noise
  * read from a ring around the detection. `None` when not measured.
  * status : `str`
- * ``"tested"``, ``"saturated"`` (a saturated star is not tested) or
- * ``"untested"`` (the image had too few clean stars, or the fit failed).
+ * ``"tested"``, ``"saturated"`` (a saturated star is not tested),
+ * ``"untested"`` (the image had too few clean stars, or the fit failed)
+ * or ``"kept_bright_star"`` (the test called the image extended, but a
+ * catalog star too bright to be missed sits on it, so it is listed; its
+ * scores stay as a note).
  */
 export interface PointSourceScore {
   probability?: number | null;
@@ -2615,6 +2619,8 @@ export interface NightPerformance {
   alignments?: Alignment[];
   /** How the mount's pointing is off over the sky. `None` with too few plate solves. */
   pointing_model?: PointingModel | null;
+  /** How the telescope computer and its power did. `None` when nothing was read from it. */
+  health?: NightHealth | null;
 }
 
 /**
@@ -4369,6 +4375,20 @@ export interface GuidingRun {
 }
 
 /**
+ * How the telescope computer and its power did during a night.
+ */
+export interface NightHealth {
+  /** Lowest supply voltage the power box read, in volts. */
+  lowest_voltage_v?: number | null;
+  /** Energy the power box gave out between its first and last reading. */
+  energy_used_wh?: number | null;
+  /** Highest temperature of the telescope computer's processor. */
+  highest_temperature_c?: number | null;
+  /** What went wrong, oldest first. `None` when the computer's log was not read. */
+  events?: HealthEvent[] | null;
+}
+
+/**
  * The full configured set of environmental safety rules.
  */
 export interface SafetyRuleSet {
@@ -4999,6 +5019,18 @@ export interface RemainingExposure {
   frames_planned: number;
   /** The time the row still needs by the clock, in seconds. 0 when done. */
   time_s: number;
+}
+
+/**
+ * Something that went wrong on the telescope computer during a night.
+ */
+export interface HealthEvent {
+  /** When it happened. */
+  time: string;
+  /** What happened. */
+  kind: "low_voltage" | "device_lost" | "computer_restart" | "kstars_restart" | "phd2_restart";
+  /** For a lost device, which one, such as ``Guide camera``. */
+  device?: string | null;
 }
 
 /**

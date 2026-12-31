@@ -322,3 +322,26 @@ def test_pending_timer_count_follows_the_timers() -> None:
     assert rig.service.pending_timer_count() == 1
     rig.service.stop()
     assert rig.service.pending_timer_count() == 0
+
+
+def test_the_logs_are_copied_once_when_the_telescope_is_first_reached() -> None:
+    """Later polls that reach it start nothing more."""
+    rig = Rig()
+    for _ in range(3):
+        rig.service.on_computer_reached()
+    assert rig.sync.log_syncs == 1
+
+
+def test_first_reach_copies_nothing_when_automatic_download_is_off() -> None:
+    """The setting that stops automatic copies stops this one too."""
+    rig = Rig(enabled=False)
+    rig.service.on_computer_reached()
+    assert rig.sync.log_syncs == 0
+
+
+def test_a_first_copy_that_cannot_start_never_raises() -> None:
+    """The status poll goes on."""
+    rig = Rig()
+    rig.sync.log_error = RuntimeError("no thread")
+    rig.service.on_computer_reached()
+    assert rig.sync.log_syncs == 0

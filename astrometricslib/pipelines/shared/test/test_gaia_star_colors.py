@@ -13,6 +13,7 @@ from astropy.table import Table
 from astrometricslib._internal.drivers import outside_services
 from astrometricslib._internal.drivers.catalog_cache import CatalogUnavailableError
 from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.foundation.service_run import service_run
 from astrometricslib.pipelines.shared import gaia_star_colors
 from astrometricslib.pipelines.shared.gaia_star_colors import COLOUR_COLUMNS, gaia_star_colors_in_footprint
 
@@ -146,17 +147,16 @@ def test_an_answer_at_the_row_limit_is_refused(monkeypatch: pytest.MonkeyPatch) 
         gaia_star_colors_in_footprint(FOOTPRINT, 0.01)
 
 
-def test_a_hung_archive_tile_query_pauses_the_archive_so_the_next_tile_waits_for_nothing(
+def test_a_hung_archive_tile_query_is_asked_once_so_the_next_tile_waits_for_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A tile query that hits its deadline pauses the archive at once.
+    """A tile query that hits its deadline silences the archive for the run.
 
     The Gaia client is a stand-in that hangs, and the archive's time limit is
     made short. The first question times out inside the gateway. The second
-    gets the "paused" answer without reaching the client, so a run with the
+    is refused without reaching the client, so a run with the
     archive down waits once, not once for each tile.
     """
-    import dataclasses
     import sys
     import threading
     import types
@@ -181,14 +181,13 @@ def test_a_hung_archive_tile_query_pauses_the_archive_so_the_next_tile_waits_for
 
     gaia = types.SimpleNamespace(launch_job=hung_launch_job, launch_job_async=hung_launch_job)
     monkeypatch.setitem(sys.modules, "astroquery.gaia", types.SimpleNamespace(Gaia=gaia))
-    monkeypatch.setattr(
-        outside_services, "ESA_GAIA", dataclasses.replace(outside_services.ESA_GAIA, timeout_seconds=0.2)
-    )
+    monkeypatch.setattr(outside_services, "ESA_AREA_TIMEOUT_SECONDS", 0.2)
     try:
-        with pytest.raises(ServiceTimeoutError):
-            gaia_star_colors._ask_archive_tile(1)
-        with pytest.raises(ServicePausedError):
-            gaia_star_colors._ask_archive_tile(2)
+        with service_run():
+            with pytest.raises(ServiceTimeoutError):
+                gaia_star_colors._ask_archive_tile(1)
+            with pytest.raises(ServicePausedError):
+                gaia_star_colors._ask_archive_tile(2)
     finally:
         release.set()
     assert len(sent) == 1

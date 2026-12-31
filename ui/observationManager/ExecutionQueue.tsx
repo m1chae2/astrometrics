@@ -491,7 +491,7 @@ export const ExecutionQueue: React.FC<Props> = ({
                             onEdit={() => onEdit(item)}
                             onEditRow={onEditRow ? (index) => onEditRow(item, index) : undefined}
                             editingIndex={editingRow?.id === item.id ? editingRow.index : null}
-                            onMove={isLocked ? undefined : (step) => moveEntry(idx, step)}
+                            onMove={isLocked && item.is_plan_fixed ? undefined : (step) => moveEntry(idx, step)}
                             isSelected={selectedId === item.id}
                             isLocked={isLocked}
                             hasFailedRemoval={failedRemovals?.has(item.id)}
@@ -504,7 +504,8 @@ export const ExecutionQueue: React.FC<Props> = ({
                                 && event.observation_id === item.id && event.meridian_flip_utc)?.meridian_flip_utc}
                             queue={observations}
                             isAdding={addStates?.get(item.id) === 'adding'}
-                            draggable={!isLocked}
+                            // While a session runs, only what the telescope has not begun moves.
+                            draggable={!(isLocked && item.is_plan_fixed)}
                             onDragStart={(e) => handleDragStart(e, idx)}
                             onDragEnd={handleDragEnd}
                             onDragEnter={() => handleDragEnter(idx)}

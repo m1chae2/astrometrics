@@ -21,7 +21,8 @@ class PointSourceScore(BaseModel):
         to 1, with a prior of 0.5. Detections below 0.05 are left out of the
         star list, so a listed detection has at least that. It is 0.5 when the
         detection could not be tested (``status`` says why). `None` when not
-        set.
+        set. One status is the exception to the floor: a detection that a
+        bright catalog star sits on stays listed however low this is.
     qfit : `float` or `None`
         The fit residual of the image's own star shape, relative to the flux
         (photutils' ``qfit``). A star is small; an extended source is large.
@@ -33,8 +34,11 @@ class PointSourceScore(BaseModel):
         The signal-to-noise ratio in an aperture, with the background and noise
         read from a ring around the detection. `None` when not measured.
     status : `str`
-        ``"tested"``, ``"saturated"`` (a saturated star is not tested) or
-        ``"untested"`` (the image had too few clean stars, or the fit failed).
+        ``"tested"``, ``"saturated"`` (a saturated star is not tested),
+        ``"untested"`` (the image had too few clean stars, or the fit failed)
+        or ``"kept_bright_star"`` (the test called the image extended, but a
+        catalog star too bright to be missed sits on it, so it is listed; its
+        scores stay as a note).
     """
 
     probability: float | None = None

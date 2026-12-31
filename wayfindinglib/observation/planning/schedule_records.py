@@ -644,7 +644,7 @@ def add_to_tonight(
     schedule = reader.records.schedule_for_night(tonight)
     if schedule is not None and stored.id in schedule.observation_ids:
         return reader.read_schedule(schedule)
-    if is_going:
+    if is_going and planning_context.app_run_is_live(reader.records):
         raise ConflictError("A session is running, so nothing can be added to tonight's schedule.")
     details = {"observation_id": stored.id}
     if stored.state == "dismissed":
@@ -779,7 +779,10 @@ def update_schedule(
         records = context.butler.read_plan()
         tonight = records.schedule_for_night(current_night(planning_context.utc_now()))
         if tonight is not None and tonight.id == schedule.id:
-            refuse_change_of_tonight(context)
+            if "night" in changes or "calibration" in changes:
+                refuse_change_of_tonight(context)
+            else:
+                planning_context.refuse_out_of_order(context, wanted)
 
     def edit(records: PlanRecords) -> StoredSchedule:
         """Apply the changes to the stored schedule.

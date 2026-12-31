@@ -61,6 +61,7 @@ from typing import Any
 from simulator import (
     camera_cooler,
     clock_fault,
+    computer_log,
     ekos_options,
     kstars_launch,
     library_copy,
@@ -1202,13 +1203,12 @@ class SimulatedObservatory:
                 raise SimulationUnavailableError("The simulated mount motors did not start.")
             time.sleep(0.05)
         self.mount_program = program
-        self.mount_extra_programs = []
-        if faults.has_play or faults.polar_nan:
-            extras = self.bin_directory / "astrometrics_mount_extras"
-            mount_extras.write_program(
-                extras, sys.executable, mount_driver.REAL_MOUNT, polar_nan=bool(faults.polar_nan)
-            )
-            self.mount_extra_programs = [extras]
+        # Always: also a mount without play moves when its motors hide a turn.
+        extras = self.bin_directory / "astrometrics_mount_extras"
+        mount_extras.write_program(
+            extras, sys.executable, mount_driver.REAL_MOUNT, polar_nan=bool(faults.polar_nan)
+        )
+        self.mount_extra_programs = [extras]
 
     @property
     def mount_device(self) -> str:
@@ -1223,11 +1223,14 @@ class SimulatedObservatory:
         """
         port = choose_free_port()
         bus_address = os.environ.get("DBUS_SESSION_BUS_ADDRESS") or f"unix:path=/run/user/{os.getuid()}/bus"
-        phd2_port, clock_bin = self.phd2_port, None
+        phd2_port, clock_bin = self.phd2_port, telescope_ssh.ssh_folder(self.root) / "clock"
+        computer_log.write_computer_log(clock_bin, self.standin_home)
         seconds = self._faults().clock_s
         if seconds:
             phd2_port = self._start_clock_relay(seconds)
-            clock_bin = clock_fault.write_date_program(telescope_ssh.ssh_folder(self.root) / "clock", seconds)
+            clock_fault.write_date_program(clock_bin, seconds)
+        else:
+            clock_fault.remove_date_program(clock_bin)
         telescope_ssh.write_server(self.root, self.standin_home, port, phd2_port, bus_address, clock_bin)
         telescope_ssh.link_ekos_folders(self.standin_home, self.kstars_home)
         self._launch("ssh", telescope_ssh.server_command(self.root), "telescope_ssh.log")

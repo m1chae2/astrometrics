@@ -51,7 +51,7 @@ INDI's camera simulator cools and warms, but it has no cooler switch, and the re
 The real mount's driver (Star Adventurer GTi) plays the mount. It comes with the Flatpak KStars. A small program plays the mount's two motors on a serial port that exists only in software. The driver cannot tell the difference. So parking, the side of the pier, the slew times and the limits behave as at the telescope.
 
 - **Pointing errors.** The motors turn perfectly, so the picture of the main camera is shifted instead. Each new target gets a new error, as large as in the recorded nights.
-- **Play in the gears.** Both axes have the play that was measured on 29 December 2026. Both cameras see it, so PHD2 loses the star as it did that night. The mount goes on saying that it tracks.
+- **Play in the gears.** Both axes have the play that was measured on 29 December 2026. Both cameras see it, so PHD2 loses the star as it did that night. The mount goes on saying that it tracks. A motor turn that the driver keeps out of the step count, to take up the play, counts here too.
 - **East and west.** After a slew whose last move in right ascension was to the east, the telescope goes with the motor for 50 to 110 seconds. Then it stands still for about 2 minutes, then it follows again. A slew of 30 arcminutes or more to the west ends without this. A shorter move to the west takes away only its own length.
 - **North and south.** A guide pulse that turns round first crosses 39 arcseconds of play. In the two minutes after a slew, the telescope drifts 2 to 11 arcseconds.
 - **Without the driver.** If it cannot run, INDI's telescope simulator plays the mount, and the settings page says so. Set `ASTROMETRICS_SIMULATOR_MOUNT=simulator` before the start to choose that yourself.
@@ -127,6 +127,7 @@ The INDI programs, `rsync` and an SSH server (`sudo apt install openssh-server`)
 | `mount_play.py` | The play in the mount's gears |
 | `mount_extras.py` | A second driver for the mount, which tells the cameras where it really points |
 | `clock_fault.py` | Gives the telescope computer a wrong clock |
+| `computer_log.py` | Gives the telescope computer its own journal and health readings |
 | `launch.py`, `source_choice.py` | The launcher, and the saved choice of observatory |
 | `observatory.py`, `supervisor.py` | Start and stop the stand-ins, so that none keeps running |
 | `steps.py` | Runs the fit so that a stop always ends it, and clears what an earlier session left running |

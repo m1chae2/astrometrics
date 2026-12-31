@@ -757,3 +757,13 @@ def test_a_device_that_cannot_be_read_may_not_be_connected(monkeypatch: pytest.M
     library.fails = True
 
     assert not service.is_reconnect("telescope:set_indi_property", _connect_params(GUIDE))
+
+
+def test_a_lost_mount_is_one_trouble_not_also_lost_guiding(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nothing guides without it."""
+    night = _GuidedNight(monkeypatch)
+    night.run(30)
+    night.guiding = False
+    night.set_connected(MOUNT, False)
+
+    assert [kind for _id, kind, _words in night.run(200)] == ["device_lost"]

@@ -19,8 +19,15 @@ from backend.services.infrastructure.system_status_service import SystemAlert
 
 logger = logging.getLogger(__name__)
 
+PARKED = "Parked"
+"""The library's tracking status for a parked mount."""
+
 PARKED_ELSEWHERE = "Parked elsewhere"
 """The library's tracking status for a mount that says parked and is not."""
+
+PARKED_IMAGING_SECONDS = 30.0
+"""How long a mount may say it is parked while sky pictures are taken before
+it is told: the reading of the night lags its end by a few seconds."""
 
 CLOCK_WRONG_SECONDS = 5.0
 """A clock further off than this is wrong, as for the automatic connection."""
@@ -75,6 +82,8 @@ class TelescopeWarnings:
         self._difference: float | None = None
         # By the kind of trouble, when it began.
         self._since: dict[str, float] = {}
+        # Since when a mount that says parked has been imaging the sky.
+        self._parked_imaging_since: float | None = None
 
     def look(self) -> None:
         """Start one reading of the clock on a thread of its own, when due."""
@@ -96,13 +105,17 @@ class TelescopeWarnings:
             difference = None
         self._difference = difference if isinstance(difference, float) else None
 
-    def alerts(self, status: dict[str, Any]) -> list[dict[str, str]]:
+    def alerts(self, status: dict[str, Any], *, takes_the_sky: bool = False) -> list[dict[str, str]]:
         """Give the alerts that are raised now.
 
         Parameters
         ----------
         status : `dict`
             The polled telescope status.
+        takes_the_sky : `bool`, optional
+            Whether a session takes sky pictures now. A mount that says it is
+            parked then, as after it was connected again, is not at its park
+            position, whatever it says.
 
         Returns
         -------
@@ -110,13 +123,19 @@ class TelescopeWarnings:
             The fields of `SystemAlert`; empty when all is well.
         """
         messages = {}
-        if status.get("tracking_status") == PARKED_ELSEWHERE:
+        tracking = status.get("tracking_status")
+        now = self._clock()
+        if takes_the_sky and tracking == PARKED:
+            self._parked_imaging_since = self._parked_imaging_since or now
+        else:
+            self._parked_imaging_since = None
+        since = self._parked_imaging_since
+        if tracking == PARKED_ELSEWHERE or (since is not None and now - since >= PARKED_IMAGING_SECONDS):
             messages["park"] = "Mount is not at its park position"
         difference = self._difference
         if difference is not None and abs(difference) > CLOCK_WRONG_SECONDS:
             way = "ahead" if difference > 0 else "behind"
             messages["clock"] = f"Telescope clock is {_span(abs(difference))} {way}"
-        now = self._clock()
         self._since = {kind: self._since.get(kind, now) for kind in messages}
         return [
             SystemAlert(

@@ -36,6 +36,7 @@ from astrometricslib._internal.drivers.outside_services.services import (
     SIMBAD_TIMEOUT_SECONDS,
 )
 from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.foundation.service_run import service_run
 
 
 class _FakeSession:
@@ -113,9 +114,7 @@ class _FakeConfiguration:
 
 @pytest.fixture(autouse=True)
 def no_pause(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Start every test with no remembered server and the default setting."""
-    monkeypatch.setattr(gateway, "_last_answered", {})
-    monkeypatch.setattr(gateway, "_preference_when_remembered", {})
+    """Start every test with the default server setting."""
     monkeypatch.setattr(gateway, "get_configuration", lambda: _FakeConfiguration(HARVARD_SERVER))
 
 
@@ -239,7 +238,7 @@ def test_the_client_session_carries_a_timeout(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_only_region_questions_wait_longer(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A region question waits the longer limit; names and ADQL keep 30 s."""
+    """A region question waits longer than a name or an ADQL question."""
     timeouts: dict[str, float] = {}
 
     class _RecordingSimbad(_FakeSimbad):
@@ -326,8 +325,8 @@ def test_no_columns_requested_still_resets(fake_client: _FakeSimbad) -> None:
 
 def test_a_failed_query_does_not_block_the_next_one(monkeypatch: pytest.MonkeyPatch) -> None:
     """A SIMBAD outage must not leave anything that stalls later lookups."""
-    # Both servers fail the first question; the next question's client works.
-    results = iter([ConnectionError("SIMBAD unreachable")] * 2 + ["table"])
+    # The first question fails; the next question's client works.
+    results = iter([ConnectionError("SIMBAD unreachable"), "table"])
     _install_simbad_class(monkeypatch, lambda: _FakeSimbad(result=next(results)))
 
     with pytest.raises(ExternalServiceError):
@@ -421,7 +420,7 @@ def test_a_tap_failure_is_reported_as_an_external_service_error(
         AstroquerySimbadDriver().query_tap("SELECT main_id FROM basic")
 
 
-# --- Pause after repeated trouble ------------------------------------------
+# --- One try, and silence for the rest of a run ----------------------------
 
 
 def _count_queries(client: _FakeSimbad) -> int:
@@ -435,79 +434,46 @@ def _count_queries(client: _FakeSimbad) -> int:
     return len([event for event in client.events if event[0].startswith("query")])
 
 
-def test_repeated_connection_failures_pause_simbad_without_asking_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """After two rounds of unreachable servers, later calls fail at once.
-
-    The stand-in client records every call, so the test can see that the
-    third call never reached it. The servers refuse the connection: a refused
-    connection needs two failures before the pause, while a timeout pauses
-    the host at once (see the gateway tests).
-    """
-    client = _FakeSimbad(result=requests.exceptions.ConnectionError("refused"))
+@pytest.mark.parametrize(
+    "failure",
+    [
+        requests.exceptions.ConnectionError("refused"),
+        ValueError("unreadable reply"),
+        DALServiceError("SIMBAD returned HTTP 503", code=503),
+    ],
+)
+def test_one_failure_silences_simbad_for_the_run(failure: Exception, monkeypatch: pytest.MonkeyPatch) -> None:
+    """After one failed question, the run sends nothing more."""
+    client = _FakeSimbad(result=failure)
     monkeypatch.setattr(simbad_module, "_build_simbad_client", lambda timeout_seconds: client)
     driver = AstroquerySimbadDriver()
 
-    for _ in range(SIMBAD.failures_before_backoff):
+    with service_run():
         with pytest.raises(ExternalServiceError):
             driver.query_object("M 13")
-    asked_before = _count_queries(client)
-    with pytest.raises(ExternalServiceError) as paused:
-        driver.query_region("coord", radius="0.5d")
-    with pytest.raises(ExternalServiceError):
-        driver.query_tap("SELECT 1")
+        with pytest.raises(ExternalServiceError) as silenced:
+            driver.query_region("coord", radius="0.5d")
+        with pytest.raises(ExternalServiceError):
+            driver.query_tap("SELECT 1")
 
-    assert asked_before == SIMBAD.failures_before_backoff * len(SIMBAD.hosts)
-    assert _count_queries(client) == asked_before
-    assert paused.value.details["paused"] is True
+    assert _count_queries(client) == 1
+    assert silenced.value.details["paused"] is True
 
 
-def test_the_pause_ends_with_time_and_a_good_reply_clears_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The pause is temporary: the next call after it asks SIMBAD again."""
+def test_outside_a_run_each_lookup_asks_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A person who asks again is answered by a new try."""
     client = _FakeSimbad(result=ConnectionError("SIMBAD unreachable"))
-    monkeypatch.setattr(simbad_module, "_build_simbad_client", lambda timeout_seconds: client)
-    driver = AstroquerySimbadDriver()
-    for _ in range(SIMBAD.failures_before_backoff):
-        with pytest.raises(ExternalServiceError):
-            driver.query_object("M 13")
-
-    real_clock = host_state._clock
-    monkeypatch.setattr(host_state, "_clock", lambda: real_clock() + SIMBAD.backoff_cap_seconds + 1.0)
-    client._result = "table"
-
-    assert driver.query_object("M 13") == "table"
-    assert host_state.read_host_state(HARVARD_SERVER).failures == 0
-    assert driver.query_object("M 81") == "table"
-
-
-def test_a_bad_reply_does_not_start_a_pause(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A reply that arrived but cannot be used means the server is up."""
-    client = _FakeSimbad(result=ValueError("unreadable reply"))
     monkeypatch.setattr(simbad_module, "_build_simbad_client", lambda timeout_seconds: client)
     driver = AstroquerySimbadDriver()
 
     for _ in range(3):
         with pytest.raises(ExternalServiceError):
             driver.query_object("M 13")
+    client._result = "table"
 
-    assert len([event for event in client.events if event[0] == "query_object"]) == 3
-
-
-def test_a_503_reply_that_repeats_pauses_the_host(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A 503 means "be quiet": repeat after a wait, then pause the host."""
-    client = _FakeSimbad(result=DALServiceError("SIMBAD returned HTTP 503", code=503))
-    monkeypatch.setattr(simbad_module, "_build_simbad_client", lambda timeout_seconds: client)
-    driver = AstroquerySimbadDriver()
-
-    with pytest.raises(ExternalServiceError):
-        driver.query_object("M 13")
-    asked = _count_queries(client)
-    with pytest.raises(ExternalServiceError):
-        driver.query_object("M 81")
-
-    assert asked == len(SIMBAD.hosts) * (SIMBAD.busy_retries + 1)
-    assert _count_queries(client) == asked
+    assert driver.query_object("M 13") == "table"
+    assert _count_queries(client) == 4
+    assert host_state.pause_remaining(HARVARD_SERVER) == 0
 
 
 def test_a_connection_error_wrapped_by_another_error_is_still_a_connection_failure() -> None:
@@ -554,16 +520,18 @@ class _TwoServerSimbad(_FakeSimbad):
 MAIN_SERVER, MIRROR_SERVER = HARVARD_SERVER, CDS_SERVER
 
 
-def test_an_unreachable_server_falls_back_to_the_other(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The other server answers when the preferred one is down."""
-    client = _TwoServerSimbad({MAIN_SERVER: ConnectionError("down"), MIRROR_SERVER: "rows"})
+@pytest.mark.parametrize("preferred", [HARVARD_SERVER, CDS_SERVER])
+def test_only_the_preferred_server_is_asked(preferred: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The two servers are one service, so the other is not a second try."""
+    other = CDS_SERVER if preferred == HARVARD_SERVER else HARVARD_SERVER
+    client = _TwoServerSimbad({preferred: ConnectionError("down"), other: "rows"})
     monkeypatch.setattr(simbad_module, "_build_simbad_client", lambda timeout_seconds: client)
-    driver = AstroquerySimbadDriver()
-    assert driver.query_tap("SELECT 1") == "rows"
-    assert driver.query_tap("SELECT 2") == "rows"
-    assert client.asked == [MAIN_SERVER, MIRROR_SERVER, MAIN_SERVER, MIRROR_SERVER]
-    # Two refusals in a row pause the preferred host (see the pause tests).
-    assert host_state.pause_remaining(MAIN_SERVER) > 0
+    monkeypatch.setattr(gateway, "get_configuration", lambda: _FakeConfiguration(preferred))
+
+    with pytest.raises(ExternalServiceError):
+        AstroquerySimbadDriver().query_tap("SELECT 1")
+
+    assert client.asked == [preferred]
 
 
 def test_a_pyvo_error_with_no_http_status_counts_as_unreachable() -> None:
@@ -573,116 +541,18 @@ def test_a_pyvo_error_with_no_http_status_counts_as_unreachable() -> None:
     assert classify_failure(DALServiceError("server error", code=500)).kind.value == "server error"
 
 
-def test_a_server_that_answers_is_not_left(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The main server is the only one asked while it answers."""
-    client = _TwoServerSimbad({MAIN_SERVER: "rows", MIRROR_SERVER: "other"})
-    monkeypatch.setattr(simbad_module, "_build_simbad_client", lambda timeout_seconds: client)
-    assert AstroquerySimbadDriver().query_tap("SELECT 1") == "rows"
-    assert client.asked == [MAIN_SERVER]
-
-
-def test_a_bad_reply_does_not_fall_back(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A reply that cannot be read is an error, not a reason to switch."""
-    client = _TwoServerSimbad({MAIN_SERVER: ValueError("bad reply"), MIRROR_SERVER: "rows"})
-    monkeypatch.setattr(simbad_module, "_build_simbad_client", lambda timeout_seconds: client)
-    with pytest.raises(ExternalServiceError):
-        AstroquerySimbadDriver().query_tap("SELECT 1")
-    assert client.asked == [MAIN_SERVER]
-
-
-def test_both_servers_unreachable_twice_starts_the_pause(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The pause starts only after both servers have refused twice in a row.
-
-    Both servers refuse the connection; a timeout would pause its server at
-    once instead (see the gateway tests).
-    """
-    client = _TwoServerSimbad({MAIN_SERVER: ConnectionError("down"), MIRROR_SERVER: ConnectionError("down")})
-    monkeypatch.setattr(simbad_module, "_build_simbad_client", lambda timeout_seconds: client)
-    driver = AstroquerySimbadDriver()
-    for query in ("SELECT 1", "SELECT 2"):
-        with pytest.raises(ExternalServiceError):
-            driver.query_tap(query)
-    assert len(client.asked) == 4
-    with pytest.raises(ExternalServiceError):
-        driver.query_tap("SELECT 3")
-    assert len(client.asked) == 4
-
-
-def test_harvard_is_asked_first_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With the default setting, Harvard is asked before Strasbourg."""
-    client = _TwoServerSimbad({CDS_SERVER: "cds", HARVARD_SERVER: "harvard"})
-    monkeypatch.setattr(simbad_module, "_build_simbad_client", lambda timeout_seconds: client)
-    assert AstroquerySimbadDriver().query_tap("SELECT 1") == "harvard"
-    assert client.asked == [HARVARD_SERVER]
-
-
-def test_harvard_is_asked_first_again_after_strasbourg_answered(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Strasbourg is a per-request fallback; Harvard is asked first again."""
-    client = _TwoServerSimbad({HARVARD_SERVER: ConnectionError("down"), CDS_SERVER: "cds"})
-    monkeypatch.setattr(simbad_module, "_build_simbad_client", lambda timeout_seconds: client)
-    driver = AstroquerySimbadDriver()
-    assert driver.query_tap("SELECT 1") == "cds"
-    assert driver.query_tap("SELECT 2") == "cds"
-    assert client.asked == [HARVARD_SERVER, CDS_SERVER, HARVARD_SERVER, CDS_SERVER]
-
-
-def test_a_strasbourg_preference_asks_strasbourg_first(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A CDS preference asks it first and falls back to Harvard."""
-    monkeypatch.setattr(gateway, "get_configuration", lambda: _FakeConfiguration(CDS_SERVER))
-    client = _TwoServerSimbad({CDS_SERVER: ConnectionError("down"), HARVARD_SERVER: "harvard"})
-    monkeypatch.setattr(simbad_module, "_build_simbad_client", lambda timeout_seconds: client)
-    assert AstroquerySimbadDriver().query_tap("SELECT 1") == "harvard"
-    assert client.asked == [CDS_SERVER, HARVARD_SERVER]
-
-
-def test_a_changed_preference_replaces_the_remembered_server(monkeypatch: pytest.MonkeyPatch) -> None:
-    """After the setting changes, the new preferred server goes first."""
-    client = _TwoServerSimbad({CDS_SERVER: "cds", HARVARD_SERVER: ConnectionError("down")})
-    monkeypatch.setattr(simbad_module, "_build_simbad_client", lambda timeout_seconds: client)
-    monkeypatch.setattr(gateway, "get_configuration", lambda: _FakeConfiguration(HARVARD_SERVER))
-    assert AstroquerySimbadDriver().query_tap("SELECT 1") == "cds"
-    monkeypatch.setattr(gateway, "get_configuration", lambda: _FakeConfiguration(CDS_SERVER))
-    client.asked.clear()
-    assert AstroquerySimbadDriver().query_tap("SELECT 2") == "cds"
-    assert client.asked == [CDS_SERVER]
-
-
 def test_the_two_servers_are_the_ones_astroquery_accepts() -> None:
     """The driver knows exactly the two SIMBAD servers."""
     assert set(SIMBAD.hosts) == {CDS_SERVER, HARVARD_SERVER}
 
 
-def test_a_busy_server_is_asked_again_and_then_the_other_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A server that stays busy is repeated, then the other answers."""
+def test_a_busy_reply_is_not_repeated(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A "too busy" reply counts as the one try."""
     busy = DALQueryError("TAP service too busy! No connection available.")
     client = _TwoServerSimbad({MAIN_SERVER: busy, MIRROR_SERVER: "rows"})
     monkeypatch.setattr(simbad_module, "_build_simbad_client", lambda timeout_seconds: client)
-    assert AstroquerySimbadDriver().query_tap("SELECT 1") == "rows"
-    assert client.asked == [MAIN_SERVER] * (SIMBAD.busy_retries + 1) + [MIRROR_SERVER]
-    assert host_state.pause_remaining(MAIN_SERVER) > 0
-    assert host_state.pause_remaining(MIRROR_SERVER) == 0
 
+    with pytest.raises(ExternalServiceError):
+        AstroquerySimbadDriver().query_tap("SELECT 1")
 
-def test_a_server_that_is_busy_once_answers_on_the_repeat(monkeypatch: pytest.MonkeyPatch) -> None:
-    """One "too busy" reply is followed by a good one from the same server."""
-    client = _TwoServerSimbad({MAIN_SERVER: "rows", MIRROR_SERVER: "other"})
-    replies = iter([DALQueryError("TAP service too busy!"), "rows"])
-
-    def answer(_query: str) -> object:
-        """Give the next reply, raising it when it is an error.
-
-        Returns
-        -------
-        reply : `object`
-            The next good reply.
-        """
-        client.asked.append(client.server)
-        reply = next(replies)
-        if isinstance(reply, Exception):
-            raise reply
-        return reply
-
-    monkeypatch.setattr(client, "query_tap", answer)
-    monkeypatch.setattr(simbad_module, "_build_simbad_client", lambda timeout_seconds: client)
-    assert AstroquerySimbadDriver().query_tap("SELECT 1") == "rows"
-    assert client.asked == [MAIN_SERVER, MAIN_SERVER]
+    assert client.asked == [MAIN_SERVER]

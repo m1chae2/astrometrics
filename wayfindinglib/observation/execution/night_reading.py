@@ -35,9 +35,12 @@ if TYPE_CHECKING:
 __all__ = [
     "ALIGN",
     "CAPTURE",
+    "CAPTURE_CAPTURING",
     "CAPTURE_DITHERING",
     "CAPTURE_PAUSED",
     "CAPTURE_PAUSE_PLANNED",
+    "CAPTURE_PROGRESS",
+    "CAPTURE_SUSPENDED",
     "CONNECTED",
     "EKOS",
     "FOCUS",
@@ -143,10 +146,19 @@ SCHEDULER_SHUTDOWN = 4
 CONNECTED = 2  # the devices
 
 
+CAPTURE_PROGRESS = 1
+
+
+CAPTURE_CAPTURING = 2
+
+
 CAPTURE_PAUSE_PLANNED = 3
 
 
 CAPTURE_PAUSED = 4
+
+
+CAPTURE_SUSPENDED = 5  # waits for the guider, and goes on by itself
 
 
 CAPTURE_DITHERING = 9
@@ -673,7 +685,9 @@ def state_of(context: ControlContext, state: str, **values: Any) -> NightSession
     memory = context.night_session
     # A mount that did not park matters more than anything else said here.
     closing = memory.closing_failure if state in ("idle", "done") else None
-    values["message"] = context.park_watch.failure(context) or values.get("message") or closing
+    # A night that runs has the mount again: an earlier park does not count.
+    failure = context.park_watch.failure(context) if state in ("idle", "done") else None
+    values["message"] = failure or values.get("message") or closing
     if state != memory.state:
         memory.state = state
         memory.since = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")

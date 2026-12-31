@@ -8,17 +8,22 @@ that is in the ``quality`` of each frame. A value that was not measured is
 `None`.
 
 ``observatory.performance`` gives the nights, and `Observation.performance` the
-observations. Nothing here is stored: the values are worked out when they are
-read, from the guide logs, the Ekos logs, the plate solves and the frames.
+observations. These values are worked out when they are read, from the guide
+logs, the Ekos logs, the plate solves and the frames.
+
+`NightHealth` says how the telescope computer and its power did in a night. It
+is stored when the logs are copied, because the computer's own records do not
+last.
 """
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
 from wayfindinglib.models.session.telemetry import Alignment, PointingModel
 
-__all__ = ["GuidingRun", "NightPerformance", "ObservationPerformance"]
+__all__ = ["GuidingRun", "HealthEvent", "NightHealth", "NightPerformance", "ObservationPerformance"]
 
 _LABEL_WIDTH = 23
 """How wide the names are when a performance is printed, in characters."""
@@ -166,6 +171,36 @@ class GuidingRun(BaseModel):
     maximum_dec_duration_ms: float | None = Field(default=None, description="Longest correction pulse.")
 
 
+class HealthEvent(BaseModel):
+    """Something that went wrong on the telescope computer during a night."""
+
+    time: datetime = Field(description="When it happened.")
+    kind: Literal["low_voltage", "device_lost", "computer_restart", "kstars_restart", "phd2_restart"] = Field(
+        description="What happened."
+    )
+    device: str | None = Field(
+        default=None, description="For a lost device, which one, such as ``Guide camera``."
+    )
+
+
+class NightHealth(BaseModel):
+    """How the telescope computer and its power did during a night."""
+
+    lowest_voltage_v: float | None = Field(
+        default=None, description="Lowest supply voltage the power box read, in volts."
+    )
+    energy_used_wh: float | None = Field(
+        default=None, description="Energy the power box gave out between its first and last reading."
+    )
+    highest_temperature_c: float | None = Field(
+        default=None, description="Highest temperature of the telescope computer's processor."
+    )
+    events: list[HealthEvent] | None = Field(
+        default=None,
+        description="What went wrong, oldest first. `None` when the computer's log was not read.",
+    )
+
+
 class NightPerformance(ObservationPerformance):
     """How the equipment did over one observing night.
 
@@ -192,6 +227,10 @@ class NightPerformance(ObservationPerformance):
     pointing_model: PointingModel | None = Field(
         default=None,
         description="How the mount's pointing is off over the sky. `None` with too few plate solves.",
+    )
+    health: NightHealth | None = Field(
+        default=None,
+        description="How the telescope computer and its power did. `None` when nothing was read from it.",
     )
 
     def __str__(self) -> str:

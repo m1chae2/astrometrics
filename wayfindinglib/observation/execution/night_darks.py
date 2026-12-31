@@ -447,7 +447,8 @@ def own_tasks(transport: DBusTransport, queue: str, enabled: bool) -> list[dict]
     name = PurePosixPath(queue).name
     if not enabled:
         tasks = []
-    elif not queue or name == PurePosixPath(USUAL_CLOSING).name:
+    elif not queue or name in (PurePosixPath(USUAL_CLOSING).name, dark_files.QUEUE_NAME):
+        # The app's own queue is never yours: the note of yours was lost.
         tasks = usual
     elif not name.endswith(".json"):
         tasks = [{"template_id": "script_execute", "device": "", "parameters": {"script_path": queue}}]

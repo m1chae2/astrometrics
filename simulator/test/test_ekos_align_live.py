@@ -8,6 +8,7 @@ this computer. Without them, without KStars, or without the star catalog that
 the camera draws from, the test is skipped, as on GitHub.
 """
 
+import logging
 import shutil
 import threading
 import time
@@ -18,8 +19,9 @@ from typing import Any
 import pytest
 
 from astrometricslib import AppConfiguration, SkyPosition
-from simulator import ekos_options, kstars_launch, telescope_ssh
+from simulator import ekos_options, kstars_launch, mount_driver, telescope_ssh
 from simulator.fit.measurements import meridian_ra_degrees
+from simulator.motor_controller import read_hidden_steps
 from simulator.observatory import (
     SimulatedObservatory,
     SimulationKind,
@@ -37,6 +39,7 @@ from wayfindinglib.models.policy.delegation import (
     DelegationState,
     ObservatoryCapability,
 )
+from wayfindinglib.observation.execution import ekos_align
 from wayfindinglib.observatory.control import hardware_operations
 
 SITE_LONGITUDE_DEG = -105.0
@@ -204,3 +207,69 @@ def test_ekos_centers_the_target_and_a_stop_ends_it(
     count = len(attempts(wayfinder, stopped_at))
     time.sleep(8.0)
     assert len(attempts(wayfinder, stopped_at)) == count
+
+
+@pytest.fixture
+def real_mount(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ask for the driver of the real mount, which counts motor steps.
+
+    It has to come before `telescope`, which starts the world.
+    """
+    monkeypatch.setenv(mount_driver.MOUNT_VARIABLE, "real")
+
+
+def test_a_centering_takes_up_the_play_and_checks_it_with_one_more_picture(
+    real_mount: None,
+    telescope: tuple[SimulatedObservatory, Wayfinder],
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A slew east, the take-up on the telescope computer, and Ekos's check."""
+    observatory, wayfinder = telescope
+    assert observatory.mount_program is not None, "the real mount's driver does not run"
+    mount = wayfinder.observatory.mount
+    context = wayfinder.observatory._context
+    context.config.update_config({"Wayfinding.Control": {"mount_ra_play_arcmin": "30"}})
+    stops_before = context.motion_stop.count
+    mount.slew(beside(observatory, 0.5))
+    hardware_operations.wait_for_slew_end(context, stops_before=stops_before)
+    # 5 degrees east, which is more than the play.
+    target = SkyPosition(
+        ra_deg=observatory.start_ra_hours * 15.0 + 5.0, dec_deg=observatory.start_dec_degrees + 0.5
+    )
+    hidden = mount_driver.hidden_steps_file(observatory.root)
+    assert read_hidden_steps(hidden) == (0.0, 0.0)
+    found: list[float | None] = []
+    look = ekos_align._Alignment.look
+
+    def noted_look(alignment: Any) -> float | None:
+        """Keep what the check picture found.
+
+        Returns
+        -------
+        error_arcsec : `float` or `None`
+            As the real one.
+        """
+        found.append(look(alignment))
+        return found[-1]
+
+    monkeypatch.setattr(ekos_align._Alignment, "look", noted_look)
+    began_at = time.time()
+
+    with caplog.at_level(logging.INFO):
+        mount.slew(target, center=True, max_iterations=10)
+
+    for log in observatory.root.rglob("take-up.log"):
+        print(log.read_text())
+    for line in caplog.messages:
+        if "play" in line or "Centering" in line:
+            print(line)
+    print(f"{time.time() - began_at:.1f} s")
+    assert "Take-up of the mount's play after centering: taken" in caplog.text
+    assert "No more take-ups" not in caplog.text
+    assert read_hidden_steps(hidden)[0] > 0.0
+    # Ekos solved the check picture, and the telescope had not moved.
+    [error_arcsec] = found
+    print(f"check picture {error_arcsec} arcsec from the target")
+    assert error_arcsec is not None
+    assert error_arcsec < 120.0

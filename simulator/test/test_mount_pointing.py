@@ -235,3 +235,39 @@ def test_the_real_telescopes_habits_are_on_without_a_word_and_faults_are_not() -
     assert not usual.moves_the_aim
     assert not usual.needs_the_real_driver
     assert not Trouble.from_text(PERFECT_MOUNT).has_play
+
+
+def test_a_turn_hidden_from_the_count_takes_up_the_gap_and_moves_nothing(mount: Mount) -> None:
+    """The motor turns through the gap: the sky stands, and no stop follows."""
+    hidden = [(0.0, 0.0)]
+    pointing = MountPointing(mount.read_all, mount.write, clock=lambda: mount.now, hidden=lambda: hidden[0])
+    mount.track(pointing, 2)
+    mount.state = "Busy"
+    mount.ra_steps -= 10.0 * STEPS_PER_DEGREE
+    mount.now += 5.0
+    pointing.check()
+    mount.state = "Ok"
+    mount.track(pointing, 10)
+    before = mount.west_of_report_degrees()
+    assert before == pytest.approx(0.5, abs=0.001)
+
+    hidden[0] = (0.5 * STEPS_PER_DEGREE, 0.0)
+    mount.track(pointing, 1)
+    assert mount.west_of_report_degrees() == pytest.approx(before, abs=0.001)
+    mount.track(pointing, 300)
+
+    assert mount.west_of_report_degrees() == pytest.approx(before, abs=0.001)
+
+
+def test_a_perfect_mount_moves_with_a_hidden_turn(mount: Mount) -> None:
+    """With no play to turn through, the telescope goes with the motor."""
+    hidden = [(0.0, 0.0)]
+    faults = Trouble.from_text(PERFECT_MOUNT)
+    pointing = MountPointing(mount.read_all, mount.write, None, faults, hidden=lambda: hidden[0])
+    pointing.check()
+    assert mount.place is None
+
+    hidden[0] = (0.1 * STEPS_PER_DEGREE, 0.0)
+    pointing.check()
+
+    assert mount.west_of_report_degrees() == pytest.approx(0.1, abs=0.001)

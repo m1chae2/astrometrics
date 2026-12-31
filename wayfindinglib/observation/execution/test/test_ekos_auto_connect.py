@@ -18,7 +18,12 @@ from astrometricslib.exceptions import ExternalServiceError, HardwareError
 from wayfindinglib.drivers.ekos import dark_files
 from wayfindinglib.drivers.ekos.dbus_client import Call, Reply, SshTransport
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
-from wayfindinglib.observation.execution import ekos_auto_connect, ekos_session, night_darks
+from wayfindinglib.observation.execution import (
+    ekos_auto_connect,
+    ekos_session,
+    guider_equipment,
+    night_darks,
+)
 from wayfindinglib.observation.execution.test.test_ekos_session import FakeEkos, Rig, rig
 from wayfindinglib.observatory.control import hardware_operations, observing_run
 
@@ -119,6 +124,7 @@ class FakePhd2:
 
     def __init__(self) -> None:
         """Start open, with its equipment off."""
+        self.app_state, self.stopping = "Stopped", False
         self.connected = False
         self.works = True
         self.reachable = True
@@ -186,7 +192,30 @@ class FakePhd2:
         self.asked.append(f"set_connected({connected})")
         if not self.works:
             raise ExternalServiceError("PHD2 refused set_connected: no camera", report="status")
+        if self.app_state != "Stopped":
+            raise ExternalServiceError(
+                "PHD2 refused set_connected: cannot connect equipment when capture is active", report="status"
+            )
         self.connected = connected
+
+    def get_app_state(self) -> str:
+        """Give PHD2's state.
+
+        Returns
+        -------
+        state : `str`
+            As set. A stop takes effect at the second look, as PHD2 first
+            finishes its exposure.
+        """
+        state = self.app_state
+        if self.stopping:
+            self.stopping, self.app_state = False, "Stopped"
+        return state
+
+    def stop_capture(self, timeout_seconds: float = 30.0) -> None:
+        """Ask guiding to stop."""
+        self.asked.append("stop_capture")
+        self.stopping = True
 
 
 class Scene:
@@ -1030,3 +1059,12 @@ def test_the_guide_camera_is_known_by_its_name_on_the_telescope(
     assert ekos_auto_connect._is_guide_camera(context, "ZWO CCD ASI120MC-S")
     assert not ekos_auto_connect._is_guide_camera(context, "ZWO CCD ASI533MM Pro")
     assert not ekos_auto_connect._is_guide_camera(context, "ZWO EAF")
+
+
+def test_guiding_left_running_without_its_equipment_is_stopped_first(scene: Scene) -> None:
+    """PHD2 connects nothing while it takes pictures."""
+    scene.phd2.app_state = "LostLock"
+    guider_equipment.is_connected(scene.context, connect=True)
+
+    assert scene.phd2.asked[-3:] == ["set_connected(True)", "stop_capture", "set_connected(True)"]
+    assert scene.phd2.connected

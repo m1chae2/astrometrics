@@ -113,6 +113,14 @@ This panel says how well the equipment did tonight, or in the night you picked. 
 | Polar alignment error | How far the mount's axis is from the pole of the sky, as Ekos's Polar Alignment Assistant last measured it that night. It is empty for a night without that measurement |
 | Temperature change since focus | The largest change after the telescope was focused. A large change spoils the focus |
 | Time not imaging | The time between the first and last frame that did not go into a frame that was kept |
+| Battery, lowest | The lowest voltage the power box read |
+| Energy used | The energy the power box gave out between its first and last reading of the night |
+| Computer temperature, highest | The highest temperature of the telescope computer. High from 80 °C, where a Raspberry Pi slows itself down |
+| Low voltage | How often the telescope computer warned that its power was too low, and when it first did |
+| Devices dropped out | USB devices that lost their connection, and when |
+| Restarts | When the telescope computer, KStars or PHD2 started again during the night |
+
+The last six lines come from the telescope computer. The app copies them with its logs, the first time it reaches the telescope and after pictures. A dash means that nothing was read, and None that nothing happened. The battery, energy and temperature lines also need a small recorder, which is installed once on the telescope computer. The other three need a login that may read the computer's system log.
 
 ## Devices
 

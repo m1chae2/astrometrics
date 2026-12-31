@@ -198,15 +198,18 @@ describe('ExecutionQueue session buttons', () => {
         expect(screen.getByText('Calibrating')).toBeInTheDocument();
     });
 
-    it('turns off moving, editing and removing while a session runs', () => {
+    it('holds what the telescope has begun, and lets the rest be moved and removed, while a session runs', () => {
         app.session = sessionIn('running', {});
-        const observations = ['M 81', 'M 13'].map((id) => ({ id, target_id: id, status: 'planned', plan: { exposures: [] } }));
-        const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations, checklist: [] };
+        const begun = {
+            id: 'M 81', target_id: 'M 81', status: 'running', is_plan_fixed: true, plan: { exposures: [] },
+        };
+        const later = { id: 'M 13', target_id: 'M 13', status: 'planned', plan: { exposures: [] } };
+        const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations: [begun, later], checklist: [] };
         render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
-        expect(button('Remove M 81')).toBeDisabled();
-        expect(screen.queryByRole('button', { name: /^Edit / })).not.toBeInTheDocument();
-        const card = screen.getByRole('group', { name: 'M 81' });
-        expect(card).toHaveAttribute('draggable', 'false');
+        expect(button('Finish M 81')).toBeDisabled();
+        expect(button('Remove M 13')).toBeEnabled();
+        expect(screen.getByRole('group', { name: 'M 81' })).toHaveAttribute('draggable', 'false');
+        expect(screen.getByRole('group', { name: 'M 13' })).toHaveAttribute('draggable', 'true');
     });
 });
 
@@ -241,7 +244,6 @@ describe('ExecutionQueue with a target in it twice', () => {
         draw([item('a', 'M 81', 'planned'), item('b', 'M 13', 'planned'), second]);
         expect(marks()).toEqual(['', '', state]);
         expect(screen.getAllByText(state === 'paused' ? 'Paused' : 'Taking pictures')).toHaveLength(1);
-        for (const card of cards()) expect(card).toHaveAttribute('draggable', 'false');
     });
 
     it('marks the one with frames left when two in a row are one job', () => {

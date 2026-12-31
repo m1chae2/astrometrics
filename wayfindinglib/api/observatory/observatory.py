@@ -249,9 +249,10 @@ class Observatory:
         goes on if the connection drops. KStars has to be open there. The
         call returns once the telescope has accepted the night, with
         ``outcome`` ``"ran"`` and a ``reason`` that says so; follow it with
-        ``get_status(parts=["session"])``. Starting the same plan again does
-        nothing while it runs, and resumes it when it is paused; that answer
-        comes at once and holds no schedule. Targets outside the altitude
+        ``get_status(parts=["session"])``. Starting the same plan again while
+        it runs sends what was changed of it, to go in when the target being
+        taken ends, and resumes it when it is paused; that answer comes at
+        once and holds no schedule. Targets outside the altitude
         limits for the next day, or with no position, are left out and named
         in ``notes``.
 

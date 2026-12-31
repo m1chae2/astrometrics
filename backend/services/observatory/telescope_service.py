@@ -538,7 +538,8 @@ class TelescopeService:
                 logger.debug("Could not check for lost equipment", exc_info=True)
             lost = self._device_watch.alerts()
             self._telescope_warnings.look()
-            warned = self._telescope_warnings.alerts(data)
+            takes_the_sky = phase == "running" and step == "imaging" and self._download_folder() != "Dark"
+            warned = self._telescope_warnings.alerts(data, takes_the_sky=takes_the_sky)
             # A device seen dropping out is told, also without the mount, and
             # so is a wrong clock, which keeps the mount from connecting.
             self._alerts_known = self._alerts_known or bool(lost) or bool(warned)
@@ -546,6 +547,9 @@ class TelescopeService:
                 # A camera told as "Guiding lost" stands for that alert.
                 told = {alert["id"] for alert in lost}
                 guiding = [alert for alert in self._guiding_watch.alerts() if alert["id"] not in told]
+                # Without its mount nothing guides: the mount is the trouble.
+                if self._device_watch.is_mount_lost():
+                    guiding = []
                 # A standing axis is one trouble with the guiding it upsets.
                 guiding = self._axis_watch.instead_of(guiding)
                 raised = guiding + self._filter_alerts() + lost + warned
@@ -564,6 +568,8 @@ class TelescopeService:
                 # The last dark can end after the session has.
                 folder = "Dark"
             self._auto_download_service.on_camera_status(data.get("camera_status"), folder)
+            if data.get("connection_status") not in (None, "Disconnected"):
+                self._auto_download_service.on_computer_reached()
         return data
 
     def get_status(self) -> dict[str, Any]:

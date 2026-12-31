@@ -3,7 +3,8 @@
 Description: The owners behind ``observatory.performance``. `get_performance`
 and `query_performance` put one night together from what other modules work
 out: the guiding analysis, the plate solves, the pointing model, the focus
-drift and the capture analysis. `get_limits` puts the equipment's limits into
+drift and the capture analysis, and the stored health record of the telescope
+computer. `get_limits` puts the equipment's limits into
 one short record. `measure_observation` gives the same values for the
 exposures of one observation; the planner is handed this function, so it needs
 no hardware code.
@@ -57,6 +58,7 @@ from wayfindinglib.models.equipment_and_site.equipment_limits import EquipmentLi
 from wayfindinglib.models.quality.statements import StatementKind, TargetStatement
 from wayfindinglib.models.session.equipment_performance import (
     GuidingRun,
+    NightHealth,
     NightPerformance,
     ObservationPerformance,
 )
@@ -104,7 +106,7 @@ __all__ = [
     "store_finished_nights",
 ]
 
-NIGHT_SOURCE_TABLES = (*RECORD_VERSION_TABLES, "alignment_attempts", "polar_alignments")
+NIGHT_SOURCE_TABLES = (*RECORD_VERSION_TABLES, "alignment_attempts", "polar_alignments", "night_health")
 """The ``wayfinding.db`` tables that the nights are read from."""
 
 
@@ -132,6 +134,8 @@ class _Nights:
     versions : `tuple` or `None`
         The data versions of the finished nights and of the night in
         progress. `None` when they are not known; nothing is kept then.
+    health : `dict` [`str`, `str`]
+        The stored health record of each night that has one, as JSON.
     library_cache : `dict`
         Frame reads shared by the nights.
     """
@@ -145,6 +149,7 @@ class _Nights:
     polar_runs: dict[str, dict[str, Any]]
     sample_nights: frozenset[str]
     versions: tuple[Hashable, Hashable] | None
+    health: Mapping[str, str] = field(default_factory=dict)
     library_cache: dict[tuple[str, str, str], Any] = field(default_factory=dict)
 
     def names(self) -> list[str]:
@@ -163,6 +168,19 @@ class _Nights:
             *self.sample_nights,
         }
         return sorted((night for night in found if _is_night(night)), reverse=True)
+
+    def recorded_names(self) -> list[str]:
+        """List every night that can be asked about, newest first.
+
+        A night with only a health record is one of them, though nothing was
+        measured in it.
+
+        Returns
+        -------
+        nights : `list` [`str`]
+            The nights.
+        """
+        return sorted({*self.names(), *filter(_is_night, self.health)}, reverse=True)
 
     def version_of(self, night: str) -> Hashable | None:
         """Give the data version of one night's guiding and focus.
@@ -317,6 +335,7 @@ def _read_night_sources(context: ControlContext, tonight: str, signs: Hashable) 
             copy_result=False,
         ),
         versions=night_performance_versions(context, index, signs),
+        health=records.get_night_health_records(),
     )
 
 
@@ -763,6 +782,7 @@ def _night_performance(context: ControlContext, nights: _Nights, night: str) -> 
         alignments=list(alignments),
         pointing_model=_pointing_model(context, nights, night),
         notes=[*notes, *capture_notes],
+        health=NightHealth.model_validate_json(nights.health[night]) if night in nights.health else None,
     )
 
 
@@ -792,7 +812,7 @@ def get_performance(context: ControlContext, night: str | date) -> NightPerforma
             f"night must be a date such as 2026-09-24, not {night!r}.", details={"night": name}
         )
     nights = _read_nights(context)
-    return _night_performance(context, nights, name) if name in nights.names() else None
+    return _night_performance(context, nights, name) if name in nights.recorded_names() else None
 
 
 def query_performance(
@@ -829,7 +849,9 @@ def query_performance(
     )
     nights = _read_nights(context)
     names = [
-        name for name in nights.names() if (first is None or name >= first) and (last is None or name <= last)
+        name
+        for name in nights.recorded_names()
+        if (first is None or name >= first) and (last is None or name <= last)
     ]
     page = Page.of(names, offset=offset, limit=limit)
     return Page(

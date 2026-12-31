@@ -8,8 +8,9 @@ time it was fetched (``catalog_answer_store``). The rule for one question is:
 
 1. A stored answer that is younger than the catalog's lifetime is used. Nothing
    goes over the network.
-2. Otherwise the catalog is asked live (the driver tries the preferred server,
-   then the other one) and the new answer is stored.
+2. Otherwise the catalog is asked live, once, at its preferred server, and
+   the new answer is stored. A catalog that failed is not asked again in the
+   same run.
 3. If the live question fails, the stored answer is used even though it is
    old, and a warning names the catalog and the date of the answer.
 4. If nothing is stored and the live question fails, `CatalogUnavailableError`
@@ -51,6 +52,7 @@ from astrometricslib._internal.drivers.outside_services import (
 )
 from astrometricslib._internal.drivers.sky_tiles import tiles_for_cone
 from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.foundation.service_run import service_run
 from astrometricslib.utilities.exceptions import ONLINE_QUERY_ERRORS
 
 logger = logging.getLogger(__name__)
@@ -542,6 +544,7 @@ def answer_through_cache(
     ) from failure
 
 
+@service_run()
 def answer_for_cone(
     catalog: str,
     variant: str,

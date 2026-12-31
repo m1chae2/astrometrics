@@ -43,6 +43,8 @@ class SessionMemory:
     """What to tell you of a focus that failed."""
     pauses: int = 0
     """Pauses asked for, so that a focus does not resume a night you paused."""
+    paused_by_you: bool = False
+    """Set while a pause of yours holds, so that it is asked again if lost."""
     focus_log: tuple[float, str] | None = None
     """When the focus lines were last read, on the forward-only clock, and
     the lines."""
@@ -104,6 +106,14 @@ class SessionMemory:
     closing_checked: str | None = None
     """The send whose closing Ekos was asked about, and what it said."""
     closing_failure: str | None = None
+    change_id: str = ""
+    """The change of the plan that waits to be put into the running night."""
+    change_failed: bool = False
+    """Whether the last change did not reach the telescope."""
+    sent_plan: str = ""
+    """Tonight's plan as it was last sent, to see whether it changed since."""
+    replaced_jobs: set[str] = field(default_factory=set)
+    """Sequence files that a change of the night writes under new names."""
     shutdown_checked: bool = False
     """Whether nothing is left to give back of the owner's shutdown setting
     (`observation.execution.night_closing`)."""

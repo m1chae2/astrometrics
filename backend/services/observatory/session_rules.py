@@ -343,33 +343,24 @@ def connects_device(method: str, params: dict[str, Any]) -> str | None:
     return device if isinstance(device, str) and device else None
 
 
-def is_plan_change(method: str, params: dict[str, Any], tonight_ids: set[str]) -> bool:
-    """Say whether a request changes tonight's plan.
+def is_plan_change(method: str) -> bool:
+    """Say whether a request changes a plan in a way no session takes.
 
-    The telescope was given the order and the exposures at the start, so a
-    change during a session would not reach it.
+    Arranging reorders the whole night. Adding, moving, removing and editing
+    reach a running night when the telescope has not begun the target; the
+    library refuses the others (`planner.schedules.update`).
 
     Parameters
     ----------
     method : `str`
         The RPC method.
-    params : `dict`
-        Its parameters, not yet checked.
-    tonight_ids : `set` [`str`]
-        The ids of the observations in tonight's schedule.
 
     Returns
     -------
     is_change : `bool`
-        `True` for adding to tonight, reordering or removing, and editing or
-        deleting an observation of tonight. A script that calls the library
-        is refused by the library.
+        `True` for arranging tonight.
     """
-    if method in ("plan:add_to_tonight", "plan:edit_schedule", "plan:arrange_schedule"):
-        return True
-    if method == "plan:edit_observation":
-        return str(params.get("observation_id")) in tonight_ids
-    return False
+    return method == "plan:arrange_schedule"
 
 
 def wait_label(label: str, observations: list, target_id: str | None) -> str:

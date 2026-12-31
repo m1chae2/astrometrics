@@ -893,8 +893,12 @@ class SimulatedObservatory:
         return with_camera_alias(text, SIMULATOR_INSTRUMENT_NAME)
 
     def _write_settings(self) -> None:
-        """Write the settings file, or set the stand-in and library keys."""
-        fresh = simulator_config_text(self.root, self.indi_port, self.phd2_port)
+        """Write the settings file, or set the stand-in and library keys.
+
+        The site of `SITE_VARIABLE`, when it is set, replaces the one in the
+        file.
+        """
+        fresh = with_chosen_site(simulator_config_text(self.root, self.indi_port, self.phd2_port))
         if not self.config_path.exists():
             self.config_path.write_text(fresh, encoding="utf-8")
             return
@@ -913,6 +917,7 @@ class SimulatedObservatory:
         )
         for section, key, value in wanted:
             text = _set_key(text, section, key, f'"{value}"')
+        text = with_chosen_site(text)
         text = with_stand_in_endpoints(text, self.indi_port, self.phd2_port, self.standin_home / "Pictures")
         text = with_camera_alias(text, SIMULATOR_INSTRUMENT_NAME)
         self.config_path.write_text(with_launch_section(text, SIMULATED_LAUNCH_SETTINGS), encoding="utf-8")

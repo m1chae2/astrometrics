@@ -129,6 +129,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "build/tpm/setup_fingerprint.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form args only; reads power, display and GPU facts
 "build/tpm/record_phd2_contract.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # list-form calls of bwrap, indiserver, xvfb-run, PHD2 and indi_setprop, inside a sealed network
 "simulator/test/test_phd2_contract.py" = ["print"] # with `-s` it reports what real PHD2 sends beyond the stand-in
+"simulator/test/test_integration_night_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "print"] # starts the app's backend and busctl in list form; with `-s` it reports the evening
 "simulator/guiding_operator.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # list-form indi_getprop call against 127.0.0.1 only, read only
 "simulator/exposure_driver.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "print"] # list-form indi_setprop and indi_getprop calls against 127.0.0.1 only; a command-line program
 "build/tpm/seal_guard.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # list-form call of `ss`, read only

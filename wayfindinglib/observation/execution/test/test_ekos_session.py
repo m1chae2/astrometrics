@@ -3629,6 +3629,32 @@ def _sequences(rig: Rig) -> list[str]:
     return [job["sequence"].rsplit("/", 1)[1] for job in rig.ekos.jobs]
 
 
+def test_a_due_set_start_is_taken_first_and_each_job_once(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The long one listed before it follows, with copies for a later one."""
+    monkeypatch.setattr(observation_records, "_refuse_time_outside_the_night", lambda *_: None)
+    monkeypatch.setattr(schedule_run, "measured_setup_s", lambda _logs, *, is_first: 300.0)
+    monkeypatch.setattr(rig.library.config, "get_logs_db_path", lambda: "logs.db", raising=False)
+    schedule = rig.tonight("M 106", "M 57", ODD)
+    now = datetime.now(UTC)
+    for index, minutes in ((1, 5), (2, 120)):
+        rig.planner.observations.update(
+            schedule.observations[index], timing="START_AT", timing_at=now + timedelta(minutes=minutes)
+        )
+
+    rig.observatory.start(schedule)
+
+    plan = next(text for path, text in rig.ekos.files.items() if path.endswith(".esl"))
+    jobs = re.findall(r"<Job>.*?</Job>", plan, re.DOTALL)
+    # The due one, the one it passed, the far one, then the two copies.
+    due, passed, far, due_copy, passed_copy = _sequences(rig)
+    assert [job["name"] for job in rig.ekos.jobs][:2] == ["M 57", "M 106"]
+    assert (due, passed) == (due_copy, passed_copy) and len({due, passed, far}) == 3
+    assert [">ASAP</Condition></StartupCondition>" in job for job in jobs] == [True, True, False, True, True]
+    # Its first picture is still held until its set time.
+    held = next(text for path, text in rig.ekos.files.items() if path.endswith(due))
+    assert "<PreJobScript>" in held
+
+
 def test_a_job_that_a_set_start_can_break_off_has_a_copy_after_it(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:

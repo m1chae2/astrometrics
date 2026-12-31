@@ -2,8 +2,9 @@
 
 Description: `ScheduleRun` (`observation.execution.schedule_run`) builds a
 `ScheduleRunState` from the stored schedule: one entry for each observation
-that still has exposures to take, and the night's own darks still to take. The
-plan sent to Ekos is made from it. It is never stored.
+that still has exposures to take, in the order to send them, and the night's
+own darks still to take. The plan sent to Ekos is made from it. It is never
+stored.
 """
 
 from datetime import datetime

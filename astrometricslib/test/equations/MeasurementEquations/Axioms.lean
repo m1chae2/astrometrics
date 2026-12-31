@@ -19,12 +19,12 @@ Run with `lake env lean MeasurementEquations/Axioms.lean` after `lake build`. On
 #print axioms MeasurementEquations.measuredWidth_hasFDerivAt
 #print axioms MeasurementEquations.variance_width
 
--- The assumptions can hold, and the join of Statements 7 and 8 (Statements 9 and 10)
+-- The assumptions about a pixel can all hold, and Statements 9 and 10
 #print axioms MeasurementEquations.pixelAssumptions_possible
 #print axioms MeasurementEquations.measuredWidth_small_noise
 #print axioms MeasurementEquations.variance_measuredWidth_small_noise
 
--- The computable formulas are the frozen ones
+-- The formulas a computer runs equal the definitions
 #print axioms MeasurementEquations.fit_eq
 #print axioms MeasurementEquations.fitted_eq
 #print axioms MeasurementEquations.width_eq

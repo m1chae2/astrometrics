@@ -3,9 +3,9 @@ import MeasurementEquations.EquivalentWidth
 import MeasurementEquations.Calculate
 
 /-!
-# The computable formulas are the frozen ones
+# The formulas a computer runs equal the definitions
 
-Over the real numbers, each formula of `Calculate.lean` equals its frozen definition in
+Over the real numbers, each formula of `Calculate.lean` equals its definition in
 `EquivalentWidth.lean`, for the quadratic the pipeline fits. The samples are numbered `0, 1, ...`.
 Nothing here covers the rounding of `Float`.
 -/

@@ -12,26 +12,23 @@ over the real numbers each of them equals the definition in `EquivalentWidth.lea
 This file needs nothing but Lean itself, so the program compiles without Mathlib.
 -/
 
--- `Type*` is Mathlib's shorthand for a type in any universe. This is the same thing without it.
-local macro "Type*" : term => `(Type _)
+universe u
 
 namespace MeasurementEquations
 
 /-- The average pixel value: collected electrons over the gain, plus the bias. -/
-def pixelMean {α : Type*} [Add α] [Div α] (electrons gain bias : α) : α :=
+def pixelMean {α : Type u} [Add α] [Div α] (electrons gain bias : α) : α :=
   electrons / gain + bias
 
 /-- The scatter squared of a pixel value. `twinkling` is the scatter of the
 light itself, in electrons. -/
-def pixelVariance {α : Type*} [Add α] [Mul α] [Div α]
+def pixelVariance {α : Type u} [Add α] [Mul α] [Div α]
     (electrons readNoise twinkling gain : α) : α :=
   (electrons + readNoise * readNoise + twinkling * twinkling) / (gain * gain)
 
 end MeasurementEquations
 
 namespace MeasurementEquations.Calculate
-
-universe u
 
 variable {α : Type u} [Add α] [Sub α] [Mul α] [Div α] [OfNat α 0] [OfNat α 1]
 

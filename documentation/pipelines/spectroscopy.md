@@ -85,6 +85,13 @@ Open the Image Processing view and click Analyze Target. When the target has fra
 
 Each star carries checks on the frame and after each major step, such as brightness of the zero order, signal strength, agreement of the wavelength scale, and how clearly one reference type beats the others. The run lists each check as passed, failed or not checked, and names the spectra that are faint, match no reference well or fit two types almost equally. A spectrum with weak signal is dropped, except for the target star. The comparison with the catalog is a quality check: a disagreement can mean that light from a bright neighbor overlapped the spectrum trail. If an outside catalog cannot be reached, such as Gaia for its dust reddening, the run carries on without it, and the job notes which catalog was missing.
 
+## How accurate it is
+
+A test with made-up stars, whose spectra are known exactly, shows how far to trust the results:
+
+- **Error bars.** They match the real scatter to within about 10%. In the blue part of bright stars they can be up to 30% too small, so a very faint line there needs a second look.
+- **Spectral class.** The class of a faint star can be off by one neighboring class. An A star may appear as B.
+
 ## Summary
 
 - The spectroscopy pipeline turns an image taken through a grating into a calibrated spectrum for every star in the field.

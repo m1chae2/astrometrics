@@ -7,8 +7,8 @@ Description: The driver is laid out like the pipelines it serves:
   stack, the version, and reading Siril's output.
 - `stacking`: calibrate, register and stack, for the stacking pipeline.
 - `astrometry`: plate solve.
-- `preview`: colour calibration, stretch and save, and StarNet, for the
-  stack preview.
+- `preview`: colour calibration, stretch and save, StarNet and sharpening,
+  for the stack preview.
 
 Each operation lives where its main user is and is called from there by the
 other pipelines: the preview's colour calibration uses `astrometry`'s plate

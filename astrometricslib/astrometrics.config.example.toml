@@ -437,6 +437,13 @@ set_aside_bad_frames_enabled = "true"
 # like equally bright white dots. The stack file itself is never changed. Set
 # "false" for the plain stretched picture.
 preview_star_tone_enabled = "true"
+# "true" (the default): the stack preview sharpens the bright parts of nebulas,
+# galaxies and clusters with a nebula. StarNet (set up in Siril) takes the stars out, Siril runs a
+# Richardson-Lucy deconvolution with the stars' shape on the rest, and the
+# result is used only where the signal is strong. The sky, the stars and the
+# stack file are never changed. Stars, planets, comets and globular clusters
+# are never sharpened. Set "false" to leave the picture unsharpened.
+preview_sharpening_enabled = "true"
 # "true" (the default): the stack preview of a colour stack, such as one from
 # the Nikon DSLR, first runs Siril's Remove Green Noise. A colour sensor has
 # twice as many green pixels as red or blue and the night sky glows green, so

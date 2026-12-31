@@ -5,6 +5,7 @@ into a starless image and a stars-only image. Siril runs it (its ``starnet``
 command), so StarNet must be set up in Siril; the private settings file
 carries the path Siril's own settings give it (``starnet_exe``).
 
+`starnet_is_set_up` says whether those settings name a StarNet program.
 `build_starnet_script` writes the script, and `collect_starnet_outputs` gives
 Siril's two outputs fixed names (`STARLESS_NAME`, `STARS_NAME`).
 """
@@ -12,6 +13,8 @@ Siril's two outputs fixed names (`STARLESS_NAME`, `STARS_NAME`).
 import glob
 import os
 import shutil
+
+from astrometricslib._internal.drivers.siril.core.settings import configured_tool
 
 # The Siril version that has the ``starnet`` command.
 MINIMUM_SIRIL_VERSION = "1.2.0"
@@ -22,7 +25,23 @@ STARLESS_NAME = "starless.fits"
 STARS_NAME = "stars.fits"
 
 
-def build_starnet_script(source_file_name: str) -> list[str]:
+def starnet_is_set_up(siril_executable: str) -> bool:
+    """Say whether Siril's settings name a StarNet program.
+
+    Parameters
+    ----------
+    siril_executable : `str`
+        The command that starts Siril.
+
+    Returns
+    -------
+    set_up : `bool`
+        `True` if the settings the app's Siril reads hold a ``starnet_exe``.
+    """
+    return configured_tool(siril_executable, "starnet_exe") is not None
+
+
+def build_starnet_script(source_file_name: str, stretch: bool = False) -> list[str]:
     """Write the Siril commands that split an image into starless and stars.
 
     Siril saves the two parts beside the source as ``starless_<name>.fit``
@@ -32,8 +51,13 @@ def build_starnet_script(source_file_name: str) -> list[str]:
     Parameters
     ----------
     source_file_name : `str`
-        File name of the image, relative to the folder Siril is started in. The
-        picture must already be stretched, as StarNet expects.
+        File name of the image, relative to the folder Siril is started in.
+        StarNet expects a stretched picture, so without ``stretch`` it must
+        already be one.
+    stretch : `bool`, optional
+        For a linear image (``starnet -stretch``): Siril stretches it before
+        StarNet and undoes the stretch on the outputs, so both parts are
+        linear again. Default `False`.
 
     Returns
     -------
@@ -43,7 +67,7 @@ def build_starnet_script(source_file_name: str) -> list[str]:
     return [
         f"requires {MINIMUM_SIRIL_VERSION}",
         f'load "{source_file_name}"',
-        "starnet",
+        "starnet -stretch" if stretch else "starnet",
         "close",
     ]
 

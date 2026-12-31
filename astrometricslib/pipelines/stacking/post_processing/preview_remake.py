@@ -61,6 +61,7 @@ from astrometricslib.pipelines.stacking.post_processing.preview_notices import r
 from astrometricslib.pipelines.stacking.post_processing.preview_settings import (
     PreviewSettings,
 )
+from astrometricslib.pipelines.stacking.post_processing.preview_sharpen import sharpening_category
 from astrometricslib.pipelines.stacking.post_processing.preview_steps import SkippedPreviewStep
 from astrometricslib.pipelines.stacking.post_processing.stack_preview import (
     write_stack_preview,
@@ -238,6 +239,7 @@ def remake_stack_preview(
             # The masked stretch is for imaging stacks of a nebula or a galaxy.
             object_category=None if spectral else target_category(target),
             target_anchor=None if spectral else anchor_for_target(target),
+            sharpening_kind=None if spectral else sharpening_category(target),
         )
     except RunAbandonedError:
         # The user cancelled the remake: the old picture goes back.
@@ -300,6 +302,7 @@ def _check_enhancement_settings(settings: Any) -> PreviewSettings:
         denoise=settings.denoise,
         denoise_strength=settings.denoise_strength,
         star_toning=settings.star_toning,
+        sharpen=settings.sharpen,
     )
 
 

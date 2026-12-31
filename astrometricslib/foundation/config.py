@@ -713,6 +713,7 @@ class AppConfiguration:
                 "background_homogeneity_check_enabled": "true",
                 "set_aside_bad_frames_enabled": "true",
                 "preview_star_tone_enabled": "true",
+                "preview_sharpening_enabled": "true",
                 "preview_remove_green_noise_enabled": "true",
                 "preview_color_from_other_stack_enabled": "true",
                 "preview_star_width_match_enabled": "true",

@@ -1146,6 +1146,7 @@ def _make_preview(run: StackRun, stacked_path: str) -> None:
     from astrometricslib.pipelines.stacking.post_processing.preview_notices import (
         record_preview_step_notices,
     )
+    from astrometricslib.pipelines.stacking.post_processing.preview_sharpen import sharpening_category
     from astrometricslib.pipelines.stacking.post_processing.preview_steps import SkippedPreviewStep
     from astrometricslib.pipelines.stacking.post_processing.stack_preview import (
         write_stack_preview,
@@ -1162,6 +1163,7 @@ def _make_preview(run: StackRun, stacked_path: str) -> None:
         # The masked stretch is for imaging stacks of a nebula or a galaxy.
         object_category=None if run.has_spectral else target_category(run.target),
         target_anchor=None if run.has_spectral else anchor_for_target(run.target),
+        sharpening_kind=None if run.has_spectral else sharpening_category(run.target),
     )
     if run.preview_path:
         # A monochrome stack also gets a color picture when the target has a

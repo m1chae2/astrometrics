@@ -2,7 +2,7 @@
 
 A stacked FITS file holds linear data: pixel values proportional to the
 light collected. Most of the sky is far too dark in that form to see
-anything. Up to eight steps turn it into a picture.
+anything. Up to nine steps turn it into a picture.
 
 1. If GraXpert is configured, the sky's brightness gradient is removed in
    one of two ways (see `sky_plane`). A stack whose sky tilts by less than
@@ -44,7 +44,17 @@ anything. Up to eight steps turn it into a picture.
    colour to balance and is left alone. The setting
    ``preview_remove_green_noise_enabled`` is the master switch and turns the
    step off. The record beside the picture says whether it ran and why.
-4. The stretch brightens the faint parts. It sets the black point (the value
+4. Sharpening (see `preview_sharpen`) brings out fine structure in the bright
+   parts of a nebula, a galaxy or a cluster with a nebula, on the linear
+   data. StarNet takes the stars out, Siril measures their shape and runs a
+   Richardson-Lucy deconvolution on the rest, and the result is blended in
+   only where the signal is strong. The sky and the stars stay as they were,
+   and the stretch below is chosen from the picture before this step. It is
+   skipped, with the reason in the record, for a star, a planet, a comet, a
+   globular cluster and a target of an unknown kind, with too little signal
+   or too few good stars, or without StarNet. The setting
+   ``preview_sharpening_enabled`` turns it off.
+5. The stretch brightens the faint parts. It sets the black point (the value
    drawn as pure black) just below the sky, then bends the brightness curve
    so the sky lands on a chosen grey level. The level comes from the stack
    itself (see `sky_level`): faint targets get a lighter sky so their faint
@@ -57,7 +67,7 @@ anything. Up to eight steps turn it into a picture.
    the sky from every pixel. In a crowded star field that spread is several
    times the real pixel noise, so the black point falls far below the sky and
    the picture is flat.
-5. Cosmic Clarity, if it is configured, removes noise with an AI model. It
+6. Cosmic Clarity, if it is configured, removes noise with an AI model. It
    runs after the stretch, on the stretched picture. A color stack gets the
    program's ``full`` mode, which also smooths the color speckle (strength
    ``preview_color_denoise_strength``); a single-channel stack keeps the
@@ -67,7 +77,7 @@ anything. Up to eight steps turn it into a picture.
    with extra blotchy structure. Measured on the M 13 stack, the visible
    grain fell by only 22 percent that way, against 73 percent when the
    denoise ran after the stretch.
-6. Sky levelling (see `sky_levelling`) makes the sky of a color picture
+7. Sky levelling (see `sky_levelling`) makes the sky of a color picture
    neutral. The stretch multiplies the small differences between the
    channels' sky levels that the linear steps leave (a green-cyan sky on the
    NGC 6992 stack: red 27, green 30, blue 29 of 255). The step measures each
@@ -78,14 +88,14 @@ anything. Up to eight steps turn it into a picture.
    sky cannot be measured or an offset would exceed
    `SKY_LEVELLING_MAXIMUM_OFFSET`. The offsets are in the record beside the
    picture. A single-channel stack is not touched.
-7. Star toning (see `star_tone`) dims the stars in proportion to their
+8. Star toning (see `star_tone`) dims the stars in proportion to their
    brightness and compresses the brightest values below pure white. The
    stretch makes nearly every star a small white dot of about the same
    brightness. The toning brings back some of their real range. It acts on
    the stretched picture and leaves the background and nebulae alone. The
    setting ``preview_star_tone_enabled`` turns it off.
 
-8. The masked stretch (see `masked_stretch`) protects a small bright smooth
+9. The masked stretch (see `masked_stretch`) protects a small bright smooth
    object, such as the ring of M 57. The normal stretch pushes such an object
    to flat white. For a nebula or galaxy target with a smooth bright region
    that came out crushed, one curve spreads the highlights out again. Below
@@ -111,9 +121,10 @@ the result of the step before it, and if Siril fails, there is no picture.
 This module runs the steps in order and saves the result. The steps live in
 their own modules: the Siril driver's preview part (``siril.preview``, the
 Siril scripts, run with ``siril.core.script_run``), `preview_graxpert` (the
-gradient removal), `preview_cosmic_clarity` (the denoise) and `preview_color`
-(the color steps). `preview_steps` runs one optional step, and
-`preview_settings` holds the per-run choices and the settings record.
+gradient removal), `preview_sharpen` (the sharpening),
+`preview_cosmic_clarity` (the denoise) and `preview_color` (the color steps).
+`preview_steps` runs one optional step, and `preview_settings` holds the per-
+run choices and the settings record.
 """
 
 import logging
@@ -144,7 +155,7 @@ from astrometricslib._internal.drivers.siril.preview.stretch import (
 )
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.paths import siril_work_directory
-from astrometricslib.foundation.run_abandonment import RunAbandonedError
+from astrometricslib.foundation.run_abandonment import RunAbandonedError, raise_if_abandoned
 from astrometricslib.foundation.storage import library_files
 from astrometricslib.pipelines.shared.registration_record import read_registration_record
 from astrometricslib.pipelines.shared.stack_preview_path import (
@@ -185,7 +196,13 @@ from astrometricslib.pipelines.stacking.post_processing.preview_cosmic_clarity i
 from astrometricslib.pipelines.stacking.post_processing.preview_graxpert import remove_background
 from astrometricslib.pipelines.stacking.post_processing.preview_settings import (
     PreviewSettings,
+    sharpening_enabled,
     write_preview_settings,
+)
+from astrometricslib.pipelines.stacking.post_processing.preview_sharpen import (
+    SharpenOutcome,
+    sharpen_bright_parts,
+    sharpening_skip_reason,
 )
 from astrometricslib.pipelines.stacking.post_processing.preview_steps import SkippedPreviewStep, next_source
 from astrometricslib.pipelines.stacking.post_processing.quarter_turn import read_quarter_turn
@@ -226,6 +243,65 @@ def _remove_stale_scratch_folders() -> None:
                 shutil.rmtree(folder, ignore_errors=True)
 
 
+def _sharpen_step(
+    scratch: str,
+    name: str,
+    siril_executable: str,
+    settings: PreviewSettings,
+    sharpening_kind: str | None,
+    steps: list[str],
+    settings_used: dict[str, Any] | None,
+    skipped_steps: list[SkippedPreviewStep] | None,
+) -> str:
+    """Sharpen the bright parts of the linear picture, if it is one to sharpen.
+
+    Parameters
+    ----------
+    scratch : `str`
+        The scratch folder.
+    name : `str`
+        The linear picture's file name in the scratch folder.
+    siril_executable : `str`
+        The command that starts Siril.
+    settings : `PreviewSettings`
+        Choices for this run that replace the saved settings.
+    sharpening_kind : `str` or `None`
+        The target's kind (`sharpening_category`).
+    steps : `list` [`str`]
+        The sentences of the steps; the sharpening's is added.
+    settings_used : `dict`, optional
+        The record of the choices the run used; ``sharpen`` is added.
+    skipped_steps : `list` [`SkippedPreviewStep`], optional
+        A sharpening that failed is added to it.
+
+    Returns
+    -------
+    file_name : `str`
+        The sharpened picture's file name, or `name` when it was not made.
+    """
+    enabled = settings.sharpen
+    if enabled is None:
+        enabled = sharpening_enabled(get_configuration())
+    reason = sharpening_skip_reason(enabled, settings.sharpen, sharpening_kind)
+    if reason is None:
+        raise_if_abandoned()
+        outcome = sharpen_bright_parts(
+            os.path.join(scratch, name),
+            os.path.join(scratch, "sharpened.fits"),
+            os.path.join(scratch, "sharpen"),
+            siril_executable,
+        )
+    else:
+        outcome = SharpenOutcome(False, reason)
+    logger.info("%s.", outcome.step_sentence())
+    steps.append(outcome.step_sentence())
+    if settings_used is not None:
+        settings_used["sharpen"] = outcome.record()
+    if outcome.failed and skipped_steps is not None:
+        skipped_steps.append(SkippedPreviewStep("Sharpening", f"Sharpening did not finish: {outcome.reason}"))
+    return "sharpened.fits" if outcome.applied else name
+
+
 def _picture_script(
     scratch: str,
     siril_executable: str,
@@ -237,13 +313,15 @@ def _picture_script(
     object_category: str | None = None,
     target_anchor: TargetAnchor | None = None,
     seen_anchor: TargetAnchor | None = None,
+    sharpening_kind: str | None = None,
 ) -> list[str] | None:
     """Run the cleanup steps on the scratch copy and choose the final script.
 
     The steps run in this order: the background removal (a fitted plane for a
-    flat sky, otherwise GraXpert) on the linear copy, then Siril's
-    green removal (colour stacks only) and stretch, then Cosmic Clarity and
-    the star toning on the stretched copy.
+    flat sky, otherwise GraXpert) and the color steps on the linear copy, the
+    sharpening of the bright parts, then Siril's green removal (colour
+    stacks only) and stretch, then Cosmic Clarity and the star toning on the
+    stretched copy.
     Each of those runs only if configured, and each starts from the result of
     the step before it. With neither Cosmic Clarity nor the star toning, one
     Siril script stretches and saves the picture.
@@ -275,6 +353,8 @@ def _picture_script(
         the sky tilt that was measured, the limit it was compared with, the
         number of sky bins and the reason, and for the plane whether the
         radial (vignetting) part was used, its fall at the corners and why.
+        ``sharpen`` says whether the bright parts were sharpened, why not, and
+        the measurements (see `SharpenOutcome.record`).
     skipped_steps : `list` [`SkippedPreviewStep`], optional
         If given, each cleanup step that failed and was skipped is added to
         it.
@@ -293,6 +373,9 @@ def _picture_script(
         The largest galaxy or nebula seen on the stack
         (`anchor_for_seen_object`). The masked stretch uses it in the
         target's place when the target's kind does not qualify.
+    sharpening_kind : `str` or `None`, optional
+        The target's kind for the sharpening (`sharpening_category`). `None`,
+        the default, means unknown or a spectral stack: never sharpened.
 
     Returns
     -------
@@ -323,6 +406,7 @@ def _picture_script(
                 denoise=False,
                 denoise_strength=None,
                 star_toning=False,
+                sharpen=SharpenOutcome(False, "the bright-object stretch was used").record(),
                 bright_object=True,
                 background={
                     "method": "none",
@@ -444,9 +528,22 @@ def _picture_script(
     )
     if settings_used is not None:
         settings_used["remove_green_noise"] = {"ran": remove_green, "reason": green_reason}
+    # The stretch is chosen from the picture before the sharpening, so the sky
+    # comes out exactly as it would without it.
+    measured_name = name
+    name = _sharpen_step(
+        scratch,
+        name,
+        siril_executable,
+        settings,
+        sharpening_kind,
+        steps,
+        settings_used,
+        skipped_steps,
+    )
     linear_name = name
     stretch_record: dict[str, Any] = {}
-    choice = choose_sky_level_for_file(os.path.join(scratch, name))
+    choice = choose_sky_level_for_file(os.path.join(scratch, measured_name))
     logger.info("Preview sky level %.2f: %s.", choice.sky_level, choice.reason)
     # A target whose kind does not qualify, such as the cluster M 52, hands the
     # step to the largest galaxy or nebula seen on the stack (the Bubble
@@ -502,12 +599,14 @@ def _picture_script(
             choose_sky_stretch(
                 choice.sky_level,
                 linked,
-                sky_background_for_file(os.path.join(scratch, name), remove_green, linked, stretch_record),
+                sky_background_for_file(
+                    os.path.join(scratch, measured_name), remove_green, linked, stretch_record
+                ),
             ),
             remove_green,
         )
     sky_background = sky_background_for_file(
-        os.path.join(scratch, name), remove_green, linked, stretch_record
+        os.path.join(scratch, measured_name), remove_green, linked, stretch_record
     )
     stretched = run_siril_script(
         scratch,
@@ -690,6 +789,7 @@ def write_stack_preview(
     background_outcomes: list[BackgroundGradientOutcome] | None = None,
     object_category: str | None = None,
     target_anchor: TargetAnchor | None = None,
+    sharpening_kind: str | None = None,
 ) -> str | None:
     """Save a cleaned-up, stretched JPEG and FITS of a stack beside it.
 
@@ -726,6 +826,9 @@ def write_stack_preview(
         galaxy or nebula seen on the stack is used instead
         (`anchor_for_seen_object`); a spectral stack, with no anchor, never
         gets one.
+    sharpening_kind : `str` or `None`, optional
+        The target's kind for the sharpening (`sharpening_category`). `None`,
+        the default, means unknown or a spectral stack: never sharpened.
 
     Returns
     -------
@@ -788,6 +891,7 @@ def write_stack_preview(
             object_category,
             target_anchor,
             None if target_anchor is None else anchor_for_seen_object(stacked_path),
+            sharpening_kind,
         )
         if steps_log is not None:
             steps_log.extend(steps_taken)

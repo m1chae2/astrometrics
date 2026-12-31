@@ -53,12 +53,13 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
    :class: tip
    - Lining up the group stacks: [Siril plate solving](https://siril.readthedocs.io/en/stable/astrometry/platesolving.html) and [Siril registration](https://siril.readthedocs.io/en/stable/preprocessing/registration.html).
    :::
-7. **Make the preview.** A stack looks almost black on a screen. The preview removes the sky gradient, balances color, stretches the brightness to lift faint detail and reduces noise.
+7. **Make the preview.** A stack looks almost black on a screen. The preview removes the sky gradient, balances color, sharpens the bright parts of nebulas and galaxies, stretches the brightness to lift faint detail and reduces noise. Only the preview is sharpened, never the stack.
 
    :::{admonition} Tools used
    :class: tip
    - Sky gradient: [GraXpert](https://graxpert.com/).
-   - Color balance and stretch: [Siril](https://siril.readthedocs.io/en/stable/).
+   - Color balance, sharpening and stretch: [Siril](https://siril.readthedocs.io/en/stable/).
+   - Stars taken out before the sharpening: [StarNet](https://starnetastro.com/).
    - Noise reduction: [Cosmic Clarity](https://www.setiastro.com/).
    :::
 

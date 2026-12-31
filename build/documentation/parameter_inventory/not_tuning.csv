@@ -546,6 +546,10 @@ astrometricslib/pipelines/stacking/post_processing/normalization_scale.py,EXPOSU
 astrometricslib/pipelines/stacking/post_processing/preview_cosmic_clarity.py,COSMIC_CLARITY_TIMEOUT_SECONDS,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/preview_graxpert.py,GRAXPERT_TIMEOUT_SECONDS,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/preview_graxpert.py,GRAXPERT_UNIT_LIMIT,GraXpert's own rescale threshold (it leaves an image alone when its brightest pixel is 1.0 or less); not a choice. Measured 2026-11-28.
+astrometricslib/pipelines/stacking/post_processing/preview_sharpen.py,DECONVOLUTION_TIMEOUT_SECONDS,"Sampling, numerics, plumbing or math constant."
+astrometricslib/pipelines/stacking/post_processing/preview_sharpen.py,STARNET_TIMEOUT_SECONDS,"Sampling, numerics, plumbing or math constant."
+astrometricslib/pipelines/stacking/post_processing/preview_sharpen.py,_NOISE_SQUARE_DATA_SHARE,Share of a square that must hold data for a noise measurement.
+astrometricslib/pipelines/stacking/post_processing/preview_sharpen.py,_NOISE_SQUARE_PIXELS,Size of the sample that the added noise is measured on.
 astrometricslib/pipelines/stacking/post_processing/quarter_turn.py,_TURNS_DEGREES,The four quarter turns of an image; geometry
 astrometricslib/pipelines/stacking/post_processing/sky_levelling.py,_FOOTPRINT_NOISE_WIDTHS,Detection level (three noise widths) of the star footprints kept out of the sky sample; a little texture taken as stars only leaves it out of the sky.
 astrometricslib/pipelines/stacking/post_processing/sky_levelling.py,_MINIMUM_SKY_SHARE,Fewest sky pixels needed to measure the sky levels; a sanity guard.

@@ -176,6 +176,10 @@ class EnhancementSettings(BaseModel):
         Cosmic Clarity's denoise strength, from 0 to 1.
     star_toning : `bool` or `None`
         Turn the star toning on or off.
+    sharpen : `bool` or `None`
+        Turn the sharpening of bright parts on or off. A star, a planet, a
+        comet, a globular cluster and a target of an unknown kind are never
+        sharpened.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -183,6 +187,7 @@ class EnhancementSettings(BaseModel):
     denoise: bool | None = None
     denoise_strength: float | None = None
     star_toning: bool | None = None
+    sharpen: bool | None = None
 
 
 class PredictedFrame(BaseModel):

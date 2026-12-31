@@ -71,6 +71,22 @@ def test_the_live_check_speaks_for_pictures_that_no_stack_has() -> None:
     assert service.get_frame_statuses("M 1")["live_verdicts"] == {"/cloud.fits": "clouded"}
 
 
+def test_the_offset_of_the_set_aside_pictures_is_told() -> None:
+    """The library's statuses hold none, and an unknown one is left out."""
+    service = _service()
+    listed = [{"path": f"/_excluded/{name}.fits", "state": "set_aside"} for name in ("a", "b")]
+    statuses = service.astrometrics.targets.frames.get_statuses
+    statuses.return_value.model_dump.return_value = {"frames": listed}
+    service.astrometrics.targets.frames.query.return_value = SimpleNamespace(
+        items=[
+            FrameRecord(path="/_excluded/a.fits", capture=FrameCapture(offset=10)),
+            FrameRecord(path="/_excluded/b.fits"),
+        ]
+    )
+
+    assert service.get_frame_statuses("M 1")["set_aside_offsets"] == {"/_excluded/a.fits": 10}
+
+
 def test_an_unknown_target_is_the_librarys_not_found_error() -> None:
     """A target that is not there is a `NotFoundError` reported as an error."""
     service = _service()

@@ -1,6 +1,6 @@
 /**
  * @file test_stackFrames.test.tsx
- * @description Checks that the Information panel's Frames and Exposure Time describe the same
+ * @description Checks that the Information panel's Frames and Exposure describe the same
  * pictures: those in the shown stack, not every picture in the library.
  */
 
@@ -36,15 +36,22 @@ const target = {
   ],
 };
 
-/** Gives one exposure group of a stack summary. */
-const group = (exposure_s: number, frames_stacked: number) => ({ exposure_s, frames_stacked, left_out_reason: null });
+/** Gives one exposure of a stack summary with its number of frames. */
+const exposure = (exposure_s: number, frames: number) => ({ exposure_s, frames });
+
+/** The values of the rows under Frames, each as "filter: exposures". */
+const frameRows = () => {
+  const section = screen.getByText('Frames').closest('section') as HTMLElement;
+  return Array.from(section.querySelectorAll('dt'))
+    .map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent?.replace(/\u00a0/g, ' ')}`);
+};
 
 describe('Frames of the shown stack', () => {
   beforeEach(() => {
     targetMock.mockReset().mockResolvedValue(target);
     headerMock.mockReset().mockResolvedValue([{ key: 'EXPTIME', value: '6000' }]);
     summaryMock.mockReset().mockImplementation(async (_target: string, path: string) => (
-      { exposure_groups: path === '/stacks/new.fits' ? [group(300, 20)] : [group(60, 14)] }
+      { frame_exposures: path === '/stacks/new.fits' ? [exposure(300, 20)] : [exposure(60, 14)] }
     ));
   });
   afterEach(cleanup);
@@ -52,35 +59,46 @@ describe('Frames of the shown stack', () => {
   /** Without a chosen picture, the newest stack's frames are listed. */
   it('lists the frames of the newest stack, matching its exposure time', async () => {
     render(<TargetDetailsManager selectedTarget="NGC 2403" />);
-    expect(await screen.findByText('20 × 300″')).toBeTruthy();
+    expect(await screen.findByText('20 × 300 s')).toBeTruthy();
     expect(await screen.findByText('1 h 40 min')).toBeTruthy();
-    expect(screen.queryByText('35 × 300″')).toBeNull();
-    expect(screen.queryByText('14 × 60″')).toBeNull();
+    expect(frameRows()).toEqual(['L: 20 × 300 s']);
     expect(summaryMock).toHaveBeenCalledWith('NGC 2403', '/stacks/new.fits');
+  });
+
+  /** One row for each filter holds every exposure, the longest first, as the backend counts them. */
+  it('lists the exposures of a filter in one row, the longest first', async () => {
+    targetMock.mockResolvedValue({ ...target, stacks: [{ ...target.stacks[0], frames_stacked: 48 }] });
+    summaryMock.mockResolvedValue({
+      frame_exposures: [exposure(300, 33), exposure(60, 14), exposure(30, 1)],
+      // The job's groups took the 30 s frame into the 60 s ones, so they hold an average.
+      exposure_groups: [{ exposure_s: 58, frames_stacked: 15 }, { exposure_s: 300, frames_stacked: 33 }],
+    });
+    render(<TargetDetailsManager selectedTarget="NGC 2403" />);
+    expect(await screen.findByText('33 × 300 s, 14 × 60 s, 1 × 30 s')).toBeTruthy();
+    expect(screen.queryByText(/58/)).toBeNull();
   });
 
   /** The stack behind the picture on screen is the one described. */
   it('follows the stack of the shown picture', async () => {
     render(<TargetDetailsManager selectedTarget="NGC 2403" stackPath="/stacks/old.fits" />);
-    expect(await screen.findByText('14 × 60″')).toBeTruthy();
-    expect(screen.queryByText('20 × 300″')).toBeNull();
+    expect(await screen.findByText('14 × 60 s')).toBeTruthy();
+    expect(screen.queryByText('20 × 300 s')).toBeNull();
     expect(headerMock).toHaveBeenCalledWith('NGC 2403', '/stacks/old.fits', expect.anything());
   });
 
-  /** A summary that does not add up to the stack is not shown; the stack's own count is. */
+  /** Exposures that do not add up to the stack are not shown; the stack's own count is. */
   it('gives the frame count alone when the exposure times are not known', async () => {
-    summaryMock.mockResolvedValue({ exposure_groups: [group(300, 35), group(60, 14)] });
+    summaryMock.mockResolvedValue({ frame_exposures: [] });
     render(<TargetDetailsManager selectedTarget="NGC 2403" />);
     expect(await screen.findByText('20 frames')).toBeTruthy();
-    expect(screen.queryByText('35 × 300″')).toBeNull();
+    expect(screen.queryByText(/×/)).toBeNull();
   });
 
-  /** A target with no stack lists every picture of the library. */
+  /** A target with no stack lists every picture of the library, a short exposure with its length. */
   it('lists the library pictures when there is no stack', async () => {
-    targetMock.mockResolvedValue({ ...target, stacks: [] });
+    targetMock.mockResolvedValue({ ...target, stacks: [], frames: [...target.frames, ...pictures(3, 0.2)] });
     render(<TargetDetailsManager selectedTarget="NGC 2403" />);
-    expect(await screen.findByText('35 × 300″')).toBeTruthy();
-    expect(screen.getByText('1 × 30″')).toBeTruthy();
+    expect(await screen.findByText('35 × 300 s, 14 × 60 s, 1 × 30 s, 3 × 0.2 s')).toBeTruthy();
     expect(summaryMock).not.toHaveBeenCalled();
   });
 });

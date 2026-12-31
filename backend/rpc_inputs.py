@@ -41,6 +41,7 @@ from backend.services.infrastructure.settings_service import SettingsService
 from backend.services.infrastructure.sync_service import SyncService
 from backend.services.observatory.alignment_service import AlignmentService
 from backend.services.observatory.cloud_forecast import CloudForecastService
+from backend.services.observatory.computer_setup_service import ComputerSetupService
 from backend.services.observatory.equipment_service import EquipmentService
 from backend.services.observatory.filter_service import FilterService
 from backend.services.observatory.guiding_service import GuidingService
@@ -70,6 +71,7 @@ SERVICE_CLASSES: dict[str, type] = {
     "app_selection_service": AppSelectionService,
     "calibration_service": CalibrationService,
     "cloud_forecast_service": CloudForecastService,
+    "computer_setup_service": ComputerSetupService,
     "config_service": AppConfiguration,
     "documentation_service": DocumentationService,
     "equipment_service": EquipmentService,

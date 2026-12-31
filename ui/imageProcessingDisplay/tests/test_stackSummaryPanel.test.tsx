@@ -1,6 +1,6 @@
 /**
- * @fileoverview Tests for the stack details: the grid with the total exposure and the day under the
- * caller's rows, the table of exposure groups with their calibration, the backend's names of what is wrong
+ * @fileoverview Tests for the stack details: the list with the day and the caller's buttons, the
+ * caller's rows and the total exposure, the table of exposure groups with their calibration, the backend's names of what is wrong
  * (only when there are any), a stack with no saved summary, and the loading and error states.
  */
 import React from 'react';
@@ -8,6 +8,7 @@ import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { StackSummaryPanel } from '../components/StackSummaryPanel';
+import { Button } from '../../common/components/Button';
 import { BackendError } from '../../common/services/backendError';
 
 const callBackendMock = vi.fn();
@@ -37,14 +38,15 @@ function answerWith(answer: unknown) {
     });
 }
 
-/** Renders the panel inside a fresh query client. */
+/** Renders the panel inside a fresh query client, with a button, a chooser row and a row of its own. */
 function renderPanel(exposureS: number | null = 4800) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     return render(
         <QueryClientProvider client={client}>
-            <StackSummaryPanel targetId="Aldebaran" stackPath="/stacks/A.fits" kind="spectral" exposureS={exposureS}>
-                <dt>File</dt>
-                <dd>A.fits</dd>
+            <StackSummaryPanel targetId="Aldebaran" stackPath="/stacks/A.fits" kind="spectral" exposureS={exposureS}
+                actions={<Button size="small">View</Button>}>
+                <dt>Rotation</dt>
+                <dd>12.0 deg</dd>
             </StackSummaryPanel>
         </QueryClientProvider>
     );
@@ -63,11 +65,11 @@ describe('StackSummaryPanel', () => {
         callBackendMock.mockReset();
     });
 
-    it('adds the total exposure and the day to the grid, then gives a row for each group', async () => {
+    it('lists the day first, then the caller\'s rows and the exposure, then a row for each group', async () => {
         answerWith(summary);
         const { container } = renderPanel();
-        await screen.findByText('Stacked');
-        expect(grid(container)).toEqual(['File: A.fits', 'Exposure: 1 h 20 min', 'Stacked: Nov 24, 2026']);
+        await screen.findByText('Nov 24, 2026');
+        expect(grid(container)).toEqual(['Stacked: Nov 24, 2026View', 'Rotation: 12.0 deg', 'Exposure: 1 h 20 min']);
         expect(Array.from(container.querySelectorAll('thead th')).map((cell) => cell.textContent))
             .toEqual(['Exposure', 'Frames used', 'Darks', 'Flats', 'Bias']);
         expect(rows(container)).toEqual([
@@ -82,7 +84,7 @@ describe('StackSummaryPanel', () => {
     it('mutes a group with nothing in the stack, and marks calibration that is missing or only near', async () => {
         answerWith(summary);
         const { container } = renderPanel();
-        await screen.findByText('Stacked');
+        await screen.findByText('Nov 24, 2026');
         const texts = (selector: string) => Array.from(container.querySelectorAll(selector)).map((cell) => cell.textContent);
         expect(texts('td.data-table__muted')).toEqual(['0 of 21', '0 of 20']);
         expect(texts('td.data-table__warning')).toEqual(['None', '30']);
@@ -91,7 +93,7 @@ describe('StackSummaryPanel', () => {
     it('shows one group too, and writes what is not known as a dash', async () => {
         answerWith({ ...summary, group_rows: [{ exposure_s: null, frames_used: 21, frames_given: null, darks: null, flats: null, bias: null }] });
         const { container } = renderPanel(null);
-        await screen.findByText('Stacked');
+        await screen.findByText('Nov 24, 2026');
         expect(rows(container)).toEqual(['— | 21 | — | — | —']);
     });
 
@@ -109,15 +111,15 @@ describe('StackSummaryPanel', () => {
     it.each([[[]], [undefined]])('has no Warnings heading when the warnings are %j', async (warnings) => {
         answerWith({ ...summary, warnings });
         renderPanel();
-        await screen.findByText('Stacked');
+        await screen.findByText('Nov 24, 2026');
         expect(screen.queryByText('Warnings')).toBeNull();
     });
 
-    it('shows the exposure and no day or table for a stack with no saved summary', async () => {
+    it('shows the buttons, the exposure and no day or table for a stack with no saved summary', async () => {
         answerWith(new BackendError({ code: 'not_found', message: 'no summary' }));
         const { container } = renderPanel(2820);
         await screen.findByText('47 min');
-        expect(grid(container)).toEqual(['File: A.fits', 'Exposure: 47 min']);
+        expect(grid(container)).toEqual(['Stacked: —View', 'Rotation: 12.0 deg', 'Exposure: 47 min']);
         expect(container.querySelector('table')).toBeNull();
         expect(screen.queryByRole('alert')).toBeNull();
     });
@@ -125,6 +127,7 @@ describe('StackSummaryPanel', () => {
     it('shows loading, then an error for other failures', async () => {
         answerWith(new Error('down'));
         renderPanel();
+        expect(screen.getByRole('button', { name: 'View' })).toBeTruthy();
         expect(screen.getByText('Loading the spectral stack summary')).toBeTruthy();
         const alert = await screen.findByRole('alert');
         expect(alert.textContent).toContain('Could not load');

@@ -217,6 +217,15 @@ class ImageSelection(TypedDict):
     set_at: str | None
 
 
+class ComputerSetup(TypedDict):
+    """The step of the telescope computer's setup that needs your password."""
+
+    command: str | None
+    """The line to run in a terminal, or null when no step is missing."""
+    can_open_terminal: bool
+    """Whether the app can open a terminal with it on this computer."""
+
+
 class PhoneAccess(TypedDict):
     """What a phone needs to connect."""
 

@@ -306,9 +306,13 @@ def test_the_recorder_installs_once_and_removes_itself(tmp_path: Path) -> None:
         _run_on_stand_in(f"{command} install", tmp_path, programs)
 
     lines = (tmp_path / "crontab").read_text(encoding="utf-8").splitlines()
-    assert lines[0] == "0 1 * * * backup"
-    assert [line for line in lines[1:] if "astrometrics-health" in line] == lines[1:]
-    assert len(lines) == 2
+    program = tmp_path / ".local" / "bin" / "astrometrics-health"
+    # One line each, also after a second install.
+    assert lines == [
+        "0 1 * * * backup",
+        f'* * * * * sh "{program}" record',
+        f'@reboot sh "{program}" boot',
+    ]
     assert (tmp_path / ".local" / "bin" / "astrometrics-health").exists()
 
     _run_on_stand_in(f"{command} remove", tmp_path, programs)

@@ -92,6 +92,9 @@ DECISIONS = {
     "observatory_equipment_connect": ToolDecision(
         "drop", "Switches the devices on, which is a command. The AI is read-only."
     ),
+    "observatory_equipment_computer_setup_command": ToolDecision(
+        "drop", "Gives a command that changes the telescope computer. The AI is read-only."
+    ),
     "observatory_equipment_connect_after_start": ToolDecision(
         "drop", "Starts Ekos and connects the devices, which is a command. The AI is read-only."
     ),

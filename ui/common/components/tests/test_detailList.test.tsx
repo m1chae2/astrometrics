@@ -30,4 +30,14 @@ describe('DetailList', () => {
         );
         expect(texts(container, 'dd')).toEqual(['—', '0', '—']);
     });
+
+    it('gives lists under one another one label column when asked, and takes a label element', () => {
+        const { container } = render(
+            <DetailList aligned>
+                <DetailRow label={<label htmlFor="name">Common Name</label>}><input id="name" /></DetailRow>
+            </DetailList>,
+        );
+        expect(container.querySelector('dl')?.className).toBe('detail-list detail-list--aligned');
+        expect(screen.getByLabelText('Common Name').tagName).toBe('INPUT');
+    });
 });

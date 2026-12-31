@@ -1,7 +1,12 @@
+/**
+ * @file TargetDetails.tsx
+ * @description The body of the Image Viewer's Information panel: lists of labels and values for the
+ * target, its equipment and the frames by filter.
+ */
 import React from 'react';
-import { ExternalLink } from '../../../common/components/ExternalLink';
+import { DetailList, DetailRow } from '../../../common/components/DetailList';
 import { TextInput } from '../../../common/components/TextInput';
-import type { KindLink } from '../../../common/types/backendTypes';
+import { formatExposureSeconds } from '../../../common/utils/totalTime';
 
 export interface FrameFilterGroup {
   filterName: string;
@@ -15,15 +20,12 @@ export interface TargetDetailsProps {
   commonName?: string;
   /** What the object is, in plain words. Nothing is shown when it is not known. */
   kind?: string | null;
-  /** The textbook section that explains the kind, when there is one. */
-  kindLink?: KindLink | null;
   camera?: string;
   telescope?: string;
   expTime?: string;
   filterGroups?: FrameFilterGroup[];
   ra?: string;
   dec?: string;
-  averageValue?: string;
   onCatalogIdChange?: (value: string) => void;
   onCommonNameChange?: (value: string) => void;
 }
@@ -96,149 +98,71 @@ export function formatDecString(val: string | number | null | undefined): string
 }
 
 /**
- * Presentation component for showing target parameters in tree view categories.
+ * Writes one filter's frames in one line: each exposure with its count, or the count alone when the
+ * exposure times are not known. A line breaks only between two exposures.
+ *
+ * @param group The frames of one filter.
+ * @returns Text such as "33 × 300 s, 14 × 60 s".
+ */
+const framesText = (group: FrameFilterGroup): string => {
+  if (group.frameCount !== undefined) return `${group.frameCount} ${group.frameCount === 1 ? 'frame' : 'frames'}`;
+  return group.exposures
+    .map((exposure) => `${exposure.count} × ${formatExposureSeconds(exposure.duration)}`.replace(/ /g, '\u00a0'))
+    .join(', ');
+};
+
+/**
+ * Presentation component for a target's details: the target itself, its equipment and its frames.
  */
 export const TargetDetails: React.FC<TargetDetailsProps> = ({
   catalogId = '',
   commonName = '',
   kind,
-  kindLink,
   camera,
   telescope,
   expTime,
   filterGroups = [],
   ra = '',
   dec = '',
-  averageValue,
   onCatalogIdChange,
   onCommonNameChange,
 }) => (
   <div className="target-details">
-    <div className="target-details__content">
-
-      {/* Tree 1: Information */}
-      <div className="target-details__tree-section">
-        <div className="target-details__tree-header">Information</div>
-
-        <div className="target-details__tree-row">
-          <span className="tree-branch">└─</span>
-          <label htmlFor="catalog-id" className="tree-label">Catalog ID:</label>
+    <section className="target-details__section">
+      <DetailList aligned>
+        <DetailRow label={<label htmlFor="catalog-id">Catalog ID</label>}>
           {onCatalogIdChange ? (
-            <TextInput
-              id="catalog-id"
-              className="target-input"
-              value={catalogId}
-              onChange={(e) => onCatalogIdChange(e.target.value)}
-            />
-          ) : (
-            <span className="tree-value">{catalogId || '—'}</span>
-          )}
-        </div>
-
-        <div className="target-details__tree-row">
-          <span className="tree-branch">└─</span>
-          <label htmlFor="common-name" className="tree-label">Common Name:</label>
+            <TextInput id="catalog-id" value={catalogId} onChange={(e) => onCatalogIdChange(e.target.value)} />
+          ) : catalogId}
+        </DetailRow>
+        <DetailRow label={<label htmlFor="common-name">Common Name</label>}>
           {onCommonNameChange ? (
-            <TextInput
-              id="common-name"
-              className="target-input"
-              value={commonName}
-              onChange={(e) => onCommonNameChange(e.target.value)}
-            />
-          ) : (
-            <span className="tree-value">{commonName || '—'}</span>
-          )}
-        </div>
+            <TextInput id="common-name" value={commonName} onChange={(e) => onCommonNameChange(e.target.value)} />
+          ) : commonName}
+        </DetailRow>
+        {kind && <DetailRow label="Kind">{kind}</DetailRow>}
+        <DetailRow label="Coordinates">
+          {ra || dec ? `${formatRaString(ra)} • ${formatDecString(dec)}` : null}
+        </DetailRow>
+        <DetailRow label="Exposure">{expTime || '0 s'}</DetailRow>
+      </DetailList>
+    </section>
 
-        {kind && (
-          <div className="target-details__tree-row">
-            <span className="tree-branch">└─</span>
-            <span className="tree-label">Kind:</span>
-            <span className="tree-value">{kind}</span>
-          </div>
-        )}
+    <section className="target-details__section">
+      <h3 className="target-details__heading">Equipment</h3>
+      <DetailList aligned>
+        <DetailRow label="Camera">{camera}</DetailRow>
+        <DetailRow label="Telescope">{telescope}</DetailRow>
+      </DetailList>
+    </section>
 
-        {kind && kindLink && (
-          <div className="target-details__tree-row target-details__tree-row--sub">
-            <span className="tree-branch">└─</span>
-            <ExternalLink href={kindLink.url}>Learn more: Astronomy 2e, {kindLink.title}</ExternalLink>
-          </div>
-        )}
-
-        <div className="target-details__tree-row">
-          <span className="tree-branch">└─</span>
-          <span className="tree-label">Coordinates:</span>
-          <span className="tree-value">
-            {ra || dec ? `${formatRaString(ra)} • ${formatDecString(dec)}` : '—'}
-          </span>
-        </div>
-
-        <div className="target-details__tree-row">
-          <span className="tree-branch">└─</span>
-          <span className="tree-label">Exposure Time:</span>
-          <span className="tree-value">{expTime || '0 s'}</span>
-        </div>
-
-        {averageValue && (
-          <div className="target-details__tree-row">
-            <span className="tree-branch">└─</span>
-            <span className="tree-label">Average Value:</span>
-            <span className="tree-value">{averageValue}</span>
-          </div>
-        )}
-      </div>
-
-      {/* Tree 2: Equipment */}
-      <div className="target-details__tree-section">
-        <div className="target-details__tree-header">Equipment</div>
-
-        <div className="target-details__tree-row">
-          <span className="tree-branch">└─</span>
-          <span className="tree-label">Camera:</span>
-          <span className="tree-value">{camera || '—'}</span>
-        </div>
-
-        <div className="target-details__tree-row">
-          <span className="tree-branch">└─</span>
-          <span className="tree-label">Telescope:</span>
-          <span className="tree-value">{telescope || '—'}</span>
-        </div>
-      </div>
-
-      {/* Tree 3: Frames */}
-      <div className="target-details__tree-section target-details__tree-section--frames">
-        <div className="target-details__tree-header">Frames</div>
-        <div className="target-details__frames-list">
-          {filterGroups && filterGroups.length > 0 ? (
-            filterGroups.map((group) => (
-              <div className="target-details__tree-group" key={group.filterName}>
-                <div className="target-details__tree-row">
-                  <span className="tree-branch">└─</span>
-                  <span className="tree-label">{group.filterName}</span>
-                </div>
-                {group.frameCount !== undefined && (
-                  <div className="target-details__tree-row target-details__tree-row--sub">
-                    <span className="tree-branch">└─</span>
-                    <span className="tree-value">{group.frameCount} {group.frameCount === 1 ? 'frame' : 'frames'}</span>
-                  </div>
-                )}
-                {group.exposures.map((exp) => (
-                  <div className="target-details__tree-row target-details__tree-row--sub" key={exp.duration}>
-                    <span className="tree-branch">└─</span>
-                    <span className="tree-value">{exp.count} × {exp.duration}″</span>
-                  </div>
-                ))}
-              </div>
-            ))
-          ) : (
-            <div className="target-details__tree-row">
-              <span className="tree-branch">└─</span>
-              <span className="tree-value">—</span>
-            </div>
-          )}
-        </div>
-      </div>
-
-    </div>
+    <section className="target-details__section">
+      <h3 className="target-details__heading">Frames</h3>
+      {filterGroups.length > 0 ? (
+        <DetailList aligned items={filterGroups.map((group) => ({ label: group.filterName, value: framesText(group) }))} />
+      ) : (
+        <div className="target-details__none">—</div>
+      )}
+    </section>
   </div>
 );

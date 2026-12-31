@@ -11,8 +11,8 @@ import './DetailList.css';
 const UNKNOWN = '—';
 
 export interface DetailRowProps {
-    /** The label, such as "Plate scale". */
-    label: string;
+    /** The label, such as "Plate scale": text, or a `label` element when the value is a field. */
+    label: React.ReactNode;
     /** The value: text or a control. With none it reads "—". */
     children?: React.ReactNode;
     /** Names the value's cell for tests. */
@@ -44,13 +44,15 @@ interface DetailListProps {
     items?: readonly DetailItem[];
     /** `DetailRow` elements. */
     children?: React.ReactNode;
+    /** Gives the labels a column of one width, so that lists under one another line up. */
+    aligned?: boolean;
 }
 
 /**
  * A grid of labels and values, with no lines between its rows.
  */
-export const DetailList: React.FC<DetailListProps> = ({ items = [], children }) => (
-    <dl className="detail-list">
+export const DetailList: React.FC<DetailListProps> = ({ items = [], children, aligned = false }) => (
+    <dl className={aligned ? 'detail-list detail-list--aligned' : 'detail-list'}>
         {items.map((item) => <DetailRow key={item.label} label={item.label}>{item.value}</DetailRow>)}
         {children}
     </dl>

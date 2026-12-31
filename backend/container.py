@@ -74,6 +74,7 @@ class Container:
         self.notification_service = None
         self.handoff_service = None
         self.phone_access_service = None
+        self.computer_setup_service = None
         self.app_selection_service = None
         self.settings_service = None
         self.location_service = None
@@ -416,6 +417,13 @@ class Container:
         from backend.services.infrastructure.phone_access import PhoneAccessService
 
         self.phone_access_service = PhoneAccessService()
+
+        # The step of the telescope computer's setup that needs a password.
+        from backend.services.observatory.computer_setup_service import ComputerSetupService
+
+        self.computer_setup_service = ComputerSetupService(
+            command=self.wayfinder.observatory.equipment.computer_setup_command
+        )
 
         # The telescope status reports a running copy of new frames.
         self.telescope_service.set_frame_copy_sources(self.sync_service, self.job_service)

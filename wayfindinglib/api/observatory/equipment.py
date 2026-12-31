@@ -35,6 +35,28 @@ class EquipmentControl(ControlChild):
 
         hardware_operations.connect(self._context)
 
+    def computer_setup_command(self) -> str | None:
+        """Give the command of a setup step that needs your password.
+
+        A new telescope computer needs two steps that ask for a password:
+        letting this computer log in, and setting its clock up. The command
+        explains itself in the terminal and waits before it does anything.
+        This call runs nothing. It asks the telescope computer, which can
+        take a few seconds.
+
+        Owner:
+            wayfindinglib.observatory.control.computer_setup.setup_command
+
+        Returns
+        -------
+        command : `str` or `None`
+            A line to run in a terminal on this computer. `None` when nothing
+            is missing, on the simulator, or when it cannot be told.
+        """
+        from wayfindinglib.observatory.control.computer_setup import setup_command
+
+        return setup_command(self._context)
+
     def connect_after_start(self, *, on_connecting: Callable[[], None] | None = None) -> None:
         """Connect the devices and PHD2, once for each start of KStars.
 
@@ -52,6 +74,10 @@ class EquipmentControl(ControlChild):
         It also finishes a camera warm-up that was cut off when the app
         closed: once the camera is connected, its ramp setting is put back,
         and its cooler goes off if it stands at the warm-up's target.
+
+        While the app may command the telescope, it also sets the telescope
+        computer up a step at a time, without waiting for it: its health
+        recorder, and what is missing in PHD2, Ekos and the clock.
 
         Owner:
             wayfindinglib.observation.execution.ekos_auto_connect.connect_after_start

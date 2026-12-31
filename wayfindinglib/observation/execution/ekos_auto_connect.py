@@ -17,8 +17,8 @@ sends nothing while a night runs or is being started, or while the app may
 not command the telescope. A try that fails is made again after a longer
 pause, a few times in all.
 
-It also has the telescope computer set up, once for each start
-(`observatory.control.computer_setup`).
+It also has the telescope computer set up, which changes nothing while a
+session or a focus is at work (`observatory.control.computer_setup`).
 
 A device that drops out later, for example with a loose cable, is left alone
 until you connect it (`set_device_property`). PHD2 loses its equipment with
@@ -31,6 +31,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -136,7 +137,8 @@ def connect_after_start(context: ControlContext, *, on_connecting: Callable[[], 
     start = _kstars_start(transport)
     # The first word is the id of the computer's desktop D-Bus, new at each
     # start.
-    computer_setup.set_up(context, transport, start.partition(" ")[0])
+    waits = partial(_setup_waits, context, transport)
+    computer_setup.set_up(context, transport, start.partition(" ")[0], waits)
     record = read_record(folder, start)
     if record.devices_done and not record.guider_wanted:
         return
@@ -207,6 +209,17 @@ def _is_busy(context: ControlContext, transport: DBusTransport, night: NightRead
     if memory.focus_lock.locked() or context.capture_runs.is_running():
         return True
     return night.is_active or held_darks(context, transport) is not None
+
+
+def _setup_waits(context: ControlContext, transport: DBusTransport) -> bool:
+    """Say whether setting up the telescope computer has to wait.
+
+    Returns
+    -------
+    waits : `bool`
+        As `_is_busy`.
+    """
+    return _is_busy(context, transport, look(transport))
 
 
 def _pause_s(tries: int) -> float:

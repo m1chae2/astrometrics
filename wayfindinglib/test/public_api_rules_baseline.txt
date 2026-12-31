@@ -15,6 +15,10 @@
 wayfinder.observatory.equipment.connect_after_start: banned-argument(on_connecting)
 wayfinder.observatory.equipment.connect_after_start: verb
 
+# computer_setup_command: the owner approved this exact name and signature on
+# 2026-12-31.
+wayfinder.observatory.equipment.computer_setup_command: verb
+
 # take_darks: the owner approved this exact name and signature on 2026-12-30.
 # It says what the Stop question's second choice does, next to start and stop.
 wayfinder.observatory.take_darks: verb

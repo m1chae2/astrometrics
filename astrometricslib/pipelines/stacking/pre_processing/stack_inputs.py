@@ -121,8 +121,10 @@ SETTINGS_THAT_CHANGE_A_STACK = (
 # - Where files live, which program runs, whether the old stack is kept and
 #   whether an unchanged stack is skipped.
 # - How many jobs run at once.
-# - The fewest frames a master calibration frame should have. It only decides
-#   whether the stack is flagged, and never what the pixels hold.
+# - The fewest frames a master calibration frame should have. It decides
+#   whether the stack is flagged, and whether too few flats give way to a full
+#   set at another offset. The record lists the calibration files picked, so
+#   such a change is noticed there.
 # - Which camera and optic are the preferred ones. They decide which stack the
 #   target marks as preferred, which is set again when a stack is skipped.
 # - The picture settings. They shape the preview picture and its stretched

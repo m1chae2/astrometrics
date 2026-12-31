@@ -80,9 +80,10 @@ const useStackHeaderInfo = (stackPath: string | undefined, targetId: string | nu
 };
 
 /**
- * The block of the stack in use, an image or a spectrum: one list of the chooser, the file with its
- * buttons, the plate scale and rotation (only when the stack's own header holds a plate solution),
- * and the stack's details below. The exposure and plate values come from the stack's own FITS header.
+ * The block of the stack in use, an image or a spectrum: one list of the chooser, the day with the
+ * stack's buttons, the plate scale and rotation (only when the stack's own header holds a plate
+ * solution), and the stack's details below. The exposure and plate values come from the stack's own
+ * FITS header.
  */
 export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
     stack,
@@ -96,7 +97,6 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
 }) => {
     const stackPath = stack?.stacked_image ?? '';
     const header = useStackHeaderInfo(stackPath || undefined, targetId);
-    const filename = stackPath.split(/[/\\]/).pop() || stackPath;
     const isViewing = selectedFile === stackPath;
     // The picker is shown only when there is more than one stack to choose from.
     const showPicker = stacks.length > 1 && Boolean(onChooseStack);
@@ -105,8 +105,8 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
     return (
         <div className="stacked-image-panel-container">
             <StackSummaryPanel targetId={targetId} stackPath={stackPath} kind={stack.is_spectrum ? 'spectral' : 'imaging'}
-                refreshKey={stackRefreshKey} exposureS={header.exposure}>
-                {showPicker && (
+                refreshKey={stackRefreshKey} exposureS={header.exposure}
+                chooser={showPicker && (
                     <DetailRow label="Stack" data-testid="stack-choice-row">
                         <PopoverSelect
                             label="Stack to show"
@@ -114,24 +114,22 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
                             selectedId={stackPath}
                             onSelect={(id) => { if (id && onChooseStack) onChooseStack(id); }}
                             size="compact"
+                            wrap
                         />
                     </DetailRow>
                 )}
-                <DetailRow label="File">
-                    <div className="stack-summary__file">
-                        <span className="stack-summary__file-name">{filename}</span>
-                        <span className="stacked-image-panel__actions">
-                            {onShowHeader && (
-                                <Button variant="secondary" size="small" onClick={() => onShowHeader(stackPath)}>
-                                    Header Info
-                                </Button>
-                            )}
-                            <Button variant="primary" size="small" active={isViewing} onClick={() => onView(stackPath)}>
-                                {isViewing ? 'Viewing' : 'View'}
+                actions={(
+                    <>
+                        {onShowHeader && (
+                            <Button variant="secondary" size="small" onClick={() => onShowHeader(stackPath)}>
+                                Header Info
                             </Button>
-                        </span>
-                    </div>
-                </DetailRow>
+                        )}
+                        <Button variant="primary" size="small" active={isViewing} onClick={() => onView(stackPath)}>
+                            {isViewing ? 'Viewing' : 'View'}
+                        </Button>
+                    </>
+                )}>
                 {header.geometry && (
                     <>
                         <DetailRow label="Plate scale" data-testid="stack-plate-scale">{formatPlateScale(header.geometry)}</DetailRow>

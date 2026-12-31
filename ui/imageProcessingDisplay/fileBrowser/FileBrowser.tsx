@@ -19,6 +19,8 @@ export interface FileItem {
     gain: number | null;
     /** The exposure in seconds, or null when it is not known. */
     exposure_s: number | null;
+    /** The camera offset, or null or missing when it is not known. */
+    offset?: number | null;
     filter: string;
     date: string;
     /** Focal length in mm, when the frame header has one. */
@@ -59,7 +61,7 @@ const DEFAULT_STATUS: FrameStatusInfo = {
     restoreNote: '',
 };
 
-type SortField = 'name' | 'camera' | 'exposure_s' | 'gain' | 'date' | 'filter';
+type SortField = 'name' | 'camera' | 'exposure_s' | 'offset' | 'gain' | 'date' | 'filter';
 type SortDirection = 'asc' | 'desc';
 
 /**
@@ -294,9 +296,9 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
         // Sort
         if (sortField) {
             result.sort((a, b) => {
-                if (sortField === 'exposure_s' || sortField === 'gain') {
-                    const numberA = a[sortField];
-                    const numberB = b[sortField];
+                if (sortField === 'exposure_s' || sortField === 'offset' || sortField === 'gain') {
+                    const numberA = a[sortField] ?? null;
+                    const numberB = b[sortField] ?? null;
                     if (numberA !== null && numberB !== null) return sortDirection === 'asc' ? numberA - numberB : numberB - numberA;
                     return 0;
                 }
@@ -384,13 +386,16 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
                             <th onClick={() => handleSort('exposure_s')} className="file-browser__sortable-header">
                                 Exp (s) {getSortIndicator('exposure_s')}
                             </th>
+                            <th onClick={() => handleSort('offset')} className="file-browser__sortable-header">
+                                Offset {getSortIndicator('offset')}
+                            </th>
                             <th>Status</th>
                         </tr>
                     </thead>
                     <tbody>
                         {sortedFiles.length === 0 && (
                             <tr>
-                                <td colSpan={7} className="no-data">
+                                <td colSpan={8} className="no-data">
                                     <EmptyState message="No files for this target." />
                                 </td>
                             </tr>
@@ -450,6 +455,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
                                     <td>{file.camera}</td>
                                     <td>{file.filter}</td>
                                     <td>{file.exposure_s ?? ''}</td>
+                                    <td>{file.offset ?? ''}</td>
                                     {/* The chip says where the frame stands in the stack; its hover text is the
                                         reason. The variable-star search can also leave a frame out. That says
                                         nothing about stacking, so it is a second chip that names what was unusual. */}

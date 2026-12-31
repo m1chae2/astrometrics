@@ -49,7 +49,10 @@ def make_library(tmp_path: Path) -> CalibrationLibrary:
     library : `CalibrationLibrary`
         A library with no frames.
     """
-    app_config = SimpleNamespace(get_library_file_path=lambda name: str(tmp_path / name))
+    app_config = SimpleNamespace(
+        get_library_file_path=lambda name: str(tmp_path / name),
+        get_minimum_calibration_frames=lambda: 3,
+    )
     return CalibrationLibrary(app_config=app_config)
 
 

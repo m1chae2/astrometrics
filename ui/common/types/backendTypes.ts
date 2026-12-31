@@ -157,8 +157,6 @@ export interface TargetObject {
   position_angle_deg?: number | null;
   /** What the object is, in plain words. Absent when it is not known. */
   kind?: string | null;
-  /** The textbook section that explains the kind, when there is one. */
-  kind_link?: KindLink | null;
   stacks?: StackTransfer[];
   exposure_s?: number;
   frames?: FrameTransfer[];
@@ -193,6 +191,8 @@ export interface FileItem {
  * The camera that took the frame.
  * gain : `float` or `None`
  * The gain (or ISO) setting, or `None` when not known.
+ * offset : `float` or `None`
+ * The camera offset, or `None` when not known.
  * exposure_s : `float`
  * The exposure in seconds.
  * filter : `str`
@@ -208,6 +208,7 @@ export interface ListedFile {
   name: string;
   camera?: string;
   gain?: number | null;
+  offset?: number | null;
   exposure_s?: number;
   filter?: string;
   date?: string;
@@ -710,6 +711,8 @@ export interface StackPicture {
 export interface LiveFrameChecks {
   /** By file path, for pictures in no stack yet that have a problem: "clouded", "trailed", "out_of_focus" or "drifting". */
   live_verdicts?: Record<string, string>;
+  /** By file path: the camera offset of each set-aside picture that has one. */
+  set_aside_offsets?: Record<string, number>;
   /** By stack file, then by frame path: the pictures of the stack's camera, optic and filter, and what that stack made of each. */
   stack_pictures?: Record<string, Record<string, StackPicture>>;
 }
@@ -3061,6 +3064,8 @@ export interface StackSummaryAnswer {
   warnings?: string[];
   /** The exposure groups, with their calibration. */
   group_rows?: StackGroupRow[];
+  /** The stack's frames by exposure, the longest first. Empty when they are not known. */
+  frame_exposures?: FrameExposure[];
 }
 
 /**
@@ -3360,14 +3365,6 @@ export interface StarSpectroscopyTransfer {
   extinction_correction?: Record<string, any> | null;
   differential_refraction?: Record<string, any> | null;
   generated_by_job_id?: string | null;
-}
-
-/**
- * The textbook section that explains a kind of object.
- */
-export interface KindLink {
-  title: string;
-  url: string;
 }
 
 /**
@@ -3722,6 +3719,16 @@ export interface ObservatorySourceState {
 export interface SourceChange {
   restarting: boolean;
   source: string;
+}
+
+/**
+ * The step of the telescope computer's setup that needs your password.
+ */
+export interface ComputerSetup {
+  /** The line to run in a terminal, or null when no step is missing. */
+  command: string | null;
+  /** Whether the app can open a terminal with it on this computer. */
+  can_open_terminal: boolean;
 }
 
 /**
@@ -4508,6 +4515,16 @@ export interface StackGroupRow {
   flats?: GroupCalibration | null;
   /** `None` when not known. */
   bias?: GroupCalibration | null;
+}
+
+/**
+ * How many frames of a stack have one exposure length.
+ */
+export interface FrameExposure {
+  /** The exposure of one frame, in seconds. */
+  exposure_s: number;
+  /** How many of the stack's frames have it. */
+  frames: number;
 }
 
 /**
@@ -5312,6 +5329,8 @@ export const RPC_METHODS = [
   "observatory:get_skyline_map",
   "observatory:get_source",
   "observatory:set_source",
+  "observatory:get_computer_setup",
+  "observatory:open_computer_setup",
   "observatory:enter_monitoring_mode",
   "observatory:enter_controller_mode",
   "ingestion:start",
@@ -5622,6 +5641,10 @@ export interface RpcInputs {
   "observatory:get_source": Record<string, never>;
   /** Save a new source and end the backend for the launcher. */
   "observatory:set_source": { source: string };
+  /** Say which command the setup needs you to run, if any. */
+  "observatory:get_computer_setup": Record<string, never>;
+  /** Open a terminal with the command of the missing step. */
+  "observatory:open_computer_setup": Record<string, never>;
   /** Hand every capability back to the outside software, to watch only. */
   "observatory:enter_monitoring_mode": { reason?: string };
   /** Let this app drive every capability it is allowed to drive. */
@@ -5884,6 +5907,8 @@ export interface RpcAnswers {
   "observatory:get_skyline_map": SkylineMapAnswer;
   "observatory:get_source": ObservatorySourceState;
   "observatory:set_source": SourceChange;
+  "observatory:get_computer_setup": ComputerSetup;
+  "observatory:open_computer_setup": ComputerSetup;
   "observatory:enter_monitoring_mode": SafetyModeResult;
   "observatory:enter_controller_mode": SafetyModeResult;
   "ingestion:start": StartedJob;

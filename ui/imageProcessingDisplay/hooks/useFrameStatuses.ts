@@ -17,7 +17,7 @@
 import { useCallback, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { qualityQueryKeys } from '../../common/queries/qualityQueryKeys';
-import type { FrameStatusReport } from '../../common/types/backendTypes';
+import type { FrameStatusReport, LiveFrameChecks } from '../../common/types/backendTypes';
 import { buildFrameStatusLookup, type FrameStatusInfo } from '../../common/utils/frameStatus';
 import { frameStatusesQuery } from './targetReadQueryPolicy';
 import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
@@ -25,7 +25,7 @@ import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 /** What {@link useFrameStatuses} gives back. */
 export interface FrameStatuses {
     /** The raw per-frame statuses from the backend, or `null` until read. */
-    report: FrameStatusReport | null;
+    report: (FrameStatusReport & LiveFrameChecks) | null;
     /** Each frame's status by file path. */
     statuses: Map<string, FrameStatusInfo>;
     /** Reads again, for example after a frame is put back. */

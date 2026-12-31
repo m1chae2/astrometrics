@@ -34,7 +34,7 @@ Drag the image to move it. Scroll to zoom. Click a star label to open that star 
 | Header Info | Opens the [FITS Header dialog](window.md#fits-header-dialog) for the selected file |
 | Trash button with a count | Appears when frames are ticked. A dialog lists the ticked files before it deletes them. Deleting cannot be undone |
 | Check boxes | The header box ticks or clears every listed frame. A row box ticks one frame. Shift-click ticks a range |
-| Column headings | Click Filename, Date, Camera, Filter or Exp (s) to sort |
+| Column headings | Click Filename, Date, Camera, Filter, Exp (s) or Offset to sort. Offset is the camera offset the frame was taken with |
 | Status column | Included, Left out, Not stacked yet or Set aside with the reason. The stack on screen judges the frames of its camera, optic and filter; every other frame is judged by the stack of its own. A set-aside frame has a Put back button. Every later stack uses a frame you put back, even if it fails a quality check, which can make the stack worse. An Outlier chip marks a frame flagged by hand, and an Unusual brightness chip marks a frame with odd brightness |
 | Row click | Shows that frame in the FITS Viewer |
 | Row right-click | Turns the Outlier flag on or off. Use it for a frame with a satellite streak or cosmic ray hits |
@@ -47,7 +47,7 @@ The panel has two tabs, Analysis and Data.
 | --- | --- |
 | Analysis tab, status box | Reads Idle, Processing Active, Processing Successful or Processing Complete. It streams the log of the running job. Cancel stops a running stack |
 | Analysis tab, Recent Jobs | Lists your jobs for the target: those of tonight and any that run, with earlier nights on request. Test runs and downloads that the app started by itself are left out; a download that failed is listed. A failed job says why in one sentence and leaves the list once the same work has succeeded. Click a job to read its log in the panel above |
-| Data tab, stack block | The stack on screen, an image or a spectrum: the Stack selector (when the target has more than one stack; a choice also sets the File Browser filters to match), the File with Header Info and View, the Plate scale and Rotation when the stack is plate solved, the total Exposure and the day it was Stacked |
+| Data tab, stack block | The stack on screen, an image or a spectrum: the Stack selector (when the target has more than one stack; a choice also sets the File Browser filters to match), the day it was Stacked with Header Info and View beside it, the Plate scale and Rotation when the stack is plate solved, and the total Exposure |
 | Data tab, exposure table | One row for each exposure group of the stack: its Exposure, the frames the stack used of it, and the Darks, Flats and Bias frames the stacker would use for it today. None means that nothing fits. A count in the warning color means the frames were taken at another setting |
 | Data tab, Warnings | Appears when something is wrong with the result and names it in a few words, such as Stars stretched or Edges cut off. Every other check is kept in the job log |
 | Data tab, Frame status timeline | Shows when each frame of the stack on screen was taken and its status, the same as in the Status column. It lists only the pictures of that stack's camera, optic and filter. Included frames are the ones in the stack; a left-out frame was given to the stacking job, which did not use it. A target with no stack shows every frame |

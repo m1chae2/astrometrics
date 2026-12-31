@@ -133,6 +133,8 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "observatory:safety_status": ("equipment_service", "get_safety_status"),
     "observatory:get_source": ("observatory_source_service", "get_source"),
     "observatory:set_source": ("observatory_source_service", "set_source"),
+    "observatory:get_computer_setup": ("computer_setup_service", "get_setup"),
+    "observatory:open_computer_setup": ("computer_setup_service", "open_terminal"),
     "observatory:enter_monitoring_mode": ("equipment_service", "enter_monitoring_mode"),
     "observatory:enter_controller_mode": ("equipment_service", "enter_controller_mode"),
     # Ingestion of new frames

@@ -154,7 +154,10 @@ def make_library(folder: Path) -> CalibrationLibrary:
         A library with no frames.
     """
     folder.mkdir(parents=True, exist_ok=True)
-    config = SimpleNamespace(get_library_file_path=lambda name: str(folder / name))
+    config = SimpleNamespace(
+        get_library_file_path=lambda name: str(folder / name),
+        get_minimum_calibration_frames=lambda: 3,
+    )
     return CalibrationLibrary(app_config=config)
 
 

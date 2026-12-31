@@ -45,10 +45,15 @@ from backend.services.data.stack_kinds import (
     stack_listing,
     stack_setup,
 )
+from backend.services.data.stack_pictures import known_pictures
 from backend.services.processing.equipment_choice import frames_for_selection, stack_for_equipment
 from backend.services.processing.luminance_first import split_by_kind
 from backend.services.processing.stack_groups import group_rows
-from backend.services.processing.stack_summary import StackSummaryAnswer, summarize_stack
+from backend.services.processing.stack_summary import (
+    StackSummaryAnswer,
+    frame_exposures,
+    summarize_stack,
+)
 from backend.services.processing.stack_warnings import warnings_of_stack
 from backend.services.subject_resolver import SubjectResolver
 
@@ -204,6 +209,12 @@ class _QuickReads:
             **summary.model_dump(),
             warnings=warnings_of_stack(self._astrometrics, subject, stack, job),
             group_rows=group_rows(self._astrometrics, subject, stack, summary),
+            frame_exposures=frame_exposures(
+                known_pictures(self._astrometrics, subject, stack, job),
+                subject.frames,
+                summary.exposure_groups,
+                summary.frames_stacked,
+            ),
         )
 
 

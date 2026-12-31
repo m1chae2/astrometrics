@@ -1,7 +1,19 @@
 /**
  * @file totalTime.ts
- * @description Writes a total time in the words the screens share, such as "1 h 20 min".
+ * @description Writes a time in the words the screens share: a total, such as "1 h 20 min", or the
+ * length of one picture, such as "0.2 s".
  */
+
+/**
+ * Writes the length of one picture with its unit, to two decimals. A length under a hundredth of a
+ * second keeps its first two figures, so it never reads as nothing.
+ * @param seconds The exposure, in seconds.
+ * @return Text such as `300 s`, `0.5 s` or `0.00025 s`.
+ */
+export function formatExposureSeconds(seconds: number): string {
+    const rounded = seconds >= 0.01 ? Number(seconds.toFixed(2)) : Number(seconds.toPrecision(2));
+    return `${rounded} s`;
+}
 
 /**
  * Writes a run time in seconds as a short phrase: "3 min", or "1 h 20 min" from one hour on.

@@ -48,6 +48,26 @@ function renderBrowser(overrides: Partial<React.ComponentProps<typeof FileBrowse
     return { onPutBackFrame, onSelectFile };
 }
 
+describe('File Browser Offset column', () => {
+    const offsets = () => screen.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[6].textContent);
+
+    it('shows the camera offset, also zero, and nothing when it is not known', () => {
+        renderBrowser({
+            files: [{ ...item('a.fits'), offset: 0 }, { ...item('b.fits'), offset: 10 }, item('c.fits')],
+            setAsideFiles: [],
+        });
+        expect(offsets().sort()).toEqual(['', '0', '10']);
+    });
+
+    it('sorts by it', () => {
+        renderBrowser({ files: [{ ...item('a.fits'), offset: 10 }, { ...item('b.fits'), offset: 0 }], setAsideFiles: [] });
+        fireEvent.click(screen.getByText(/^Offset/));
+        const first = offsets();
+        fireEvent.click(screen.getByText(/^Offset/));
+        expect(offsets()).toEqual([...first].reverse());
+    });
+});
+
 describe('File Browser Status column', () => {
     it('shows a chip for each status', () => {
         renderBrowser();

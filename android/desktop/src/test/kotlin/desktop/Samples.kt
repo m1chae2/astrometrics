@@ -179,7 +179,7 @@ internal fun handoff(target: String?) = HandoffState("", target, null, emptyMap(
 
 internal fun target(id: String) = TargetTransfer(
     id = id, commonName = "", ra = "", dec = "", positionUnverified = false, simbadObjectType = null,
-    majorAxisArcmin = null, minorAxisArcmin = null, positionAngleDeg = null, kind = null, kindLink = null,
+    majorAxisArcmin = null, minorAxisArcmin = null, positionAngleDeg = null, kind = null,
     stacks = emptyList(), exposureS = 0.0, frames = emptyList(), objectType = "star",
 )
 

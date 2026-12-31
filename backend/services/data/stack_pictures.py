@@ -128,12 +128,72 @@ def frames_given_to(astrometrics: Any, target: Any, stack: Any) -> list[Any]:
         The target's pictures of the stack's setup and filter taken before it
         was made. Set-aside pictures are not among them.
     """
+    return _taken_before(
+        stack, _frames_of_setup(known_configurations(astrometrics), target, stack, list(target.frames))
+    )
+
+
+def _taken_before(stack: Any, records: list[Any]) -> list[Any]:
+    """Keep the pictures that had been taken when a stack was made.
+
+    A picture with no start time, or a stack with no date, counts.
+
+    Parameters
+    ----------
+    stack : `Stack`
+        The stack.
+    records : `list` [`FrameRecord`]
+        The pictures to pick from.
+
+    Returns
+    -------
+    frames : `list` [`FrameRecord`]
+        The pictures taken before the stack was made.
+    """
     made_at = stack.created_at
     return [
         frame
-        for frame in _frames_of_setup(known_configurations(astrometrics), target, stack, list(target.frames))
+        for frame in records
         if made_at is None or frame.capture.started_at is None or frame.capture.started_at <= made_at
     ]
+
+
+def frames_set_aside_from(astrometrics: Any, target: Any, stack: Any, given: list[Any]) -> list[Any]:
+    """List the set-aside pictures that belong with a stack's pictures.
+
+    A set-aside picture is no longer among the target's frames. Each is named
+    once, by the place it was moved from, and one that `given` already holds
+    at that place is not listed again. A picture put back since is among the
+    target's frames again, so it is in `given`, not here.
+
+    The library does not say when a picture was set aside, so every one taken
+    before the stack was made counts, also one set aside after it.
+
+    Parameters
+    ----------
+    astrometrics : `Astrometrics`
+        The library.
+    target : `Target`
+        The target.
+    stack : `Stack`
+        The stack.
+    given : `list` [`FrameRecord`]
+        What `frames_given_to` gave for the stack.
+
+    Returns
+    -------
+    frames : `list` [`FrameRecord`]
+        The set-aside pictures of the stack's setup and filter.
+    """
+    excluded = list(astrometrics.targets.frames.query(target, status="excluded").items)
+    known = {frame.path for frame in given}
+    by_place = {
+        (frame.exclusion.original_path if frame.exclusion else None) or frame.path: frame
+        for frame in _taken_before(
+            stack, _frames_of_setup(known_configurations(astrometrics), target, stack, excluded)
+        )
+    }
+    return [frame for place, frame in by_place.items() if place not in known]
 
 
 def _weight_rows(astrometrics: Any, target: Any) -> tuple[list[Any], list[Any]]:
@@ -208,6 +268,38 @@ def frames_in_stack(astrometrics: Any, target: Any, stack: Any) -> list[Any]:
     """
     of_setup = _frames_of_setup(known_configurations(astrometrics), target, stack, list(target.frames))
     return _weighed(stack, of_setup, *_weight_rows(astrometrics, target))
+
+
+def known_pictures(astrometrics: Any, target: Any, stack: Any, job: Any | None) -> list[Any]:
+    """List the pictures of a stack only when they number what it holds.
+
+    A stack with no stored weights (a spectrum, or an old stack) has the
+    pictures its run could be given, without those its job left out, when
+    their number is the stack's own.
+
+    Parameters
+    ----------
+    astrometrics : `Astrometrics`
+        The library.
+    target : `Target`
+        The target.
+    stack : `Stack`
+        The stack.
+    job : `JobSummary` or `None`
+        The job that made the stack, or `None` when it is no longer kept.
+
+    Returns
+    -------
+    frames : `list` [`FrameRecord`]
+        The stack's pictures, or an empty list when they are not known.
+    """
+    pictures = frames_in_stack(astrometrics, target, stack)
+    if len(pictures) != stack.frames_stacked:
+        kept = (job.output_metrics or {}) if job is not None else {}
+        left_out = {row["path"] for row in kept.get("frames_left_out") or []}
+        given = frames_given_to(astrometrics, target, stack)
+        pictures = [frame for frame in given if frame.path not in left_out]
+    return pictures if len(pictures) == stack.frames_stacked else []
 
 
 def _left_out(astrometrics: Any, stack: Any, members: set[str], earlier: list[str]) -> dict[str, str]:

@@ -1,6 +1,7 @@
 import { TextInput } from '../../../common/components/TextInput';
 import { SettingsRow } from './SettingsRow';
 import { ObservatorySourceControl } from './ObservatorySourceControl';
+import { TelescopeComputerSetup } from './TelescopeComputerSetup';
 import { ConfigData } from '../utils/configUtils';
 import { useAstrometrics } from '../../../common/context/AstrometricsContext';
 import { UseCurrentLocation } from './UseCurrentLocation';
@@ -49,6 +50,7 @@ export const ObservatoryForm: React.FC<ObservatoryFormProps> = ({
                         disabled={loadingConfig}
                     />
                 </SettingsRow>
+                <TelescopeComputerSetup />
                 <SettingsRow label="INDI Port" isInput>
                     <TextInput
                         value={String(configData[TELESCOPE_SECTION]?.['indi_port'] ?? '')}

@@ -79,6 +79,10 @@ class LiveFrameChecks(BaseModel):
             '"out_of_focus" or "drifting".'
         ),
     )
+    set_aside_offsets: dict[str, float] = Field(
+        default_factory=dict,
+        description="By file path: the camera offset of each set-aside picture that has one.",
+    )
     stack_pictures: dict[str, dict[str, StackPicture]] = Field(
         default_factory=dict,
         description=(
@@ -152,6 +156,8 @@ class ListedFile(BaseModel):
         The camera that took the frame.
     gain : `float` or `None`
         The gain (or ISO) setting, or `None` when not known.
+    offset : `float` or `None`
+        The camera offset, or `None` when not known.
     exposure_s : `float`
         The exposure in seconds.
     filter : `str`
@@ -169,6 +175,7 @@ class ListedFile(BaseModel):
     name: str
     camera: str = Field(default="Unknown")
     gain: float | None = Field(default=None)
+    offset: float | None = Field(default=None)
     exposure_s: float = Field(default=1.0)
     filter: str = Field(default="None")
     date: str = Field(default="Unknown")
@@ -657,6 +664,7 @@ class TargetService:
                 "name": os.path.basename(frame.path),
                 "camera": capture.camera,
                 "gain": capture.gain,
+                "offset": capture.offset,
                 "exposure_s": capture.exposure_s,
                 "filter": filter_str,
                 "date": local_time_text(frame.capture.started_at),
@@ -731,7 +739,8 @@ class TargetService:
         (`stack_pictures.judge_by_stacks`), so ``not_stacked`` means that
         stack does not have it, and ``left_out`` that its run left it out. A
         picture that is not stacked yet and that the check of each new picture
-        found a problem with is named in ``live_verdicts``.
+        found a problem with is named in ``live_verdicts``. The camera offset
+        of the set-aside pictures is in ``set_aside_offsets``.
 
         Parameters
         ----------
@@ -765,6 +774,13 @@ class TargetService:
             for frame in report["frames"]
             if frame["state"] == "not_stacked" and frame["path"] in problems
         }
+        report["set_aside_offsets"] = {}
+        if any(frame["state"] == "set_aside" for frame in report["frames"]):
+            report["set_aside_offsets"] = {
+                frame.path: frame.capture.offset
+                for frame in self.astrometrics.targets.frames.query(target, status="excluded").items
+                if frame.capture.offset is not None
+            }
         return report
 
     def put_back_frames(self, target_id: str, paths: list[str]) -> RestoredFrames:

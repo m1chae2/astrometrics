@@ -1057,7 +1057,9 @@ class AppConfiguration:
 
         A master built from fewer frames is still built, and the stack is
         flagged (see `calibration_count_flags` in
-        `siril/stacking/script_builders.py`).
+        `siril/stacking/script_builders.py`). Flats are the exception when the
+        library holds enough of them at another offset, with their own bias:
+        those are used instead (see `CalibrationLibrary.select_flat_frames`).
 
         Returns
         -------

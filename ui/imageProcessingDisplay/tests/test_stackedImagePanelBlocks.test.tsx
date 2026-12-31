@@ -1,7 +1,7 @@
 /**
  * @fileoverview Tests for the Data tab's stack block: an image stack and a spectrum use the same block,
- * which shows the file with its buttons, the plate rows only from the stack's own plate solution, and
- * hands the summary the exposure of that stack's own header.
+ * which hands the summary the stack's buttons and the exposure of that stack's own header, and shows
+ * the plate rows only from the stack's own plate solution.
  */
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -14,8 +14,12 @@ vi.mock('../../common/services/targetService', () => ({
     fetchTargetFrameHeader: (...args: unknown[]) => headerMock(...args),
 }));
 vi.mock('../components/StackSummaryPanel', () => ({
-    StackSummaryPanel: ({ kind, exposureS, children }: { kind: string; exposureS?: number | null; children?: React.ReactNode }) => (
-        <div data-testid={`summary-${kind}`}><dl>{children}</dl><span data-testid="exposure">{exposureS}</span></div>
+    StackSummaryPanel: ({ kind, exposureS, actions, children }: {
+        kind: string; exposureS?: number | null; actions?: React.ReactNode; children?: React.ReactNode;
+    }) => (
+        <div data-testid={`summary-${kind}`}>
+            <span>{actions}</span><dl>{children}</dl><span data-testid="exposure">{exposureS}</span>
+        </div>
     ),
 }));
 vi.mock('../../common/fitsViewer/plateGeometry', () => ({
@@ -61,8 +65,9 @@ describe('StackedImagePanel blocks', () => {
         answerHeaders({ [FINAL]: entries(3600, true) });
         renderPanel(false);
         await waitFor(() => expect(screen.getByTestId('exposure')).toHaveTextContent('3600'));
-        expect(labels()).toEqual(['File', 'Plate scale', 'Rotation']);
-        expect(screen.getByText('M31_final.fits')).toBeInTheDocument();
+        expect(labels()).toEqual(['Plate scale', 'Rotation']);
+        expect(screen.queryByText('M31_final.fits')).toBeNull();
+        expect(screen.getByRole('button', { name: 'View' })).toBeInTheDocument();
         expect(screen.getByTestId('summary-imaging')).toBeInTheDocument();
         expect(screen.queryByTestId('summary-spectral')).toBeNull();
     });
@@ -71,13 +76,13 @@ describe('StackedImagePanel blocks', () => {
         answerHeaders({ [SPECTRAL]: entries(1200, false) });
         renderPanel(true);
         await waitFor(() => expect(screen.getByTestId('exposure')).toHaveTextContent('1200'));
-        expect(labels()).toEqual(['File']);
-        expect(screen.getByText('M31_spectral.fits')).toBeInTheDocument();
+        expect(labels()).toEqual([]);
+        expect(screen.getByRole('button', { name: 'View' })).toBeInTheDocument();
         expect(screen.queryByTestId('summary-imaging')).toBeNull();
         expect(screen.getByTestId('summary-spectral')).toBeInTheDocument();
     });
 
-    it('opens the header and the viewer from the file row', async () => {
+    it('opens the header and the viewer from its buttons', async () => {
         answerHeaders({ [FINAL]: entries(60, false) });
         const onView = vi.fn();
         const onShowHeader = vi.fn();

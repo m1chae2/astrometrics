@@ -1,9 +1,9 @@
 /**
  * @file StackSummaryPanel.tsx
  * @description The stack details of the Image Processing Display's Data tab: one list of labels and
- * values (the caller's rows, then the total exposure and the day the stack was made), a table of its
- * exposure groups with the calibration frames that fit each, and the names of what is wrong with it,
- * when anything is. The backend gives the rows and the names.
+ * values (the day the stack was made with the caller's buttons, the caller's rows, then the total
+ * exposure), a table of its exposure groups with the calibration frames that fit each, and the names
+ * of what is wrong with it, when anything is. The backend gives the rows and the names.
  */
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -30,7 +30,11 @@ interface StackSummaryPanelProps {
     refreshKey?: string | number;
     /** The stack's total exposure in seconds, from its own file header, or `null` when not known. */
     exposureS?: number | null;
-    /** `DetailRow` elements listed above the exposure and the day. */
+    /** Buttons for the stack, at the right of the row with the day. The row is there as soon as they are. */
+    actions?: React.ReactNode;
+    /** `DetailRow` elements listed above the day, such as a chooser of the stack. */
+    chooser?: React.ReactNode;
+    /** `DetailRow` elements listed between the day and the exposure. */
     children?: React.ReactNode;
 }
 
@@ -62,7 +66,7 @@ const CalibrationCell: React.FC<{ part: GroupCalibration | null | undefined }> =
  * A target with no saved stack summary is a normal case, not an error.
  */
 export const StackSummaryPanel: React.FC<StackSummaryPanelProps> = ({
-    targetId, stackPath = null, kind = 'imaging', refreshKey, exposureS = null, children,
+    targetId, stackPath = null, kind = 'imaging', refreshKey, exposureS = null, actions, chooser, children,
 }) => {
     const label = kind === 'spectral' ? 'spectral stack' : 'imaging stack';
     const { data: summary, isLoading, isError } = useQuery<StackSummaryAnswer | null>({
@@ -81,9 +85,17 @@ export const StackSummaryPanel: React.FC<StackSummaryPanelProps> = ({
     return (
         <div className="stack-summary stack-summary--block" data-testid={`${kind}-stack-summary`}>
             <DetailList>
+                {chooser}
+                {(summary || actions) && (
+                    <DetailRow label="Stacked">
+                        <div className="stack-summary__stacked">
+                            <span>{summary ? stackedOn(summary.made_at) : '—'}</span>
+                            {actions && <span className="stacked-image-panel__actions">{actions}</span>}
+                        </div>
+                    </DetailRow>
+                )}
                 {children}
                 {exposure && <DetailRow label="Exposure">{exposure}</DetailRow>}
-                {summary && <DetailRow label="Stacked">{stackedOn(summary.made_at)}</DetailRow>}
             </DetailList>
             {isLoading && <Skeleton variant="keyValue" count={3} label={`Loading the ${label} summary`} />}
             {isError && (

@@ -24,6 +24,7 @@ The dialog has six tabs on the left: General, Observatory, Equipment, Processing
 | --- | --- |
 | Observatory source | Real or Simulated. Simulated runs the app on a temporary copy of the library with a simulated telescope. A SIMULATOR chip then shows in the status header. Choosing Real deletes the temporary copy. The simulator does not run on Windows |
 | Mount Hostname | The computer name or address where the INDI server runs, as [Monitoring, control and planning](../../observatory/planning_control_review.md#equipment-connection) describes |
+| Telescope computer setup | Shown only while a step of [setting up the telescope computer](../../Installation.md#set-up-the-telescope-computer) needs your password. Open setup terminal opens a terminal that says what it will do and waits for Enter. Where no terminal can open, as on Windows or without a desktop, the row shows the command with a Copy button |
 | INDI Port | The port of the INDI server |
 | Remote Pictures Path | The folder on the telescope computer that holds captured frames |
 | Latitude (°), Longitude (°), Elevation (m) | Where the observatory is. North and east are positive. An empty elevation counts as 0. With latitude and longitude both empty the app has no location: it shows no rise, set or night times and will not move the mount. The fields are off while a session runs or is paused |

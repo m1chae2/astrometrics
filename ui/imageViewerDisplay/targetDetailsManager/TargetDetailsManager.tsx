@@ -1,3 +1,8 @@
+/**
+ * @file TargetDetailsManager.tsx
+ * @description The right column of the Image Viewer: it reads the selected target and the stack on
+ * screen for the Information panel, and holds the Target Controls.
+ */
 import React, { useEffect, useState, useRef } from 'react';
 import { fetchTargetObject, sendTargetToPhone, fetchTargetFrameHeader, fetchTargetFiles } from '../../common/services/targetService';
 import { fetchStackSummary } from '../../common/services/imaging/stackReviewService';
@@ -8,7 +13,7 @@ import { FrameFilterGroup, TargetDetails } from './targetDetails/TargetDetails';
 import { SectionPanel } from '../../common/components/SectionPanel';
 import { CollapsibleColumn } from '../../common/components/CollapsibleColumn';
 import { ListActions } from '../../common/components/ListActions';
-import type { KindLink, StackTransfer } from '../../common/types/backendTypes';
+import type { StackTransfer } from '../../common/types/backendTypes';
 import '../../common/styles/panels.css';
 import { Button } from '../../common/components/Button';
 import { formatTotalExposure } from '../../common/utils/totalTime';
@@ -59,7 +64,8 @@ const filterLabel = (filter: ListedFrame['filter']): string => {
 };
 
 /**
- * Counts frames by filter and exposure time.
+ * Counts frames by filter and exposure time. Six figures tell exposures apart, so a short exposure
+ * keeps its length and a rounding error makes no second entry.
  *
  * @param frames The frames, each with its own count.
  * @returns One group per filter, the longest exposures first.
@@ -70,8 +76,8 @@ const groupFrames = (frames: (ListedFrame & { count?: number })[]): FrameFilterG
     const exposure = Number(frame.exposure_s);
     if (!(exposure > 0)) continue;
     const byExposure = (counts[filterLabel(frame.filter)] ??= {});
-    const rounded = Math.round(exposure);
-    byExposure[rounded] = (byExposure[rounded] ?? 0) + (frame.count ?? 1);
+    const length = Number(exposure.toPrecision(6));
+    byExposure[length] = (byExposure[length] ?? 0) + (frame.count ?? 1);
   }
   return Object.entries(counts).map(([filterName, byExposure]) => ({
     filterName,
@@ -82,9 +88,9 @@ const groupFrames = (frames: (ListedFrame & { count?: number })[]): FrameFilterG
 };
 
 /**
- * Lists the frames that are in a stack. The stack's summary names each exposure time and its
- * count. When the summary does not add up to the stack's own frame count (an old stack, or a job
- * that made several), only that count is given.
+ * Lists the frames that are in a stack. The stack's summary counts them by the exposure of one
+ * frame. When it does not know them (an old stack, or a job that made several), only the stack's
+ * own frame count is given.
  *
  * @param targetId The target.
  * @param stack The stack.
@@ -96,10 +102,10 @@ const stackFrameGroups = async (targetId: string | undefined, stack: StackTransf
   const summary = targetId && stack.created_at && stack.stacked_image
     ? await fetchStackSummary(targetId, stack.stacked_image).catch(() => null)
     : null;
-  const used = (summary?.exposure_groups ?? []).filter((group) => !group.left_out_reason);
-  if (used.reduce((sum, group) => sum + Number(group.frames_stacked), 0) === total && total > 0) {
-    return groupFrames(used.map((group) => (
-      { filter: stack.filter, exposure_s: group.exposure_s, count: Number(group.frames_stacked) }
+  const exposures = summary?.frame_exposures ?? [];
+  if (exposures.reduce((sum, row) => sum + row.frames, 0) === total && total > 0) {
+    return groupFrames(exposures.map((row) => (
+      { filter: stack.filter, exposure_s: row.exposure_s, count: row.frames }
     )));
   }
   return [{ filterName: filterLabel(stack.filter), exposures: [], frameCount: total }];
@@ -148,7 +154,6 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
   const [camera, setCamera] = useState<string>('');
   const [telescope, setTelescope] = useState<string>('');
   const [kind, setKind] = useState<string | null>(null);
-  const [kindLink, setKindLink] = useState<KindLink | null>(null);
   const [expTime, setExpTime] = useState<string>('');
   const [filterGroups, setFilterGroups] = useState<FrameFilterGroup[]>([]);
   const [ra, setRa] = useState<string>('');
@@ -169,7 +174,6 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
     setCamera(stack?.camera ?? '');
     setTelescope(stack?.telescope ?? '');
     setKind(obj.kind ?? null);
-    setKindLink(obj.kind_link ?? null);
     setRa(obj.ra ?? '');
     setDec(obj.dec ?? '');
 
@@ -242,7 +246,6 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
       setCamera('');
       setTelescope('');
       setKind(null);
-      setKindLink(null);
       setExpTime('');
       setRa('');
       setDec('');
@@ -307,7 +310,6 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
           catalogId={catalogId}
           commonName={commonName}
           kind={kind}
-          kindLink={kindLink}
           camera={camera}
           telescope={telescope}
           expTime={expTime}

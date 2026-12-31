@@ -17,6 +17,7 @@ extend-exclude = [
 [per-file-target-version]
 # Runs with the Python of the telescope computer (Debian 12: 3.11).
 "build/agent_tools/telescope_capture/on_telescope.py" = "py39"
+"wayfindinglib/drivers/telescope_setup/pi_setup.py" = "py311"
 
 [lint]
 select = [
@@ -218,6 +219,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "mcp_servers/**/test/**" = ["banned-api"] # so may an MCP server test
 "simulator/test/**" = ["banned-api"] # so may a simulator test
 "simulator/simulated_calibration.py" = ["banned-api"] # builds the two private records that the internal calls, which only the simulator uses, save
+"simulator/phd2_launch.py" = ["banned-api"] # PHD2's calibration step is worked out by the library, which has no public name for it
 "conftest.py" = ["banned-api"] # and the root test configuration
 "build/codegen/generate_types.py" = ["banned-api"] # TS codegen introspects the full model surface, not just the public API
 "build/tpm/seed_library.py" = ["banned-api"] # the seeder writes the private guiding stores directly, into a throwaway library

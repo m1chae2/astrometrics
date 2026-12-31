@@ -70,8 +70,8 @@ vi.mock('../../common/components/AddTargetModal', () => ({ AddTargetModal: () =>
 vi.mock('../../common/components/FitsHeaderModal', () => ({ FitsHeaderModal: () => null }));
 vi.mock('../components/StackingGainSection', () => ({ StackingGainSection: () => <div /> }));
 vi.mock('../components/StackSummaryPanel', () => ({
-    StackSummaryPanel: (props: { stackPath?: string | null; children?: React.ReactNode }) => (
-        <div><dl>{props.children}</dl><span data-testid="stack-summary">{props.stackPath}</span></div>
+    StackSummaryPanel: (props: { stackPath?: string | null; chooser?: React.ReactNode; actions?: React.ReactNode }) => (
+        <div><dl>{props.chooser}</dl>{props.actions}<span data-testid="stack-summary">{props.stackPath}</span></div>
     ),
 }));
 vi.mock('../imageDetailsManager/ImageDetailsManager', () => ({
@@ -214,14 +214,16 @@ describe('StackedImagePanel stack chooser', () => {
         expect(onChoose).toHaveBeenCalledWith(ZWO_L);
     });
 
-    it('shows the file of a spectrum and of an image in the same row', () => {
-        const { rerender } = render(<StackedImagePanel stack={ZWO_STACKS[0]} targetId="M 27" onView={() => {}}
+    it('views the stack in use, a spectrum or an image, with the same button', async () => {
+        const onView = vi.fn();
+        const { rerender } = render(<StackedImagePanel stack={ZWO_STACKS[0]} targetId="M 27" onView={onView}
             stacks={ALL_STACKS} onChooseStack={() => {}} />);
-        const fileOf = () => screen.getByText('File').nextElementSibling?.textContent ?? '';
-        expect(fileOf()).toContain(ZWO_STACKS[0].stacked_image.split('/').pop());
-        rerender(<StackedImagePanel stack={ZWO_STACKS[2]} targetId="M 27" onView={() => {}}
+        await userEvent.click(screen.getByRole('button', { name: 'View' }));
+        expect(onView).toHaveBeenLastCalledWith(ZWO_STACKS[0].stacked_image);
+        rerender(<StackedImagePanel stack={ZWO_STACKS[2]} targetId="M 27" onView={onView}
             stacks={ALL_STACKS} onChooseStack={() => {}} />);
-        expect(fileOf()).toContain(ZWO_STACKS[2].stacked_image.split('/').pop());
+        await userEvent.click(screen.getByRole('button', { name: 'View' }));
+        expect(onView).toHaveBeenLastCalledWith(ZWO_STACKS[2].stacked_image);
     });
 });
 

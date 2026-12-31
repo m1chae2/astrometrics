@@ -140,6 +140,26 @@ To run the app without a telescope, set Observatory source to Simulated in the O
 
 Stop the app with `./astrometrics.sh stop`.
 
+## Set up the telescope computer
+
+The telescope computer is a Raspberry Pi with StellarMate. It runs KStars, whose part Ekos runs the telescope, and PHD2, the guiding program. Astrometrics sets it up, apart from a few steps that stay with you.
+
+1. In the Observatory tab of Settings, enter its name under Mount Hostname and save.
+2. If this computer may not log in to it yet, the tab shows Telescope computer setup. Press Open setup terminal. The terminal says what it will do, then asks for the password of the user on the telescope computer. Astrometrics never sees the password.
+3. On the telescope computer, make your equipment profile in Ekos, connect it, and name the filters of the filter wheel.
+4. Restart the telescope computer.
+
+When it may command the telescope, Astrometrics then fills in what is missing:
+
+- A small recorder notes the supply voltage, the energy used and the temperature.
+- PHD2 gets a profile for your guide camera and mount, and opens with the desktop.
+- Ekos guides with PHD2.
+- Ekos focuses through the Luminance filter while the grating is in the light path.
+- The GPS driver no longer sets the clock.
+- The clock takes its time from the internet, and without internet from a GPS receiver. When the telescope computer asks a password for this, the same button in Settings opens a terminal for it.
+
+Each item is filled in only once, and only when it is not set. A setting that you change or remove later stays as you left it. Nothing is changed while a session runs. What has to wait for PHD2 or Ekos to close is filled in when the telescope computer next starts.
+
 ## Update
 
 1. Stop the app with `./astrometrics.sh stop`.
@@ -214,6 +234,7 @@ The frames stay in the library folder set as Library Path.
 - The setup scripts install the packages, create the Python environment and download the Siril star catalog and the offline star catalogs.
 - Four settings need a check before use: Library Path, astrometry.net API Key, Siril Executable and Stack Weight.
 - The status command and the status dot in the status header confirm that the app runs.
+- A new telescope computer needs a login once, its equipment profile in Ekos and its filter names; Astrometrics sets up the rest.
 - Updating repeats the setup script after `git pull`, and uninstalling removes the repository folder.
 - On Windows, the installer puts the app in place without Python or Node.js; stacking also needs Siril, set in Settings.
 

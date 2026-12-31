@@ -13,6 +13,7 @@ const app = vi.hoisted(() => ({ session: null as { controls_locked: boolean } | 
 vi.mock('../../common/context/AstrometricsContext', () => ({ useAstrometrics: () => ({ session: app.session }) }));
 vi.mock('../settings/components/ObservatorySourceControl', () => ({ ObservatorySourceControl: () => null }));
 vi.mock('../settings/components/UseCurrentLocation', () => ({ UseCurrentLocation: () => null }));
+vi.mock('../settings/components/TelescopeComputerSetup', () => ({ TelescopeComputerSetup: () => null }));
 
 const at = (values: Record<string, string>) => ({ 'Observatory.Location': values });
 /** The errors after the user typed these values over an empty site. */

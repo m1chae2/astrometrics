@@ -200,6 +200,11 @@ RPC_METHODS: tuple[str, ...] = (
     "observatory:get_skyline_map",
     "observatory:get_source",
     "observatory:set_source",
+    # The step of the telescope computer's setup that needs your password:
+    # `get` answers `{command, can_open_terminal}`, `open` opens a terminal
+    # with the command on the computer that runs the backend.
+    "observatory:get_computer_setup",
+    "observatory:open_computer_setup",
     "observatory:enter_monitoring_mode",
     "observatory:enter_controller_mode",
     # Ingestion of new frames
@@ -523,9 +528,11 @@ ROUTES: tuple[Route, ...] = (
 #: The RPC methods a phone may not call. It may call every other one. A script
 #: call (``library:call``) runs almost any library function. The phone key
 #: calls are closed so that someone who copied the key cannot replace it and
-#: lock the owner's phone out.
+#: lock the owner's phone out. The setup terminal opens on the computer that
+#: runs the backend, where a phone's user cannot type.
 PHONE_CLOSED_METHODS: frozenset[str] = frozenset({
     "library:call",
+    "observatory:open_computer_setup",
     "phone:get_access",
     "phone:create_key",
     "phone:remove_key",

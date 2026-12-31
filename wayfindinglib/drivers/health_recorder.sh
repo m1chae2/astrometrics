@@ -8,6 +8,9 @@
 # changes a device, and it records nothing else. It trims its own file. The app
 # copies the file with the logs, and works without it.
 #
+# At each start of the computer it also has pi_setup.py fill in what had to
+# wait until PHD2 and KStars were closed (telescope_setup/pi_setup.py).
+#
 # The app puts it there and keeps it up to date by itself
 # (wayfindinglib/observatory/control/computer_setup.py). cron runs it also with
 # nobody logged in, and again after a restart. Without cron, a systemd timer of
@@ -27,6 +30,8 @@ units="$HOME/.config/systemd/user"
 name="astrometrics-health"
 job_command="sh \"$program\" record"
 job_line="* * * * * $job_command"
+boot_command="sh \"$program\" boot"
+boot_line="@reboot $boot_command"
 # About two weeks of a computer that is always on, and at most about 1.5 MB.
 most_lines=20000
 kept_lines=10000
@@ -67,11 +72,15 @@ read_table() {
     LC_ALL=C crontab -l 2>&1 >/dev/null | grep -q "no crontab"
 }
 
-# The list without the job of this program.
+# The list without the jobs of this program.
 other_jobs() {
     if [ -n "$table" ]; then
-        printf '%s\n' "$table" | grep -v -F "$job_command"
+        printf '%s\n' "$table" | grep -v -F -e "$job_command" -e "$boot_command"
     fi
+}
+
+listed() {
+    printf '%s\n' "$table" | grep -q -x -F "$1"
 }
 
 # systemctl finds the user's own systemd with this, which a session may lack.
@@ -82,7 +91,7 @@ reach_systemd() {
 
 is_scheduled() {
     if has_cron; then
-        read_table && printf '%s\n' "$table" | grep -q -x -F "$job_line"
+        read_table && listed "$job_line" && listed "$boot_line"
     else
         reach_systemd
         systemctl --user is-enabled "$name.timer" >/dev/null 2>&1
@@ -95,6 +104,14 @@ state() {
     is_scheduled && sha256sum "$0" | cut -d ' ' -f 1
 }
 
+# Run by cron at each start of the computer, before the desktop opens KStars.
+boot() {
+    setup="$HOME/.local/share/astrometrics-setup"
+    if [ -f "$setup/pi_setup.py" ]; then
+        python3 "$setup/pi_setup.py" apply > "$setup/boot.log" 2>&1
+    fi
+}
+
 install_schedule() {
     if [ "$0" != "$program" ]; then
         mkdir -p "$(dirname "$program")" && cp "$0" "$program.new" && mv "$program.new" "$program" || exit 1
@@ -105,7 +122,7 @@ install_schedule() {
                 echo "The list of timed jobs could not be read, so it was left as it is." >&2
                 exit 1
             fi
-            { other_jobs; echo "$job_line"; } | crontab - || exit 1
+            { other_jobs; echo "$job_line"; echo "$boot_line"; } | crontab - || exit 1
         fi
         echo "Installed: cron runs it every minute."
     else
@@ -126,7 +143,7 @@ install_schedule() {
 }
 
 remove_schedule() {
-    if has_cron && read_table && printf '%s\n' "$table" | grep -q -F "$job_command"; then
+    if has_cron && read_table && printf '%s\n' "$table" | grep -q -F "$program"; then
         other_jobs | crontab -
     fi
     if [ -f "$units/$name.timer" ]; then
@@ -141,11 +158,12 @@ remove_schedule() {
 
 case "${1:-}" in
     record) record ;;
+    boot) boot ;;
     state) state ;;
     install) install_schedule ;;
     remove) remove_schedule ;;
     *)
-        echo "Use: $0 record | state | install | remove" >&2
+        echo "Use: $0 record | boot | state | install | remove" >&2
         exit 2
         ;;
 esac

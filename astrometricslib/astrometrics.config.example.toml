@@ -413,8 +413,9 @@ stack_rejection_low_extra_sigma = "0.5"
 # ray hits). One frame keeps its own noise and its cosmic ray hits, and two
 # frames cannot tell a good value from a bad one; three can. A master built
 # from fewer frames is still built, but the stack's
-# "calibration_frame_count" gate fails and says which master was short. The default
-# is 3.
+# "calibration_frame_count" gate fails and says which master was short. Flats
+# fewer than this give way to a set of at least this many taken at another
+# camera offset, when the library has a bias at that offset. The default is 3.
 minimum_calibration_frames = "3"
 # Several exposure lengths in one stack are stacked one length at a time, then
 # put on one brightness scale and combined. The scale is measured on mid-range

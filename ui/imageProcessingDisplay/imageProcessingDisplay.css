@@ -950,17 +950,17 @@
   border-top: none;
 }
 
-.stack-summary__file {
+/* The day, with the stack's buttons at the right end of its row. In a narrow column they wrap. */
+.stack-summary__stacked {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
 }
 
-.stack-summary__file-name {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.stack-summary__stacked .stacked-image-panel__actions {
+  margin-left: auto;
 }
 
 .stack-summary__flag {

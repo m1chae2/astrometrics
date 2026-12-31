@@ -2,6 +2,13 @@
   "server": "wayfindinglib-core",
   "generated_by": "python -m mcp_servers.inventory --write-runtime-manifests",
   "tools": {
+    "observatory_equipment_computer_setup_command": {
+      "tool_class": "unclassified",
+      "category": "observatory-status",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "Gives a command that changes the telescope computer. The AI is read-only."
+    },
     "observatory_equipment_connect": {
       "tool_class": "actuate",
       "category": "observatory-control",

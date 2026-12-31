@@ -333,13 +333,6 @@ data class JobQueryResult(
     @SerialName("parameter_defaults") val parameterDefaults: List<String>?,
 )
 
-/** The textbook section that explains a kind of object. */
-@Serializable
-data class KindLink(
-    val title: String,
-    val url: String,
-)
-
 /** Who may write the library: this backend, or another program. */
 @Serializable
 data class LibraryClaimStatus(
@@ -890,8 +883,6 @@ data class TargetTransfer(
     @SerialName("position_angle_deg") val positionAngleDeg: Double?,
     /** What the object is, in plain words. Absent when it is not known. */
     val kind: String?,
-    /** The textbook section that explains the kind, when there is one. */
-    @SerialName("kind_link") val kindLink: KindLink?,
     val stacks: List<StackTransfer>,
     @SerialName("exposure_s") val exposureS: Double,
     val frames: List<FrameTransfer>,

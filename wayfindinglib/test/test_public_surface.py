@@ -98,6 +98,7 @@ OBSERVATORY_GROUPS = {
     "safety": {"set_mode"},
     "equipment": {
         "connect",
+        "computer_setup_command",
         "connect_after_start",
         "get_settings",
         "update_settings",

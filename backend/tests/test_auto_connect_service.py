@@ -9,7 +9,6 @@ one checks that the app's own services are put together.
 """
 
 import logging
-import threading
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -70,9 +69,11 @@ class Rig:
     def look(self) -> None:
         """Look, and wait for the thread of the look."""
         self.service.look()
-        for thread in threading.enumerate():
-            if thread.name == "auto-connect":
-                thread.join(5.0)
+        # Not found by its name in `threading.enumerate`: a thread leaves that
+        # list a moment before it has ended, and the next look would skip.
+        thread = self.service._thread
+        if thread is not None:
+            thread.join(5.0)
 
 
 def test_it_says_connecting_while_a_try_is_under_way() -> None:

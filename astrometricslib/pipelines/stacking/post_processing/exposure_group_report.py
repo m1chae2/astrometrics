@@ -570,8 +570,9 @@ def raw_frame_clipping_gate(diagnostics: dict[str, Any]) -> GateResult:
     diagnostics : `dict`
         The stacking run's diagnostics. The measured zero shares are read from
         ``"exposure_group_frame_zero_fractions"``: a list of
-        ``{"exposure_s", "frame_zero_fraction"}`` entries, one per
-        stacked group.
+        ``{"exposure_s", "frame_zero_fraction"}`` entries, one per group. A
+        group of a length that ``"exposure_group_summaries"`` shows left out
+        is not judged.
 
     Returns
     -------
@@ -585,7 +586,15 @@ def raw_frame_clipping_gate(diagnostics: dict[str, Any]) -> GateResult:
         "share of raw pixels at exactly zero; 0.2 sits between the clipped 1 s and the clean 2 s "
         "groups of the Vega session (ASI533MM Pro, offset 0)"
     )
-    measured = diagnostics.get("exposure_group_frame_zero_fractions") or []
+    groups = diagnostics.get("exposure_group_summaries") or []
+    combined = {float(group["exposure_s"]) for group in groups if not group.get("left_out_reason")}
+    left_out = {float(group["exposure_s"]) for group in groups if group.get("left_out_reason")} - combined
+    # A length whose every group was left out says nothing of the stack.
+    measured = [
+        entry
+        for entry in diagnostics.get("exposure_group_frame_zero_fractions") or []
+        if float(entry["exposure_s"]) not in left_out
+    ]
     if not measured:
         return unchecked_gate(
             RAW_FRAME_CLIPPING_GATE_NAME,

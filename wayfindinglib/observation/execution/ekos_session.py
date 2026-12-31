@@ -21,6 +21,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import math
 import sqlite3
 import time
 from collections.abc import Callable, Sequence
@@ -47,7 +48,7 @@ from astrometricslib.parameters import (
 )
 from wayfindinglib.data_access import plan_store
 from wayfindinglib.data_access.site_profile_reader import require_observer_location
-from wayfindinglib.drivers.ekos import dark_files, plan_files
+from wayfindinglib.drivers.ekos import dark_files, dawn_files, plan_files
 from wayfindinglib.drivers.ekos.dbus_client import Call, DBusTransport, Reply
 from wayfindinglib.models.planning.observation import ExposureRequest, Observation
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
@@ -55,6 +56,7 @@ from wayfindinglib.models.session.observation_run_result import ObservationRunRe
 from wayfindinglib.observation.execution import (
     ekos_dither,
     ekos_shutter,
+    guider_equipment,
     mount_syncs,
     night_closing,
     night_darks,
@@ -123,6 +125,7 @@ __all__ = [
     "start",
     "start_night",
     "stop_night",
+    "take_darks",
 ]
 
 logger = logging.getLogger(__name__)
@@ -695,6 +698,7 @@ def start(
     targets: Sequence[plan_files.PlanTarget],
     darks: Sequence[dark_files.DarkRow] = (),
     stops: int | None = None,
+    dawn_in_s: float | None = None,
 ) -> None:
     """Send a plan to the telescope and start it, or resume it.
 
@@ -718,6 +722,9 @@ def start(
     stops : `int`, optional
         The count of stops when Start was pressed; the present one if not
         given.
+    dawn_in_s : `float`, optional
+        The seconds until full darkness ends, when the night then stops and
+        parks (`drivers.ekos.dawn_files`). `None` for a night that does not.
 
     Raises
     ------
@@ -833,6 +840,9 @@ def start(
         if darks:
             ekos_shutter.say_covered(context, transport)
         _go_no_further(context, stops)
+        # Before the night starts: without it, nothing starts.
+        _end_at_dawn(context, transport, send_id, dawn_in_s)
+        _go_no_further(context, stops)
         # A night of the Sun or the Moon alone keeps their pace.
         if any(target.target_id.casefold() not in ("sun", "moon") for target in targets):
             hardware_operations.follow_the_stars(context)
@@ -848,6 +858,31 @@ def start(
             transport.write_files({keep: json.dumps({**yours, "replaced": False})})
     finally:
         context.night_session.dither_sending = False
+
+
+def _end_at_dawn(
+    context: ControlContext, transport: DBusTransport, send_id: str, dawn_in_s: float | None
+) -> None:
+    """Have the telescope computer end this send's night when the dark ends.
+
+    Notes
+    -----
+    Raises `HardwareError` if the script cannot be saved or started.
+    """
+    if dawn_in_s is None:
+        return
+    files = dawn_files.write_dawn_script(night_darks.darks_folder(context), send_id)
+    transport.write_files(files)
+    transport.run_detached(list(files)[-1], str(math.ceil(dawn_in_s)))
+
+
+def _end_no_night_at_dawn(context: ControlContext, transport: DBusTransport) -> None:
+    """Call off the end at dawn of a stopped night, and only log a failure."""
+    token = f"{night_darks.darks_folder(context)}/{dawn_files.SEND_NAME}"
+    try:
+        transport.write_files({token: night_darks.RELEASED_MARK})
+    except (AstrometricsError, OSError) as error:
+        logger.debug("The end at dawn could not be called off: %s", error)
 
 
 def _note_sent(context: ControlContext, send_id: str, observation_ids: list[str]) -> None:
@@ -1045,23 +1080,58 @@ def _connect_for_night(context: ControlContext, transport: DBusTransport, night:
     return True
 
 
+def _connect_guider_for_night(context: ControlContext) -> None:
+    """Have PHD2 connect its camera and mount before anything is sent.
+
+    The state reads as connecting meanwhile, so that the connect after a
+    switch-on stays out of the way.
+
+    Notes
+    -----
+    Raises `HardwareError` when PHD2 does not connect them.
+    """
+    context.night_session.connecting = True
+    try:
+        guider_equipment.connect_for_night(context)
+    finally:
+        context.night_session.connecting = False
+
+
 def _park_for_darks(context: ControlContext, transport: DBusTransport) -> None:
     """Park the mount if it is not, and wait until it is.
 
     Raises
     ------
     HardwareError
-        If it does not park.
+        If it does not park, or says parked and stands elsewhere. Nothing
+        unparks it to park it again: that moves it, which is yours to do.
     """
     status = read_property(MOUNT, "parkStatus")
-    if transport.run([status])[0].value == _PARKED:
-        return
-    hardware_operations.park(context)
-    for _ in range(_PARK_TRIES):
-        if transport.run([status])[0].value == _PARKED:
-            return
-        time.sleep(_WAIT_SECONDS)
-    raise HardwareError("The mount did not park, so no darks were started.")
+    if transport.run([status])[0].value != _PARKED:
+        hardware_operations.park(context)
+        for _ in range(_PARK_TRIES):
+            if transport.run([status])[0].value == _PARKED:
+                break
+            time.sleep(_WAIT_SECONDS)
+        else:
+            raise HardwareError("The mount did not park, so no darks were started.")
+    if _stands_elsewhere(context):
+        raise HardwareError("The mount did not park, so no darks were started.")
+
+
+def _stands_elsewhere(context: ControlContext) -> bool:
+    """Say whether the mount says parked but is not at its park position.
+
+    Returns
+    -------
+    stands_elsewhere : `bool`
+        `False` also when the mount cannot be read: Ekos's word then counts.
+    """
+    try:
+        return hardware_operations.mount_status(context).tracking_status == "Parked elsewhere"
+    except (AstrometricsError, OSError, RuntimeError, AttributeError) as error:
+        logger.debug("Where the parked mount stands could not be read: %s", error)
+        return False
 
 
 def _hold_here(
@@ -1518,7 +1588,10 @@ def run_night(
             elif not targets:
                 raise InvalidArgumentError(" ".join(notes))
             else:
-                start(context, transport, plan.id, targets, darks, stops)
+                # By day nothing is guided.
+                if not run.by_day:
+                    _connect_guider_for_night(context)
+                start(context, transport, plan.id, targets, darks, stops, run.seconds_to_dawn())
                 _go_no_further(context, stops)
                 context.night_session.reading = None
                 context.night_session.dropped = {}
@@ -1535,6 +1608,77 @@ def run_night(
         job.mark("completed", 100, progress_total=100, message=reason)
     result = run.result(schedule_run._summary(context.astrometrics, job.job_id, subject), reason)
     return result.model_copy(update={"outcome": outcome, "reason": reason, "notes": [*notes, *result.notes]})
+
+
+def take_darks(context: ControlContext, plan: ObservationSchedule) -> ObservationRunResult:
+    """End the night, park, and hold the night's missing darks for you.
+
+    The targets stay planned. The darks wait as after a night of darks alone,
+    and the mount stays parked. With no dark missing, nothing is stopped.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the policy, the plan and the telescope.
+    plan : `ObservationSchedule`
+        Tonight's schedule.
+
+    Returns
+    -------
+    result : `ObservationRunResult`
+        The job and the plan as it is after the call.
+
+    Raises
+    ------
+    ConflictError
+        If KStars is not open, or this app is taking pictures.
+    AstrometricsError
+        What a step failed with, when no Stop or Park was pressed: with
+        `HardwareError` the night did not end or the mount did not park.
+    OSError
+        The same, for a step that could not reach a file or a computer.
+    ValueError
+        The same, for an answer that could not be read.
+    _StoppedError
+        Never leaves: a stopped call is taken back and returns.
+    """
+    for capability in observing_run.RUN_CAPABILITIES:
+        hardware_operations.require_authoritative(context, capability)
+    if context.capture_runs.is_running():
+        raise ConflictError("The telescope is taking pictures. Stop them, then press Start again.")
+    reached = _reach(context)
+    if reached is None:
+        raise ConflictError(_NOT_OPENED)
+    transport, night = reached
+    _fetch_darks(context)
+    run = schedule_run.ScheduleRun(context.butler, context.astrometrics, plan, context.observer_location())
+    run.check()
+    darks = dark_files.merge_darks([
+        dark_files.DarkRow(row.exposure_s, row.count, row.gain, row.offset, row.binning or 1)
+        for row in run.dark_requests()
+    ])
+    subject = f"Night of {plan.night}"
+    with registered_job(job_type=schedule_run.JOB_TYPE, target_id=subject) as job:
+        reason, outcome = ACCEPTED, "ran"
+        if not darks:
+            reason, outcome = schedule_run.NOTHING_MISSING, "skipped"
+        elif darks_of(context, transport, night) is None:
+            temperature_c = _temperature(context, run.state())
+            if night.is_active:
+                stop_night(context, park=True)
+                night = look(transport)
+            # Read after the stop above: a Stop of yours from here on wins.
+            stops = context.night_session.stops
+            try:
+                _start_darks_only(context, transport, night, plan.id, darks, temperature_c, stops)
+            except _StoppedError, AstrometricsError, OSError, ValueError:
+                if context.night_session.stops == stops:
+                    raise
+                _take_back(context, transport)
+                reason, outcome = _STOPPED_START, "skipped"
+        job.mark("completed", 100, progress_total=100, message=reason)
+    result = run.result(schedule_run._summary(context.astrometrics, job.job_id, subject), reason)
+    return result.model_copy(update={"outcome": outcome, "reason": reason})
 
 
 def pause_night(context: ControlContext) -> None:
@@ -1673,6 +1817,8 @@ def stop_night(context: ControlContext, park: bool = False) -> None:
     elif reached is not None and reached[1].is_active:
         keep_counts(context, reached[1])
         context.night_session.ending = True
+        # A night you start by hand in Ekos afterward must not end at dawn.
+        _end_no_night_at_dawn(context, reached[0])
         try:
             _release_wait(*reached)
             _end(reached[0])

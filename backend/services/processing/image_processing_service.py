@@ -1,10 +1,16 @@
-"""Background image stacking service: runs the full stacking stage as jobs."""
+"""Background image stacking service: runs the full stacking stage as jobs.
+
+When a target has both Luminance and spectral frames to process, two jobs run
+in order: the Luminance stack first, then a job that solves it, stacks the
+spectra and measures them (see `luminance_first`).
+"""
 
 import logging
 import os
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from astrometricslib import FrameRecord
@@ -12,15 +18,20 @@ from astrometricslib.arguments import check_frame_choice
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
 from astrometricslib.jobs import RunAbandonedError, RunAbandonment, bind_abandonment
 from backend.rpc_answers import CancelProcessingResult, IsProcessing, StackingStart
-from backend.services.data.stack_kinds import newest_stack_path
+from backend.services.data.stack_kinds import known_configurations
 from backend.services.error_logging import log_failure
 from backend.services.infrastructure.base_service import BaseBackgroundService
 from backend.services.processing.equipment_choice import frames_for_selection
-from backend.services.processing.stack_review_service import abandon_preview_job, is_preview_job_running
-from backend.services.processing.stacking_gain_service import (
-    abandon_measurement_job,
-    is_measurement_job_running,
+from backend.services.processing.luminance_first import (
+    AFTER_THE_LUMINANCE,
+    BEFORE_THE_SPECTRA,
+    frames_equipment,
+    imaging_stacks,
+    is_solved,
+    spectra_outcome,
+    split_by_kind,
 )
+from backend.services.processing.stack_review_service import abandon_preview_job, is_preview_job_running
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +43,36 @@ LOG_DIR = None  # Will be initialized from config
 # task starts until the task ends.
 _stack_abandonments: dict[str, RunAbandonment] = {}
 _stack_abandonments_lock = threading.Lock()
+
+# How often a job of spectra looks whether the job before it has ended.
+_WAIT_POLL_SECONDS = 0.5
+
+# Why a job is not started when the job it waited for was cancelled.
+_CANCELLED_BEFORE_IT = "Not started: the stack it waited for was cancelled."
+
+
+@dataclass
+class _JobOrder:
+    """The jobs one request to stack starts.
+
+    Parameters
+    ----------
+    first : `list` [`FrameRecord`]
+        The frames of a plain stack job. Empty when only spectra are asked
+        for and the Luminance is already running.
+    spectra : `list` [`FrameRecord`]
+        Spectral frames to stack and measure after the Luminance. Empty when
+        the request is one plain stack.
+    after : `list` [`str`]
+        Running jobs that the spectra wait for.
+    luminance_running : `bool`
+        Whether a running job of ``after`` makes the Luminance.
+    """
+
+    first: list[FrameRecord]
+    spectra: list[FrameRecord]
+    after: list[str]
+    luminance_running: bool = False
 
 
 def abandon_stacking_job(job_id: str) -> bool:
@@ -94,6 +135,9 @@ class ImageProcessingService(BaseBackgroundService):
         super().__init__(job_service=job_service, on_jobs_changed=on_jobs_changed)
         self._processing_api = processing_api
         self._job_repository = job_repository
+        # The frames of each stack job this process started, by job id, so a
+        # later request can be put in order with a job that still runs.
+        self._job_frames: dict[str, list[FrameRecord]] = {}
 
         self._target_service = target_service
         self._config_service = config_service
@@ -117,18 +161,11 @@ class ImageProcessingService(BaseBackgroundService):
             active = self._job_service.get_jobs_for_target(target_id, job_type="stacking", status="running")
         return {"processing": len(active) > 0}
 
-    def cancel_processing_jobs(self, target_id: str, job_id: str | None = None) -> CancelProcessingResult:
-        """Cancel a target's stacking jobs, picture remakes and measurements.
+    def cancel_processing_jobs(self, target_id: str) -> CancelProcessingResult:
+        """Cancel active stacking jobs and picture remakes for a target.
 
         A job that runs in another process is left alone and reported, since
         this process cannot stop it.
-
-        Parameters
-        ----------
-        target_id : `str`
-            The target.
-        job_id : `str`, optional
-            Cancel only this job.
 
         Returns
         -------
@@ -141,19 +178,11 @@ class ImageProcessingService(BaseBackgroundService):
         if not self._job_service:
             return {"status": "none", "message": "No jobs are tracked."}
         active = []
-        for job_type in ("stacking", "preview", "diagnostics"):
+        for job_type in ("stacking", "preview"):
             for status in ("started", "running"):
                 active.extend(
                     self._job_service.get_jobs_for_target(target_id, job_type=job_type, status=status)
                 )
-        # Of the "diagnostics" jobs, only a stacking gain measurement of this
-        # process can be stopped here; a frame check runs to its end.
-        active = [
-            job
-            for job in active
-            if (job_id is None or job.id == job_id)
-            and (job.job_type != "diagnostics" or is_measurement_job_running(job.id))
-        ]
 
         cancelled = False
         reasons: list[str] = []
@@ -170,14 +199,6 @@ class ImageProcessingService(BaseBackgroundService):
                     logger.info("Cancelled the picture remake of %s.", target_id)
                     cancelled = True
                     continue
-            if job.job_type == "diagnostics":
-                # As above: the cancel is final in the job list first.
-                self._job_service.update_job(
-                    job.id, status="cancelled", progress=0, status_message="Cancelled by user"
-                )
-                abandon_measurement_job(job.id)
-                cancelled = True
-                continue
             outcome = self.cancel_processing(job.id)
             if outcome["cancelled"] or outcome["own_process"]:
                 # A job of this process is marked cancelled even if its
@@ -201,49 +222,14 @@ class ImageProcessingService(BaseBackgroundService):
             "message": "There is no active stacking job or picture remake for this target.",
         }
 
-    def open_siril(self, target_id: str) -> bool:
-        """Open the Siril GUI for the specified target's stacked image.
-
-        Returns
-        -------
-        launched : `bool`
-            `True` if the Siril GUI was launched successfully,
-            `False` otherwise.
-        """
-        if not self._processing_api or not self._target_service:
-            return False
-
-        target = self._target_service.get_targets(target_id)
-        if not target:
-            return False
-
-        # Prioritize the stacked image if it exists
-        path = newest_stack_path(target, spectral=False) or newest_stack_path(target, spectral=True)
-
-        if not path or not os.path.exists(path):
-            # Fallback: if no stacked image, try to find the first
-            # frame to at least open Siril in the right spot
-            if target.frames and len(target.frames) > 0:
-                path = target.frames[0].path
-            else:
-                # Just open the executable without a specific file
-                path = ""
-
-        from astrometricslib.drivers import get_stacking_driver
-
-        try:
-            get_stacking_driver().open_in_viewer(path)
-            return True
-        except (AstrometricsError, OSError, ValueError) as error:
-            log_failure(logger, error, "Failed to launch Siril for %s", target_id)
-            return False
-
     def _listed_frames(self, target_id: str, image_files: list[str] | None) -> list[FrameRecord]:
         """Find the frame records of a list, and refuse a list that is wrong.
 
         The library checks an exact frame list when it chooses the frames
         (one camera, one optic, and not a mix of imaging and spectral
-        frames). Its frame check alone
+        frames). The app may send both kinds, which are then stacked as two
+        jobs, so each kind is checked on its own. The library's frame check
+        alone
         (`astrometricslib.arguments.check_frame_choice`) reads no frame and
         writes nothing, so a bad list is refused here as an error to the
         caller, not as a job that fails.
@@ -261,11 +247,12 @@ class ImageProcessingService(BaseBackgroundService):
             The target's records of the listed frames, in the target's order.
             Empty when the target is not in the library or has none of them.
 
-        Notes
-        -----
-        The library's `InvalidArgumentError` passes through when the frames
-        mix imaging and spectral frames, or come from more than one camera
-        or optic.
+        Raises
+        ------
+        InvalidArgumentError
+            If the image frames and the spectral frames come from different
+            cameras or optics. The library raises the same when one kind
+            alone comes from more than one.
         """
         if not image_files or not self._target_service:
             return []
@@ -275,8 +262,60 @@ class ImageProcessingService(BaseBackgroundService):
         wanted = set(image_files)
         frames = [frame for frame in target.frames if frame.path in wanted]
         if frames and self._processing_api:
-            check_frame_choice(frames, target)
+            imaging, spectral = split_by_kind(frames)
+            for group in (imaging, spectral):
+                if group:
+                    check_frame_choice(group, target)
+            if imaging and spectral and not frames_equipment(imaging).fits(frames_equipment(spectral)):
+                raise InvalidArgumentError(
+                    "The image frames and the spectral frames come from different cameras or optics. "
+                    "Choose the frames of one camera and optic."
+                )
         return frames
+
+    def _order_jobs(
+        self,
+        target_id: str,
+        frames: list[FrameRecord],
+        live: Sequence[Any],
+    ) -> _JobOrder | None:
+        """Decide which jobs a request starts, and what waits for what.
+
+        Parameters
+        ----------
+        target_id : `str`
+            The target.
+        frames : `list` [`FrameRecord`]
+            The frames asked for.
+        live : `Sequence` [`ProcessingJob`]
+            The target's stack jobs that still run, newest first.
+
+        Returns
+        -------
+        order : `_JobOrder` or `None`
+            `None` when a running job already covers the request.
+        """
+        imaging, spectral = split_by_kind(frames)
+        if live:
+            # A request of the other kind than the running jobs is put in
+            # order with them. Anything else is already running.
+            running = [self._job_frames.get(job.id) for job in live]
+            if not frames or (imaging and spectral) or not all(running):
+                return None
+            others = [frame for other in running for frame in other]
+            if any(frame.is_spectral == bool(spectral) for frame in others):
+                return None
+            if not frames_equipment(frames).fits(frames_equipment(others)):
+                return None
+            after = [job.id for job in live]
+            if spectral:
+                return _JobOrder([], spectral, after, luminance_running=True)
+            # The spectra were asked for first: they are measured again once
+            # this Luminance is there.
+            return _JobOrder(imaging, running[0], after)
+        if imaging and spectral:
+            return _JobOrder(imaging, spectral, [])
+        return _JobOrder(frames, [], [])
 
     def stack_target(
         self,
@@ -305,6 +344,13 @@ class ImageProcessingService(BaseBackgroundService):
         frame query. Both start the same ``stacking`` job, so it shows in
         the job list with its progress and log, and the app's Cancel button
         reaches it. The job stacks, then makes the picture.
+
+        Spectroscopy takes the star positions from a solved Luminance stack,
+        so Luminance comes first. A list of both kinds of frames starts two
+        jobs: the Luminance stack, then a job that solves it, stacks the
+        spectra and measures them. A request for one kind while a job of the
+        other kind runs for the same camera and optic is put in that order
+        too, not refused.
 
         Parameters
         ----------
@@ -344,7 +390,8 @@ class ImageProcessingService(BaseBackgroundService):
         result : `dict`
             Dict describing the job: `"status"` (`"started"` or
             `"already_running"`), `"job_id"`, `"expected_output"`, and
-            `"log_file"`.
+            `"log_file"`. When two jobs were started, `"job_id"` is the
+            first and `"spectra_job_id"` the job of the spectra.
 
         Raises
         ------
@@ -399,39 +446,406 @@ class ImageProcessingService(BaseBackgroundService):
         else:
             frames = self._listed_frames(target_id, image_files)
 
-        # Create a unique log path for this job
+        # Create a unique log path for each job
         safe_target_id = target_id.replace(" ", "_")
-        log_file = os.path.join(LOG_DIR, f"process_{safe_target_id}_{int(time.time())}.log")
+        stamp = int(time.time())
+        log_file = os.path.join(LOG_DIR, f"process_{safe_target_id}_{stamp}.log")
+        spectra_log_file = os.path.join(LOG_DIR, f"process_{safe_target_id}_{stamp}_spectra.log")
 
+        live: list[Any] = []
         if self._job_service:
             # Rows left by a program that ended do not count as running.
-            for job in self.get_live_jobs_for_target(target_id, "stacking"):
-                return {
-                    "status": "already_running",
-                    "job_id": job.id,
-                    "expected_output": f"processed_{target_id}.png",
-                    "log_file": job.log_file_path or log_file,
-                }
+            live = sorted(
+                self.get_live_jobs_for_target(target_id, "stacking"),
+                key=lambda job: str(job.created_at),
+                reverse=True,
+            )
+        order = self._order_jobs(target_id, frames, live)
+        if order is None:
+            return {
+                "status": "already_running",
+                "job_id": live[0].id,
+                "expected_output": f"processed_{target_id}.png",
+                "log_file": live[0].log_file_path or log_file,
+            }
 
-        # Persistent job history
-        job_id = self._submit_job(
-            target_id,
-            "stacking",
-            start_siril_processing_task,
-            frames,
-            log_file_path=log_file,
-            target_service=self._target_service,
-            job_repository=self._job_repository,
-            notification_service=self._notification_service,
-            stack_options=stack_options,
-        )
-
-        return {
-            "status": "started",
-            "job_id": job_id,
-            "expected_output": f"processed_{target_id}.png",
-            "log_file": log_file,
+        common = {
+            "target_service": self._target_service,
+            "job_repository": self._job_repository,
+            "notification_service": self._notification_service,
+            "stack_options": stack_options,
         }
+        first_job_id = None
+        if order.first or not order.spectra:
+            # Persistent job history
+            metrics = _order_metrics(order.first, BEFORE_THE_SPECTRA if order.spectra else None)
+            first_job_id = self._submit_job(
+                target_id,
+                "stacking",
+                start_siril_processing_task,
+                order.first,
+                log_file_path=log_file,
+                input_metrics=metrics,
+                **common,
+            )
+            self._job_frames[first_job_id] = order.first
+
+        spectra_job_id = None
+        if order.spectra:
+            made_first = [first_job_id] if first_job_id else []
+            spectra_job_id = self._submit_job(
+                target_id,
+                "stacking",
+                start_spectra_task,
+                order.spectra,
+                log_file_path=spectra_log_file,
+                input_metrics=_order_metrics(order.spectra, AFTER_THE_LUMINANCE),
+                after_job_ids=order.after + made_first,
+                luminance_job_ids=order.after if order.luminance_running else made_first,
+                job_service=self._job_service,
+                **common,
+            )
+            self._job_frames[spectra_job_id] = order.spectra
+
+        result: StackingStart = {
+            "status": "started",
+            "job_id": first_job_id or spectra_job_id,
+            "expected_output": f"processed_{target_id}.png",
+            "log_file": log_file if first_job_id else spectra_log_file,
+        }
+        if first_job_id and spectra_job_id:
+            result["spectra_job_id"] = spectra_job_id
+        return result
+
+
+def _order_metrics(frames: Sequence[FrameRecord], order_note: str | None) -> dict[str, Any]:
+    """Give what a stack job is saved with, so the job list can name it.
+
+    Parameters
+    ----------
+    frames : `Sequence` [`FrameRecord`]
+        The frames of the job.
+    order_note : `str` or `None`
+        The job's place in an order of two, in the job list's words.
+
+    Returns
+    -------
+    metrics : `dict` [`str`, `Any`]
+        ``stack_kinds`` and, when given, ``order_note``. Empty for no frames.
+    """
+    if not frames:
+        return {}
+    kind = "spectral" if all(frame.is_spectral for frame in frames) else "imaging"
+    metrics: dict[str, Any] = {"stack_kinds": [kind]}
+    if order_note:
+        metrics["order_note"] = order_note
+    return metrics
+
+
+def _wait_for_jobs(job_service: Any, job_ids: Sequence[str], abandonment: RunAbandonment) -> dict[str, str]:
+    """Wait until other jobs have ended.
+
+    Parameters
+    ----------
+    job_service : `JobService` or `None`
+        The job list. Without one there is nothing to wait for.
+    job_ids : `Sequence` [`str`]
+        The jobs.
+    abandonment : `RunAbandonment`
+        The waiting job's cancel switch.
+
+    Returns
+    -------
+    ended : `dict` [`str`, `str`]
+        The status each job ended with, or ``"unknown"`` for a job that is
+        no longer listed.
+
+    Raises
+    ------
+    RunAbandonedError
+        If the waiting job was cancelled.
+    """
+    ended: dict[str, str] = {}
+    for job_id in job_ids:
+        job = job_service.get_job(job_id) if job_service else None
+        while job is not None and job.status in ("started", "running"):
+            if abandonment.abandoned:
+                raise RunAbandonedError("The job was cancelled while it waited.")
+            time.sleep(_WAIT_POLL_SECONDS)
+            job = job_service.get_job(job_id)
+        ended[job_id] = "unknown" if job is None else job.status
+    if abandonment.abandoned:
+        raise RunAbandonedError("The job was cancelled while it waited.")
+    return ended
+
+
+def _needs_astrometry(run: Any) -> bool:
+    """Say whether spectroscopy was skipped for lack of star positions.
+
+    Parameters
+    ----------
+    run : `RunResult`
+        The spectroscopy run.
+
+    Returns
+    -------
+    needs : `bool`
+        `True` when it was.
+    """
+    return run.outcome == "skipped" and run.reason.startswith("needs astrometry")
+
+
+def _measure_spectra(processing: Any, stack: Any) -> bool:
+    """Measure the spectra of a stack just made.
+
+    Spectroscopy reads the solved Luminance stack when there is one, else the
+    spectral stack's own star positions. When neither is there yet, the
+    spectral stack is solved on its own first.
+
+    Parameters
+    ----------
+    processing : `ProcessingPipelines`
+        The library's processing sub-API.
+    stack : `Stack`
+        The spectral stack.
+
+    Returns
+    -------
+    measured : `bool`
+        `False` when the spectra could not be measured. The job log says why.
+
+    Raises
+    ------
+    RunAbandonedError
+        If the job was cancelled.
+    """
+    try:
+        run = processing.spectroscopy.run(stack)
+        if _needs_astrometry(run):
+            processing.astrometry.run(stack)
+            run = processing.spectroscopy.run(stack)
+    except RunAbandonedError:
+        raise
+    except AstrometricsError as error:
+        log_failure(logger, error, "The spectra of %s were not measured", stack.target_id)
+        return False
+    if _needs_astrometry(run):
+        logger.warning("%s", run.reason)
+        return False
+    return True
+
+
+def _stack_and_measure(
+    target_service: Any,
+    target_id: str,
+    frames: Sequence[FrameRecord],
+    stack_options: dict[str, Any],
+    luminance_failed: bool,
+) -> tuple[str | None, str | None]:
+    """Solve the Luminance stack, then stack and measure the spectra.
+
+    A Luminance that cannot be solved does not stop the spectra.
+
+    Parameters
+    ----------
+    target_service : `TargetService`
+        Reads the target and gives the library.
+    target_id : `str`
+        The target.
+    frames : `Sequence` [`FrameRecord`]
+        The spectral frames.
+    stack_options : `dict`
+        ``force`` for the stack and the picture choices.
+    luminance_failed : `bool`
+        Whether the job that was to make the Luminance stack failed.
+
+    Returns
+    -------
+    stack_path : `str` or `None`
+        The spectral stack, or `None` when none was made.
+    warning : `str` or `None`
+        What the user must know about the spectra.
+
+    Raises
+    ------
+    NotFoundError
+        If the target is not in the library.
+    RunAbandonedError
+        If the job was cancelled.
+    """
+    from astrometricslib import EnhancementSettings
+
+    astrometrics = target_service.astrometrics
+    processing = astrometrics.processing
+    target = target_service.get_targets(target_id)
+    if target is None:
+        raise NotFoundError(f"Cannot stack '{target_id}': the target is not in the library.")
+    requested = {frame.path for frame in frames}
+    frames_to_stack = [frame for frame in target.frames if frame.path in requested]
+
+    luminance = imaging_stacks(target, frames_equipment(frames_to_stack), known_configurations(astrometrics))
+    solved = False
+    if luminance:
+        logger.info("Solving the Luminance stack of %s before its spectra.", target_id)
+        stack = luminance[0]
+        try:
+            stack = processing.astrometry.run(stack).stack or stack
+        except RunAbandonedError:
+            raise
+        except AstrometricsError as error:
+            log_failure(logger, error, "The Luminance stack of %s was not solved", target_id)
+        solved = is_solved(stack)
+
+    options = dict(stack_options)
+    force = bool(options.pop("force", False))
+    settings = EnhancementSettings(**options) if options else None
+    spectral = processing.stacking.run(target, frames_to_stack, force=force).stack
+    if spectral is None:
+        return None, None
+    _make_stack_picture(processing, target, settings, spectral)
+    measured = _measure_spectra(processing, spectral)
+
+    made = bool(luminance) and not luminance_failed
+    # The stack just tried is not an "earlier" one when it is the new one.
+    earlier = luminance[1:] if made else luminance
+    warning = spectra_outcome(
+        luminance_made=made,
+        luminance_solved=solved,
+        earlier_solved=not (made and solved) and any(is_solved(stack) for stack in earlier),
+        measured=measured,
+    )
+    return spectral.stacked_image, warning
+
+
+def start_spectra_task(
+    job_id: str,
+    target_id: str,
+    frames: list[FrameRecord],
+    after_job_ids: Sequence[str] = (),
+    luminance_job_ids: Sequence[str] = (),
+    log_file_path: str | None = None,
+    target_service: Any = None,
+    job_repository: Any = None,
+    job_service: Any = None,
+    notification_service: Any = None,
+    stack_options: dict[str, Any] | None = None,
+    **kwargs: Any,
+) -> str | None:
+    """Worker task that stacks and measures spectra after their Luminance.
+
+    It waits for the jobs before it, solves the Luminance stack, stacks the
+    spectral frames, makes their picture and measures them. A job before it
+    that was cancelled cancels this one, so spectra are never measured from
+    positions the user did not wait for. A Luminance that failed or cannot be
+    solved does not: the job then says what the spectra used.
+
+    Parameters
+    ----------
+    job_id : `str`
+        This job.
+    target_id : `str`
+        The target.
+    frames : `list` [`FrameRecord`]
+        The spectral frames.
+    after_job_ids : `Sequence` [`str`], optional
+        The jobs to wait for.
+    luminance_job_ids : `Sequence` [`str`], optional
+        Those of them that make the Luminance stack.
+    log_file_path : `str`, optional
+        The job's log file.
+    target_service : `TargetService`, optional
+        Reads the target and gives the library.
+    job_repository : `JobStore`, optional
+        The database that keeps the job log lines.
+    job_service : `JobService`, optional
+        The job list.
+    notification_service : `NotificationService`, optional
+        Keeps a notice of how it ended.
+    stack_options : `dict`, optional
+        As for `start_siril_processing_task`.
+    **kwargs : `Any`
+        Ignored.
+
+    Returns
+    -------
+    stack_path : `str` or `None`
+        The spectral stack, or `None` when none was made or the job was
+        cancelled.
+    """
+    from astrometricslib.exceptions import ProcessingError
+    from astrometricslib.jobs import capture_job_logs, log_context, running_as_job
+
+    if log_file_path:
+        with open(log_file_path, "w", encoding="utf-8"):
+            pass
+
+    with capture_job_logs(job_id=job_id, log_file_path=log_file_path, job_store=job_repository):
+        abandonment = RunAbandonment()
+        with _stack_abandonments_lock:
+            _stack_abandonments[job_id] = abandonment
+        try:
+            stored_job = job_repository.get_job(job_id) if job_repository is not None else None
+            if stored_job is not None and stored_job.status == "cancelled":
+                abandonment.abandon()
+            logger.info("Waiting for the Luminance before the spectra of %s.", target_id)
+            ended = _wait_for_jobs(job_service, after_job_ids, abandonment)
+            if "cancelled" in ended.values():
+                logger.info("%s", _CANCELLED_BEFORE_IT)
+                job_service.update_job(
+                    job_id, status="cancelled", progress=0, status_message=_CANCELLED_BEFORE_IT
+                )
+                job_service.record_input_metrics(job_id, {"outcome_note": _CANCELLED_BEFORE_IT})
+                return None
+            with (
+                bind_abandonment(abandonment),
+                log_context(job_id=job_id),
+                running_as_job(
+                    job_id,
+                    job_repository,
+                    job_type="stacking",
+                    target_id=target_id,
+                    log_file_path=log_file_path,
+                ),
+            ):
+                stack_path, warning = _stack_and_measure(
+                    target_service,
+                    target_id,
+                    frames,
+                    stack_options or {},
+                    luminance_failed=any(ended.get(job) == "failed" for job in luminance_job_ids),
+                )
+        except RunAbandonedError:
+            logger.info("Stacking the spectra of %s was cancelled.", target_id)
+            return None
+        except ProcessingError as error:
+            log_failure(logger, error, "Stacking %s made no stack", target_id)
+            stack_path, warning = None, None
+        finally:
+            with _stack_abandonments_lock:
+                _stack_abandonments.pop(job_id, None)
+
+        if job_service and stack_path:
+            # Else the job ends on the words of its last step.
+            job_service.update_job(job_id, status_message=warning or "The spectra are stacked and measured.")
+        if warning:
+            logger.warning("%s", warning)
+            if job_service:
+                job_service.record_input_metrics(job_id, {"outcome_note": warning})
+                job = job_service.get_job(job_id)
+                job_service.update_job(
+                    job_id, output_metrics={**(job.output_metrics or {}), "user_warning": warning}
+                )
+        if notification_service:
+            if not stack_path:
+                message = f"Stacking failed for {target_id}. Check logs for details."
+                status = "error"
+            else:
+                message = warning or f"The spectra of {target_id} are stacked and measured."
+                status = "warning" if warning else "success"
+            notification_service.notify(target_id, message, status=status)
+        if stack_path:
+            _log_what_the_saved_record_names(target_service, target_id, stack_path, logger)
+        return stack_path
 
 
 def _log_what_the_saved_record_names(

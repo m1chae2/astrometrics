@@ -2,8 +2,8 @@
 
 Description: `SuggestionForecast` answers, for one target, whether to suggest
 it, with which exposures, and how much one more hour would help its stack. The
-science library makes the forecast and owns the rule for when more time is
-worth it (`stack_frames`). This module adds what depends on the night:
+science library makes the forecast and owns the rule for a stack's target
+(`stack_frames`). This module adds what depends on the night:
 
 * **When the target is clear.** `NightSky` finds the longest time a target is
   above the telescope's limits while the night is dark. A target that is not
@@ -17,12 +17,12 @@ worth it (`stack_frames`). This module adds what depends on the night:
 A target is judged by the stack made with the setup in use, because the new
 frames go into that one. The exposure asked for is the smallest of three:
 
-* what is still worth it: the frames after which one more hour makes faint
-  stars less than 5% clearer (the library's ``more_time_helps``);
+* up to the target: the frames after which one more hour makes faint stars
+  less than 5% clearer (the library's ``more_time_helps``);
 * the most one suggestion asks for (`MOST_SUGGESTED_HOURS`);
 * what fits into the clear time of the night.
 
-The reason is written in the words of the app's "Do more frames help?" chart.
+The reason states the time still to the target and what one more hour gives.
 
 Never suggested: stars and bodies of the solar system, comets, calibration
 folders, asteroid searches, and a stack that one more hour would not make 5%
@@ -118,8 +118,8 @@ one target in one night so far with the ZWO ASI533MM Pro: 3.1 hours, with a
 median of 0.7 hours over 24 target-nights. Design estimate."""
 
 _SEARCH_LIMIT_S = 1000 * HOUR.total_seconds()
-"""A search for where more time stops being worth it gives up here. With no
-leftover noise that point is near 10 hours, so it is never reached."""
+"""A search for the target gives up here. With no leftover noise the target is
+near 10 hours in total, so this is never reached."""
 
 
 class Verdict(StrEnum):
@@ -262,8 +262,8 @@ def _is_star(target: Target) -> bool:
     return category == "solar_system" or (category is None and target._designation.value == "star")
 
 
-def _duration_text(seconds: float) -> str:
-    """Write a duration as the app writes the length of a plan.
+def _minutes(seconds: float) -> int:
+    """Round a duration to whole minutes, as the app does.
 
     Parameters
     ----------
@@ -272,18 +272,33 @@ def _duration_text(seconds: float) -> str:
 
     Returns
     -------
+    minutes : `int`
+        At least 1.
+    """
+    return max(1, math.floor(seconds / 60.0 + 0.5))
+
+
+def _duration_text(minutes: int) -> str:
+    """Write a duration as the app writes the length of a plan.
+
+    Parameters
+    ----------
+    minutes : `int`
+        The duration, in minutes.
+
+    Returns
+    -------
     text : `str`
         Such as ``"35 min"``, ``"3 h"`` or ``"1 h 44 min"``.
     """
-    minutes = max(1, math.floor(seconds / 60.0 + 0.5))
     if minutes < 60:
         return f"{minutes} min"
     hours, rest = divmod(minutes, 60)
     return f"{hours} h" if rest == 0 else f"{hours} h {rest} min"
 
 
-def _worthwhile_frame_count(helps_after: Callable[[int], bool], frame_s: float) -> int | None:
-    """Give the fewest more frames after which one more hour is not worth it.
+def _frames_to_target(helps_after: Callable[[int], bool], frame_s: float) -> int | None:
+    """Give the fewest more frames that reach the target.
 
     The rule itself is the science library's. The gain of an hour only gets
     smaller as exposure is added, so the search doubles its step and then
@@ -299,7 +314,7 @@ def _worthwhile_frame_count(helps_after: Callable[[int], bool], frame_s: float) 
     Returns
     -------
     frame_count : `int` or `None`
-        At least 1. `None` when the end is not found.
+        At least 1. `None` when the target is not found.
     """
     low, high = 0, 1
     while helps_after(high):
@@ -312,21 +327,27 @@ def _worthwhile_frame_count(helps_after: Callable[[int], bool], frame_s: float) 
     return high
 
 
-def _clearer_words(hour_gain: float) -> str:
+def _hour_sentence(hour_gain: float, *, subject: str, at_best: bool) -> str:
     """Write how much clearer one more hour makes a stack.
 
     Parameters
     ----------
     hour_gain : `float`
         0.07 is 7%.
+    subject : `str`
+        What becomes clearer, such as ``"faint stars"``.
+    at_best : `bool`
+        `True` when the noise that stays is not known.
 
     Returns
     -------
-    words : `str`
-        Such as ``"7%"`` or ``"less than 1%"``.
+    sentence : `str`
+        One sentence.
     """
     percent = math.floor(100.0 * hour_gain + 0.5)
-    return "less than 1%" if percent < 1 else f"{percent}%"
+    clearer = "less than 1%" if percent < 1 else f"{percent}%"
+    lead = "At best, one" if at_best else "One"
+    return f"{lead} more hour makes {subject} {clearer} clearer."
 
 
 def _reason(
@@ -334,44 +355,15 @@ def _reason(
     *,
     subject: str,
     at_best: bool,
-    worth_s: float | None,
+    more_s: float | None,
     asked_s: float,
     now_s: float,
 ) -> str:
-    """Write the reason of a suggestion, in the words of the app's chart.
+    """Write the reason of a suggestion.
 
-    Parameters
-    ----------
-    hour_gain : `float`
-        How much clearer one more hour of exposure makes the stack.
-    subject : `str`
-        What becomes clearer, such as ``"faint stars"``.
-    at_best : `bool`
-        `True` when the noise that stays is not known.
-    worth_s : `float` or `None`
-        The exposure still worth adding, in seconds.
-    asked_s : `float`
-        The exposure the suggestion asks for, in seconds.
-    now_s : `float`
-        The exposure the stack has, in seconds.
-
-    Returns
-    -------
-    reason : `str`
-        What an hour gives, how much is worth it, and what the stack has.
-    """
-    lead = "At best, one" if at_best else "One"
-    parts = [f"{lead} more hour makes {subject} {_clearer_words(hour_gain)} clearer."]
-    if worth_s is not None:
-        then = " then" if at_best else ""
-        night = "" if asked_s >= worth_s else f", {_duration_text(asked_s)} of it in one night"
-        parts.append(f"About {_duration_text(worth_s)} more is{then} worth it{night}.")
-    parts.append(f"It has {_duration_text(now_s)} now.")
-    return " ".join(parts)
-
-
-def _enough_cause(hour_gain: float, *, subject: str, at_best: bool) -> str:
-    """Write why more time is no longer worth it.
+    Each duration is rounded to whole minutes first, and the target is written
+    as the sum, so the stack's time plus the time still to take is always the
+    target shown.
 
     Parameters
     ----------
@@ -381,16 +373,48 @@ def _enough_cause(hour_gain: float, *, subject: str, at_best: bool) -> str:
         What becomes clearer.
     at_best : `bool`
         `True` when the noise that stays is not known.
+    more_s : `float` or `None`
+        The exposure from the stack to the target, in seconds.
+    asked_s : `float`
+        The exposure the suggestion asks for, in seconds.
+    now_s : `float`
+        The exposure the stack has, in seconds.
+
+    Returns
+    -------
+    reason : `str`
+        The time to the target, and what one more hour gives.
+    """
+    hour = _hour_sentence(hour_gain, subject=subject, at_best=at_best)
+    if more_s is None:
+        return hour
+    more = _minutes(more_s)
+    target = _duration_text(_minutes(now_s) + more)
+    night = "" if asked_s >= more_s else f", {_duration_text(_minutes(asked_s))} of it in one night"
+    return f"{_duration_text(more)} more reaches the target of {target}{night}. {hour}"
+
+
+def _passed_cause(hour_gain: float, *, subject: str, at_best: bool, now_s: float) -> str:
+    """Write why a stack past its target is not suggested.
+
+    Parameters
+    ----------
+    hour_gain : `float`
+        How much clearer one more hour of exposure makes the stack.
+    subject : `str`
+        What becomes clearer.
+    at_best : `bool`
+        `True` when the noise that stays is not known.
+    now_s : `float`
+        The exposure the stack has, in seconds.
 
     Returns
     -------
     cause : `str`
-        One sentence, the same as the app's chart says.
+        The stack's time, and what one more hour gives.
     """
-    hour = "at best, one" if at_best else "one"
-    clearer = _clearer_words(hour_gain)
-    only = "" if clearer.startswith("less") else "only "
-    return f"More time barely helps now: {hour} more hour makes {subject} {only}{clearer} clearer."
+    hour = _hour_sentence(hour_gain, subject=subject, at_best=at_best)
+    return f"{_duration_text(_minutes(now_s))} now, past the target. {hour}"
 
 
 class NightSky:
@@ -758,7 +782,7 @@ class SuggestionForecast:
         # the app's chart does.
         hour_gain = 1.0 / forecast(1, HOUR.total_seconds()).noise_ratio - 1.0
         if stack.more_time_helps is False:
-            cause = _enough_cause(hour_gain, subject=subject, at_best=at_best)
+            cause = _passed_cause(hour_gain, subject=subject, at_best=at_best, now_s=stack.exposure_s)
             # Above this ratio, most of the noise is the part that stays.
             if noise_ratio is not None and noise_ratio**2 > 2.0:
                 cause += f" {CHECK_CALIBRATION_TEXT}"
@@ -775,13 +799,13 @@ class SuggestionForecast:
         )
         refocus_s = resolve_parameter(AUTOFOCUS_RUNS_PER_HOUR).value * overheads.autofocus_seconds
         frames_in_hour = max(1, int((HOUR.total_seconds() - refocus_s) // per_frame_s))
-        worth_count = _worthwhile_frame_count(
+        target_count = _frames_to_target(
             lambda more: forecast(more, length).more_time_helps is not False, length
         )
         most_s = resolve_parameter(MOST_SUGGESTED_HOURS).value * HOUR.total_seconds()
         count = max(1, int(most_s // length))
-        if worth_count is not None:
-            count = min(count, worth_count)
+        if target_count is not None:
+            count = min(count, target_count)
         if span is not None:
             available_s = (span.end - span.start).total_seconds()
             needed_s = imaging_clock_seconds(count, length, overheads)
@@ -795,7 +819,7 @@ class SuggestionForecast:
             hour_gain,
             subject=subject,
             at_best=at_best,
-            worth_s=None if worth_count is None else worth_count * length,
+            more_s=None if target_count is None else target_count * length,
             asked_s=count * length,
             now_s=stack.exposure_s,
         )

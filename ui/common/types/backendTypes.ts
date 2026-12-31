@@ -119,6 +119,9 @@ export interface StackConfigurationRef {
  * is_default_configuration : `bool`
  * `True` when the stack was made with the default observatory
  * configuration.
+ * has_previous_stack : `bool`
+ * `True` when the stack it replaced is still kept, so the two can be
+ * compared.
  */
 export interface ListedStack {
   configuration_key: string;
@@ -131,6 +134,7 @@ export interface ListedStack {
   is_spectrum?: boolean;
   created_at?: string | null;
   is_default_configuration?: boolean;
+  has_previous_stack?: boolean;
 }
 
 /**
@@ -629,9 +633,7 @@ export interface FrameCopyPulse {
  * ``clouded``, ``trailed``, ``out_of_focus`` or ``off_field``. `None`
  * when none is recorded.
  * reason : `str`
- * The stacker's own words for a set-aside frame, or why a flagged
- * frame is flagged (its elongation, the warning level and the set-aside
- * threshold); empty otherwise.
+ * The stacker's own words for a set-aside frame; empty otherwise.
  * date : `str`
  * When the frame was taken, as ``YYYY-MM-DD HH:MM:SS``, or empty when
  * it is not known.
@@ -642,8 +644,8 @@ export interface FrameCopyPulse {
  * exposure_s : `float` or `None`
  * The exposure in seconds, or `None` when it is not known.
  * elongation : `float` or `None`
- * For a flagged frame, the elongation of its stars (long axis over
- * short axis); `None` otherwise.
+ * The stored elongation of the frame's stars (long axis over short
+ * axis), or `None` when none is stored and for a set-aside frame.
  * original_path : `str` or `None`
  * Where a set-aside frame was before it was moved.
  * restorable : `bool`
@@ -693,11 +695,23 @@ export interface GuidingVerdict {
 }
 
 /**
- * What the check of each new picture found, until a stack judges it.
+ * What one stack made of one of the pictures of its setup and filter.
+ */
+export interface StackPicture {
+  /** "included", "left_out", "not_stacked" or "set_aside". */
+  state: string;
+  /** Why, when the library or the stacking job said. */
+  reason?: string;
+}
+
+/**
+ * What the backend adds to the library's frame statuses.
  */
 export interface LiveFrameChecks {
   /** By file path, for pictures in no stack yet that have a problem: "clouded", "trailed", "out_of_focus" or "drifting". */
   live_verdicts?: Record<string, string>;
+  /** By stack file, then by frame path: the pictures of the stack's camera, optic and filter, and what that stack made of each. */
+  stack_pictures?: Record<string, Record<string, StackPicture>>;
 }
 
 /**
@@ -732,6 +746,7 @@ export interface SessionActions {
   skip?: boolean;
   stop?: boolean;
   park?: boolean;
+  take_darks?: boolean;
 }
 
 /**
@@ -747,6 +762,7 @@ export interface SessionState {
   next_target_name?: string | null;
   message?: string | null;
   failed?: boolean;
+  refused?: boolean;
   step_label?: string | null;
   step_is_held?: boolean;
   since?: string;
@@ -1155,6 +1171,9 @@ export interface StretchParameters {
  * The automatic stretch the picture was drawn with (``black_point``,
  * ``white_point``, ``midtones``), or `None` when it was drawn without
  * one.
+ * tonight_until : `datetime.datetime` or `None`
+ * For the last picture (``images:last``): when its observing night ends,
+ * so a screen stops showing it then. `None` for every other picture.
  */
 export interface RenderedImage {
   id: string;
@@ -1164,6 +1183,7 @@ export interface RenderedImage {
   headers?: FitsHeaderEntry[];
   path: string | null;
   stretch_parameters?: StretchParameters | null;
+  tonight_until?: string | null;
 }
 
 /**
@@ -3017,6 +3037,27 @@ export interface StackSummary {
 }
 
 /**
+ * What the app reads about one stack: the summary, groups and warnings.
+ */
+export interface StackSummaryAnswer {
+  target_id: string;
+  kind?: "imaging" | "spectral";
+  stack_path?: string | null;
+  job_id?: string | null;
+  made_at: string;
+  frames_submitted?: number | null;
+  frames_stacked: number;
+  frames_skipped?: number;
+  skipped_reasons?: Record<string, any>[];
+  frames_set_aside_before_stacking?: number | null;
+  exposure_groups?: Record<string, any>[];
+  /** A short name for each thing that is wrong with the stack. */
+  warnings?: string[];
+  /** The exposure groups, with their calibration. */
+  group_rows?: StackGroupRow[];
+}
+
+/**
  * What the app reads from a finished picture remake.
  */
 export interface PreviewRemakeResult {
@@ -3520,7 +3561,6 @@ export interface TelescopeStatus {
   humidity?: string | null;
   tracking_status: string;
   connection_status: string;
-  parked?: boolean | null;
   track_mode?: string | null;
   pier_side?: string | null;
   target_name?: string | null;
@@ -3736,6 +3776,8 @@ export interface StackingStart {
   job_id: string;
   expected_output: string;
   log_file: string;
+  /** The job of the spectra, when the Luminance is stacked first in ``job_id``. */
+  spectra_job_id?: string;
 }
 
 /**
@@ -3755,7 +3797,7 @@ export interface IsProcessing {
 }
 
 /**
- * Whether more frames still help one stack.
+ * The signal and exposure chart of one stack.
  *
  * Attributes
  * ----------
@@ -3763,31 +3805,17 @@ export interface IsProcessing {
  * The target.
  * stack_path : `str`
  * The stack's file.
- * sentence : `str`
- * What to say above the chart, or why there is no chart. Empty for a
- * stack that shows nothing at all, such as a color picture or a
- * spectrum.
+ * reason : `str`
+ * Why there is no chart. Empty when there is one, and for a stack that
+ * shows nothing at all, such as a color picture or a spectrum.
  * chart : `StackingGainChart` or `None`
  * What to draw.
- * can_measure : `bool`
- * Whether the Measure button is offered.
- * running_job_id : `str` or `None`
- * The job that is measuring this stack now.
- * measured_sentence : `str`
- * Said below the chart when the measurement shows clearly less gain than
- * the forecast. Empty otherwise.
- * notes : `list` [`str`]
- * What the measurement left out or could only roughly fit.
  */
 export interface StackingGain {
   target_id: string;
   stack_path: string;
-  sentence?: string;
+  reason?: string;
   chart?: StackingGainChart | null;
-  can_measure?: boolean;
-  running_job_id?: string | null;
-  measured_sentence?: string;
-  notes?: string[];
 }
 
 /**
@@ -4445,6 +4473,24 @@ export interface FrameConcern {
 }
 
 /**
+ * One exposure group of a stack, with its calibration.
+ */
+export interface StackGroupRow {
+  /** The exposure of one picture, in seconds. */
+  exposure_s?: number | null;
+  /** How many of its pictures are in the stack. */
+  frames_used?: number | null;
+  /** How many pictures the group had. */
+  frames_given?: number | null;
+  /** `None` when not known. */
+  darks?: GroupCalibration | null;
+  /** `None` when not known. */
+  flats?: GroupCalibration | null;
+  /** `None` when not known. */
+  bias?: GroupCalibration | null;
+}
+
+/**
  * What Siril's registration found for one frame of a stack.
  *
  * The fields match the keys that `parse_seq_file` returns for each
@@ -4805,40 +4851,41 @@ export interface SourceCommands {
  * ----------
  * x_label, y_label : `str`
  * The axis titles.
+ * y_suffix : `str`
+ * What follows each number of the vertical axis, such as ``"%"``.
  * x_max : `float`
  * The right end of the chart, in frames.
- * ideal_label, forecast_label, measured_label : `str`
- * The names of the lines.
- * now_label, worth_it_label : `str`
- * The names of the marks.
+ * most_possible : `float` or `None`
+ * The level of the most this target can reach, which gets a level line:
+ * 100. `None` when there is no such limit.
+ * most_possible_label : `str`
+ * The name of that line. Empty when there is none.
+ * curve_label : `str`
+ * Words on the curve. Empty, or ``"At best"`` when the part of the noise
+ * that stays is not known.
+ * now_label, exposure_target_label : `str`
+ * The names of the marks, with their percent when there is a limit.
  * now : `StackingGainPoint`
  * Today's stack.
- * worth_it : `StackingGainPoint` or `None`
+ * exposure_target : `StackingGainPoint` or `None`
  * From here on, one more hour makes faint stars less than 5% clearer.
- * Left of today's point when that is already so. `None` when the point is
- * beyond the chart.
- * ideal : `list` [`StackingGainPoint`]
- * If all noise averaged away. Empty when it would be the same as the
- * forecast.
+ * Left of today's point when that is already so.
  * forecast : `list` [`StackingGainPoint`]
- * The forecast from stored numbers.
- * measured : `list` [`StackingGainPoint`]
- * The curve measured from the frames. Empty until it is measured.
+ * The curve from stored numbers.
  */
 export interface StackingGainChart {
   x_label: string;
   y_label: string;
+  y_suffix: string;
   x_max: number;
-  ideal_label: string;
-  forecast_label: string;
-  measured_label: string;
+  most_possible?: number | null;
+  most_possible_label?: string;
+  curve_label?: string;
   now_label: string;
-  worth_it_label: string;
+  exposure_target_label: string;
   now: StackingGainPoint;
-  worth_it?: StackingGainPoint | null;
-  ideal?: StackingGainPoint[];
+  exposure_target?: StackingGainPoint | null;
   forecast?: StackingGainPoint[];
-  measured?: StackingGainPoint[];
 }
 
 /**
@@ -5005,6 +5052,16 @@ export interface CapabilityDelegation {
 }
 
 /**
+ * The calibration frames of one kind that fit one exposure group.
+ */
+export interface GroupCalibration {
+  /** How many the stacker would use; 0 when none fits. */
+  count: number;
+  /** Whether they were taken at another setting than the pictures. */
+  near?: boolean;
+}
+
+/**
  * What was measured on one stacked image.
  *
  * A number that could not be measured is `None`, and ``not_measured`` says
@@ -5060,15 +5117,13 @@ export interface CameraNoiseNumber {
  * frames : `float`
  * The exposure, counted in frames of the stack's usual length.
  * signal_to_noise : `float`
- * How clear faint stars are, as a multiple of today's stack (1 is
- * today).
- * error : `float` or `None`
- * One standard deviation, for a measured point.
+ * How clear faint stars are, in the units of the vertical axis: percent
+ * of the most possible, or a multiple of today's stack when there is no
+ * such limit.
  */
 export interface StackingGainPoint {
   frames: number;
   signal_to_noise: number;
-  error?: number | null;
 }
 
 /**
@@ -5205,6 +5260,7 @@ export const RPC_METHODS = [
   "telescope:sync",
   "telescope:is_syncing",
   "telescope:unpark",
+  "telescope:warm_camera",
   "telescope:indi_devices",
   "telescope:indi_properties",
   "telescope:set_indi_property",
@@ -5233,14 +5289,12 @@ export const RPC_METHODS = [
   "ingestion:list_files",
   "ingestion:reindex",
   "processing:stack",
-  "processing:siril_open",
   "processing:cancel",
   "processing:status",
   "processing:stack_summary",
   "processing:remake_preview",
   "processing:check_stack",
   "processing:stacking_gain",
-  "processing:measure_stacking_gain",
   "quality:set_aside_frames",
   "quality:choose_blink_pair",
   "quality:measure_stack",
@@ -5321,6 +5375,8 @@ export const RPC_METHODS = [
   "sequencer:skip",
   "sequencer:stop",
   "sequencer:status",
+  "sequencer:take_darks",
+  "sequencer:finish",
 ] as const;
 
 /** The name of one RPC method the backend serves. */
@@ -5494,6 +5550,8 @@ export interface RpcInputs {
   "telescope:is_syncing": { object_id: string };
   /** Command the telescope to unpark via the high-level interface. */
   "telescope:unpark": Record<string, never>;
+  /** Warm the camera slowly, then switch its cooler off. */
+  "telescope:warm_camera": Record<string, never>;
   /** List connected INDI device names. */
   "telescope:indi_devices": Record<string, never>;
   /** List all registered properties for an INDI device. */
@@ -5550,10 +5608,8 @@ export interface RpcInputs {
   "ingestion:reindex": Record<string, never>;
   /** Start a background stacking job for a target. */
   "processing:stack": { target_id: string; image_files?: string[] | null; kind?: "imaging" | "spectral" | null; filter_name?: string | null; first_file?: string | null; last_file?: string | null; since?: string | null; until?: string | null; camera_id?: string | null; focal_length_mm?: number | null; force?: boolean; denoise?: boolean | null; denoise_strength?: number | null; star_toning?: boolean | null };
-  /** Open the Siril GUI for the specified target's stacked image. */
-  "processing:siril_open": { target_id: string };
-  /** Cancel a target's stacking jobs, picture remakes and measurements. */
-  "processing:cancel": { target_id: string; job_id?: string | null };
+  /** Cancel active stacking jobs and picture remakes for a target. */
+  "processing:cancel": { target_id: string };
   /** Verify if a target has any running stacking jobs. */
   "processing:status": { target_id: string };
   /** Summarize one stack of a target (``processing:stack_summary``). */
@@ -5562,10 +5618,8 @@ export interface RpcInputs {
   "processing:remake_preview": { target_id: string; kind?: "imaging" | "spectral"; denoise?: boolean | null; denoise_strength?: number | null; star_toning?: boolean | null; stack_path?: string | null; camera_id?: string | null; focal_length_mm?: number | null };
   /** Check what a stack would do with its frames, as a background job. */
   "processing:check_stack": { target_id: string; image_files?: string[] | null; kind?: "imaging" | "spectral" | null; filter_name?: string | null; first_file?: string | null; last_file?: string | null; since?: string | null; until?: string | null; camera_id?: string | null; focal_length_mm?: number | null };
-  /** Say whether more frames still help one stack. */
+  /** Give the signal and exposure chart of one stack. */
   "processing:stacking_gain": { target_id: string; stack_path: string };
-  /** Measure the curve from the frames of one stack, as a job. */
-  "processing:measure_stacking_gain": { target_id: string; stack_path: string };
   /** List the frames the stacker set aside for a target, with reasons. */
   "quality:set_aside_frames": { target: string };
   /** Pick a typical frame and a reference star to blink a frame against. */
@@ -5678,7 +5732,7 @@ export interface RpcInputs {
   "images:measure_detections": { path: string };
   /** Delete frame files of a target, or list what would go. */
   "images:delete": { paths: string[]; target_id: string; token?: string | null };
-  /** Find the most recently created FITS file and draw it. */
+  /** Draw tonight's most recently created FITS file. */
   "images:last": { stretch?: boolean };
   /** Say how good the newest picture is, the one `get_last_image` draws. */
   "images:last_quality": Record<string, never>;
@@ -5703,7 +5757,7 @@ export interface RpcInputs {
   /** Plan a target again, with the plan and note of an earlier one. */
   "plan:plan_again": { observation_id: string };
   /** Change or delete an observation and announce it. */
-  "plan:edit_observation": { observation_id: string; exposures?: ExposureRequest[] | null; dither?: DitherConfig | null; minimum_altitude_deg?: number | null; timing?: ObservationTiming | null; timing_at?: string | null; framing?: Framing | null; notes?: string | null; status?: "planned" | "dismissed" | "suggested" | null; delete?: boolean; expected_revision?: number | null };
+  "plan:edit_observation": { observation_id: string; exposures?: ExposureRequest[] | null; dither?: DitherConfig | null; minimum_altitude_deg?: number | null; timing?: ObservationTiming | null; timing_at?: string | null; framing?: Framing | null; notes?: string | null; status?: "planned" | "dismissed" | "suggested" | "complete" | null; delete?: boolean; expected_revision?: number | null };
   /** List the newest nights, without the points of their alignments. */
   "performance:query": { limit?: number };
   /** Read one night. */
@@ -5726,6 +5780,10 @@ export interface RpcInputs {
   "sequencer:stop": { park?: boolean };
   /** Give the state of the session without waiting for the telescope. */
   "sequencer:status": Record<string, never>;
+  /** End the night, park, and hold the night's missing darks for you. */
+  "sequencer:take_darks": Record<string, never>;
+  /** Mark one observation of tonight finished. */
+  "sequencer:finish": { observation_id: string };
 }
 
 /** What each RPC method answers, read from its handler in the backend. */
@@ -5774,6 +5832,7 @@ export interface RpcAnswers {
   "telescope:sync": TelescopeSync;
   "telescope:is_syncing": boolean;
   "telescope:unpark": boolean;
+  "telescope:warm_camera": boolean;
   "telescope:indi_devices": string[];
   "telescope:indi_properties": Record<string, any>;
   "telescope:set_indi_property": boolean;
@@ -5802,14 +5861,12 @@ export interface RpcAnswers {
   "ingestion:list_files": RemoteFiles;
   "ingestion:reindex": string;
   "processing:stack": StackingStart;
-  "processing:siril_open": boolean;
   "processing:cancel": CancelProcessingResult;
   "processing:status": IsProcessing;
-  "processing:stack_summary": StackSummary;
+  "processing:stack_summary": StackSummaryAnswer;
   "processing:remake_preview": StackReviewStart;
   "processing:check_stack": StackReviewStart;
   "processing:stacking_gain": StackingGain;
-  "processing:measure_stacking_gain": StackReviewStart;
   "quality:set_aside_frames": SetAsideFrameTransfer[];
   "quality:choose_blink_pair": BlinkPair;
   "quality:measure_stack": StackReviewStart;
@@ -5890,4 +5947,6 @@ export interface RpcAnswers {
   "sequencer:skip": SessionState;
   "sequencer:stop": SessionState;
   "sequencer:status": SessionState;
+  "sequencer:take_darks": SessionState;
+  "sequencer:finish": SessionState;
 }

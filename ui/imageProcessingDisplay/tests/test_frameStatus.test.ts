@@ -1,7 +1,7 @@
 /**
  * @file test_frameStatus.test.ts
- * @description Tests of the File Browser's Status wording: the set-aside kinds, the hover text of a
- * flagged frame (the library's reason word for word), "not stacked yet", and the `status:` search filter.
+ * @description Tests of the File Browser's Status wording: the set-aside kinds, an included frame,
+ * "not stacked yet", and the `status:` search filter.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -49,15 +49,9 @@ describe('describeFrameStatus', () => {
         expect(info.label).toBe('Set aside: other');
     });
 
-    it('shows the library reason for a flagged frame word for word', () => {
-        const reason = 'Stacked, but its stars are stretched: elongation 1.25, warning level 1.20, set-aside threshold 1.32.';
-        const info = describeFrameStatus({ path: '/a.fits', name: 'a.fits', state: 'flagged', elongation: 1.25, reason }, 10);
-        expect(info.label).toBe('Flagged');
-        expect(info.tone).toBe('warning');
-    });
-
-    it('gives a flagged frame with no reason a plain sentence', () => {
-        const info = describeFrameStatus({ path: '/a.fits', name: 'a.fits', state: 'flagged', elongation: 1.25 }, 10);
+    it('calls a stacked picture included, however stretched its stars are', () => {
+        const info = describeFrameStatus({ path: '/a.fits', name: 'a.fits', state: 'included', elongation: 1.9 }, 10);
+        expect(info).toMatchObject({ kind: 'included', label: 'Included', tone: 'ok', filterText: 'included' });
     });
 
     it('says not stacked yet, with the reason', () => {
@@ -68,19 +62,33 @@ describe('describeFrameStatus', () => {
 });
 
 describe('buildFrameStatusLookup', () => {
-    it('words each state the backend gives, with the flagged reason', () => {
+    it('words each state the backend gives', () => {
         const report: FrameStatusReport = {
             frames: [
                 { path: '/a.fits', name: 'a.fits', state: 'included' },
-                { path: '/b.fits', name: 'b.fits', state: 'flagged', elongation: 1.25, reason: 'Stacked, but its stars are stretched: elongation 1.25, warning level 1.20, set-aside threshold 1.32.' },
+                { path: '/b.fits', name: 'b.fits', state: 'set_aside', kind: 'trailed' },
                 { path: '/c.fits', name: 'c.fits', state: 'not_stacked' },
             ],
             stacked_at: 5,
         };
         const lookup = buildFrameStatusLookup(report);
         expect(lookup.get('/a.fits')?.kind).toBe('included');
-        expect(lookup.get('/b.fits')?.kind).toBe('flagged');
+        expect(lookup.get('/b.fits')?.kind).toBe('set-aside');
         expect(lookup.get('/c.fits')?.kind).toBe('not-stacked');
+    });
+
+    it('lets the stack on screen speak for its own pictures, and calls a dropped one Left out', () => {
+        const report = {
+            frames: [
+                { path: '/a.fits', name: 'a.fits', state: 'included' },
+                { path: '/b.fits', name: 'b.fits', state: 'included' },
+            ],
+            stack_pictures: { '/s/red.fits': { '/a.fits': { state: 'left_out', reason: '' } } },
+        };
+        const lookup = buildFrameStatusLookup(report, '/s/red.fits');
+        expect(lookup.get('/a.fits')).toMatchObject({ kind: 'left-out', label: 'Left out', filterText: 'left-out' });
+        expect(lookup.get('/b.fits')?.label).toBe('Included');
+        expect(buildFrameStatusLookup(report).get('/a.fits')?.label).toBe('Included');
     });
 
     it('is empty before the report is read', () => {
@@ -91,17 +99,17 @@ describe('buildFrameStatusLookup', () => {
 describe('the status search filter', () => {
     const file = { path: '/a.fits', name: 'a.fits', camera: 'ZWO', gain: null, exposure_s: 60, filter: 'L', date: '' } as unknown as FileItem;
 
-    it('matches status:set-aside and status:flagged on the status text', () => {
+    it('matches status:set-aside and status:included on the status text', () => {
         expect(matchesQuery({ ...file, status: 'set-aside cloud' }, 'status:set-aside')).toBe(true);
         expect(matchesQuery({ ...file, status: 'set-aside cloud' }, 'status:cloud')).toBe(true);
         expect(matchesQuery({ ...file, status: 'included' }, 'status:set-aside')).toBe(false);
-        expect(matchesQuery({ ...file, status: 'flagged' }, 'status:flagged')).toBe(true);
+        expect(matchesQuery({ ...file, status: 'included' }, 'status:included')).toBe(true);
     });
 
     it('treats a space like a hyphen and combines with other filters', () => {
         expect(matchesQuery({ ...file, status: 'set-aside trailed' }, 'status:set aside')).toBe(true);
-        expect(matchesQuery({ ...file, status: 'flagged' }, 'status:flagged && exp > 30')).toBe(true);
-        expect(matchesQuery({ ...file, status: 'flagged' }, 'status:flagged && exp > 90')).toBe(false);
+        expect(matchesQuery({ ...file, status: 'included' }, 'status:included && exp > 30')).toBe(true);
+        expect(matchesQuery({ ...file, status: 'included' }, 'status:included && exp > 90')).toBe(false);
     });
 
     it('can ask for exactly one status', () => {

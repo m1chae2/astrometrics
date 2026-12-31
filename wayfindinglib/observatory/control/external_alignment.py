@@ -20,6 +20,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from astrometricslib.exceptions import AstrometricsError, StorageError
+from wayfindinglib.data_access.site_profile_reader import configured_observer_location
 from wayfindinglib.models.session.telemetry import PolarAlignmentStatus
 from wayfindinglib.observatory.control import live_guiding
 
@@ -163,34 +164,42 @@ def store_external_records(context: ControlContext) -> None:
                 })
         except (StorageError, ValueError) as error:
             logger.debug("Error polling external syncs: %s", error)
-    if hasattr(driver, "drain_polar_alignment"):
-        try:
-            polar_record = driver.drain_polar_alignment()
-            if polar_record:
-                context.records.record_polar_alignment(polar_record)
-        except StorageError as error:
-            logger.debug("Error polling polar alignment: %s", error)
+
+
+def _pole_dec(context: ControlContext, total_error_arcsec: float) -> float:
+    """Give the declination that lies a polar error away from the site's pole.
+
+    Returns
+    -------
+    declination_deg : `float`
+        North of the equator unless the settings put the site south of it.
+    """
+    site = configured_observer_location(context.config)
+    off_deg = total_error_arcsec / 3600.0
+    return off_deg - 90.0 if site and site["latitude"] < 0 else 90.0 - off_deg
 
 
 def read_polar_alignment(context: ControlContext) -> PolarAlignmentStatus:
-    """Read the polar alignment: live if one is running, else the last run.
+    """Read the polar alignment error that Ekos last measured.
+
+    It comes from the newest log that has one: a run of Ekos's Polar Alignment
+    Assistant, read from the KStars log when the logs are copied
+    (`ekos_log_ingestion`). The mount driver's own estimate is not read: from
+    two syncs it was degrees off where the assistant measured 0.3 arcminutes.
 
     Parameters
     ----------
     context : `ControlContext`
-        Supplies the INDI session and the record store.
+        Supplies the record store.
 
     Returns
     -------
     status : `PolarAlignmentStatus`
-        The run in progress or finished on the session; otherwise the most
-        recent stored run; otherwise an idle status with no numbers.
+        The newest stored run, dated by ``timestamp``; otherwise an idle
+        status with no numbers. ``pole_dec`` lies the error away from the
+        site's pole of the sky; no direction is measured, so ``pole_ra`` is
+        `None`.
     """
-    driver = context.driver
-    if driver and hasattr(driver, "get_polar_alignment_status"):
-        live = driver.get_polar_alignment_status()
-        if live.get("status") != "idle":
-            return PolarAlignmentStatus.model_validate(live)
     try:
         # A run stored without its error is no measurement.
         logs = [
@@ -209,7 +218,7 @@ def read_polar_alignment(context: ControlContext) -> PolarAlignmentStatus:
             alt_error_arcsec=row.get("alt_error_arcsec"),
             az_error_arcsec=row.get("az_error_arcsec"),
             pole_ra=row.get("pole_ra"),
-            pole_dec=row.get("pole_dec"),
+            pole_dec=_pole_dec(context, row["total_error_arcsec"]),
             paa_points=row.get("paa_points", []),
             timestamp=row.get("timestamp"),
         )

@@ -349,7 +349,7 @@ def test_the_plan_holds_everything_that_was_given(night: Night) -> None:
     [
         lambda planner, item: planner.observations.update(item),
         lambda planner, item: planner.observations.update(item, color="red"),
-        lambda planner, item: planner.observations.update(item, status="complete"),
+        lambda planner, item: planner.observations.update(item, status="running"),
         lambda planner, item: planner.observations.update(item, minimum_altitude_deg=200.0),
         lambda planner, item: planner.observations.create("M 106"),
         lambda planner, item: planner.observations.query(status="done"),

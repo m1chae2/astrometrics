@@ -319,6 +319,24 @@ class ScheduleRun:
         end = getattr(self._night_cards(), "dark_end_at", None)
         return PAST_DAWN if end is not None and datetime.now(UTC) >= end else NOTHING_BEFORE_DAWN
 
+    def seconds_to_dawn(self) -> float | None:
+        """Give how long the dark of tonight still lasts.
+
+        Returns
+        -------
+        seconds : `float` or `None`
+            Until full darkness ends, by this computer's clock. `None` for a
+            start by day, once the dark is over, and when its end is not
+            known: such a night does not end by itself at dawn.
+        """
+        if self.by_day:
+            return None
+        end = getattr(self._night_cards(), "dark_end_at", None)
+        if end is None:
+            return None
+        left_s = (end - datetime.now(UTC)).total_seconds()
+        return left_s if left_s > 0 else None
+
     def near_sun(self, mount_at: tuple[float, float] | None = None) -> list[str]:
         """List the targets left to take that come too close to the Sun.
 
@@ -384,7 +402,8 @@ class ScheduleRun:
         )
         for observation in self._planned(reader):
             missing = reader.missing(observation)
-            if not missing or observation.skipped_at is not None:
+            # A skipped target is taken no more. A finished one has its darks.
+            if not missing or (observation.skipped_at is not None and observation.finished_at is None):
                 continue
             if observation.id in self.too_late:
                 # Its darks are still the night's to take.
@@ -407,6 +426,31 @@ class ScheduleRun:
                 )
             )
         return state
+
+    def dark_requests(self) -> list[ExposureRequest]:
+        """List every dark frame of tonight still to take.
+
+        That is the night's own darks and those of each observation, whatever
+        became of its target. A target skipped with no picture needs none.
+
+        Returns
+        -------
+        darks : `list` [`ExposureRequest`]
+            The rows with frames missing, with that number.
+        """
+        reader = self._reader()
+        darks = list(self._darks_left(reader))
+        for observation in self._planned(reader):
+            if observation.skipped_at is not None and not reader.is_locked(observation):
+                if observation.finished_at is None:
+                    continue
+            rows = observation.plan.exposures
+            darks += [
+                rows[place].model_copy(update={"count": count})
+                for place, count in reader.missing(observation).items()
+                if rows[place].frame_type == "DARK"
+            ]
+        return darks
 
     def _darks_left(self, reader: ObservationReader) -> list[ExposureRequest]:
         """List the night's own darks still to take.

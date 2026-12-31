@@ -1,10 +1,10 @@
 /**
  * @file useBlinkPair.ts
- * @description The state behind the Blink button. When the picked frame is Flagged or Set aside, it asks
+ * @description The state behind the Blink button. When the picked frame is Set aside, it asks
  * the backend for a typical frame of the same night and one star in both frames, keeps both frames
  * loaded, and says which frame the viewer should show and which star to center. Blink switches the shown
- * frame between the two. The B key does the same. Nothing is asked for a frame that is neither flagged
- * nor set aside, and a frame that cannot be paired is a status (the button is off and says why), not an
+ * frame between the two. The B key does the same. Nothing is asked for a frame that is not set
+ * aside, and a frame that cannot be paired is a status (the button is off and says why), not an
  * error.
  */
 
@@ -18,7 +18,7 @@ import type { BlinkPair } from '../../common/types/backendTypes';
 
 /** What {@link useBlinkPair} gives back. */
 export interface BlinkState {
-    /** True when the picked frame is one Blink applies to (flagged or set aside). */
+    /** True when the picked frame is one Blink applies to (set aside). */
     applies: boolean;
     /** True while the backend is choosing the typical frame and the star. */
     loading: boolean;

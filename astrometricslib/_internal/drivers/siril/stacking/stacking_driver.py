@@ -56,23 +56,6 @@ class SirilStackingDriver(StackingDriver):
             self._version = siril_version(self.session.siril_executable)
         return self._version
 
-    def open_in_viewer(self, file_path: str) -> None:
-        """Open a file in the Siril program's window.
-
-        The Siril command comes from the session. Nothing is stacked. Siril
-        keeps running after the caller exits. This window is the user's own
-        interactive Siril, so it keeps the user's own Siril settings: unlike
-        every other Siril run, it is not given the private settings file.
-
-        Parameters
-        ----------
-        file_path : `str`
-            The FITS file to open. An empty string opens Siril alone.
-        """
-        from astrometricslib._internal.drivers.siril.core.session import launch_siril_gui
-
-        launch_siril_gui(self.session.siril_executable, file_path)
-
     def stop_running_programs(self) -> None:
         """Stop every Siril process this program started, in any session.
 

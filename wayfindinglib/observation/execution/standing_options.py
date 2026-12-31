@@ -8,6 +8,11 @@ keeps every other setting as you have it.
 first, Ekos disconnects the devices and stops itself after the closing tasks
 of a night. The end of a session must never do that.
 
+``AstrometryUseRotator`` is turned off. It is "Automatic and Manual Rotator
+Control" in Ekos's Align options. With it on, Ekos takes the camera angle of
+the plan as one to be reached, so it stops after each alignment until someone
+has turned the camera. The app plans no camera angle and drives no rotator.
+
 ``SaveFailedAlignImages`` makes Ekos keep each picture that it could not
 solve, in the folder ``align/failed`` of KStars's data. The picture's header
 tells the exposure and the filter, so a failed alignment can be looked at the
@@ -32,6 +37,7 @@ logger = logging.getLogger(__name__)
 
 _KSTARS = ("org.kde.kstars", "/KStars", "org.kde.kstars")
 _STANDING = {
+    "AstrometryUseRotator": False,
     "SaveFailedAlignImages": True,
     "StopEkosAfterShutdown": False,
 }

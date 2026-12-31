@@ -1,7 +1,7 @@
 /**
  * @module alignmentMatch
- * @fileoverview Decides whether a picked sky object and a session's alignment point are the same target,
- * and picks the parts of an alignment that the sky map draws.
+ * @fileoverview Decides whether a picked sky object and a session's alignment are the same target,
+ * and picks the parts of an alignment that the object card shows.
  */
 
 import { PlacedAlignment, PlanetariumSource } from '../../common/types/planetariumTypes';
@@ -51,7 +51,7 @@ export function findAlignmentForSource(
  * Keeps the alignments that have a place on the sky. One whose plate solves all failed has none.
  *
  * @param {Alignment[]} alignments The alignments of a night.
- * @returns {PlacedAlignment[]} Those that can be drawn.
+ * @returns {PlacedAlignment[]} Those that have one.
  */
 export function placedAlignments(alignments: Alignment[]): PlacedAlignment[] {
   return alignments.filter((alignment): alignment is PlacedAlignment =>

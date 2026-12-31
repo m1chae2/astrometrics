@@ -65,7 +65,6 @@ data class DesktopAlert(val id: String, val kind: String, val message: String)
  * @property isGuidingHigh True when the desktop judges that error too high for the camera in use.
  * @property stop Set when the telescope stopped without being asked to, or else null.
  * @property alignmentActive Whether the desktop is aligning the telescope.
- * @property parked Whether the mount is parked.
  */
 data class DesktopTelescope(
     val isConnected: Boolean,
@@ -86,7 +85,6 @@ data class DesktopTelescope(
     val humidityPercent: Double? = null,
     val stop: DesktopStop? = null,
     val alignmentActive: Boolean? = null,
-    val parked: Boolean? = null,
 )
 
 /** What the guider does. The names are the desktop's own words. */
@@ -200,7 +198,6 @@ internal fun readTelescope(status: TelescopeStatus): DesktopTelescope {
         refocusDegrees = status.refocusLimitC,
         stop = stop,
         alignmentActive = status.alignmentActive ?: false,
-        parked = status.parked,
     )
 }
 

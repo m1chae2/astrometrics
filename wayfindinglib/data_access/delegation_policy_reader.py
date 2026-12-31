@@ -1,10 +1,11 @@
 """Purpose: Delegation Policy Resolution.
 
 Description: Reads the recorded `DelegationPolicy` -- which system
-performs each hardware-facing capability -- defaulting every capability
-to `DELEGATED` when unconfigured, the safe default since `DELEGATED`
-issues no command this system did not previously issue
-(`Wayfinding_Library_Architecture.md` Section 2.3).
+performs each hardware-facing capability. A new installation, with nothing
+recorded, allows this app to command every capability: the user turns that
+off, and the choice is recorded and kept. In a recorded policy a capability
+with no entry is `DELEGATED`. The safety checks on every motion (altitude,
+the Sun, keep-out zones, the park position) do not depend on the policy.
 
 Validity rules (shadow precedence, the `OBSERVATORY_SAFETY` shadow
 exemption and capture orchestration's dependency ordering) are enforced
@@ -50,7 +51,7 @@ class DelegationPolicyValidationError(ConfigurationError):
 
 
 def get_delegation_policy(butler: DiskButler) -> DelegationPolicy:
-    """Return the recorded `DelegationPolicy`, or an all-`DELEGATED` default.
+    """Return the recorded `DelegationPolicy`, or that of a new installation.
 
     Parameters
     ----------
@@ -60,14 +61,19 @@ def get_delegation_policy(butler: DiskButler) -> DelegationPolicy:
     Returns
     -------
     policy : `DelegationPolicy`
-        The recorded policy, or an empty one -- which resolves every
-        capability to `DELEGATED` via `DelegationPolicy.state_for`'s own
-        default -- when none has been configured yet.
+        The recorded policy. With none recorded yet, one that makes every
+        capability `AUTHORITATIVE`. Nothing is recorded by reading.
     """
     policy = butler.get("delegation_policy", {"id": _DEFAULT_POLICY_ID})
     if policy is not None:
         return policy
-    return DelegationPolicy(id=_DEFAULT_POLICY_ID)
+    return DelegationPolicy(
+        id=_DEFAULT_POLICY_ID,
+        capability_delegations=[
+            CapabilityDelegation(capability=capability, state=DelegationState.AUTHORITATIVE)
+            for capability in ObservatoryCapability
+        ],
+    )
 
 
 def validate_delegation_policy(policy: DelegationPolicy) -> None:

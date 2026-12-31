@@ -15,6 +15,10 @@ from the real mount on 25 December 2026. The slew speed is 800 times the
 sky's, as the real driver says; the recorded slews of 2 and 3 October 2026
 took that long, with two to three seconds more to start, stop and correct.
 
+With the fault ``park-short`` (`simulator.trouble`), a move to the park
+position stops short in declination, and the driver still says that the mount
+is parked, as on 29 December 2026.
+
 Run it with ``python -m simulator.motor_controller --link <path>``. The link
 points at the serial port. It needs only the standard library.
 """
@@ -29,6 +33,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from simulator.trouble import Trouble
+
 __all__ = ["Axis", "MotorController", "main"]
 
 #: Steps for one turn of the right ascension and the declination axis.
@@ -40,6 +46,9 @@ CLOCK_HZ = 16_000_000
 VERSION = "032D0C"
 #: Where the count of steps begins: the middle of its 24 bits.
 STEP_ORIGIN = 0x800000
+#: The declination count of the park position: the pole, a quarter turn from
+#: where the count begins.
+PARK_DEC_STEPS = STEP_ORIGIN + STEPS_PER_TURN["2"] // 4
 #: The fastest turn, in degrees per second: 800 times 15.041 arcseconds.
 FASTEST_DEG_PER_SECOND = 800 * 15.041 / 3600.0
 #: How fast the speed changes, in degrees per second for each second.
@@ -92,6 +101,8 @@ class Axis:
     is_stopping: bool = False
     is_ready: bool = False
     updated: float = field(default=-1.0)
+    park_short_steps: float = 0.0
+    """A move to `PARK_DEC_STEPS` ends this many steps early (a fault)."""
 
     def _limit(self) -> tuple[float, float]:
         """Give the fastest speed and the change of speed, in steps.
@@ -168,10 +179,13 @@ class MotorController:
     ----------
     clock : `~collections.abc.Callable`, optional
         Gives the time in seconds. A test uses a clock of its own.
+    park_short_deg : `float`, optional
+        How far short of the park position parking stops in declination.
     """
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, clock: Callable[[], float] = time.monotonic, park_short_deg: float = 0.0) -> None:
         self.axes = {name: Axis(steps, clock) for name, steps in STEPS_PER_TURN.items()}
+        self.axes["2"].park_short_steps = park_short_deg / 360.0 * STEPS_PER_TURN["2"]
 
     def answer(self, command: str) -> str:
         """Do one command.
@@ -240,6 +254,7 @@ class MotorController:
                 axis.target = (
                     axis.position + axis.direction * axis.distance if axis.target is None else axis.target
                 )
+                _stop_short_of_park(axis)
             axis.is_running, axis.is_stopping = True, False
             return "="
         if len(value) != (2 if letter == "G" else 6):
@@ -259,6 +274,15 @@ class MotorController:
         elif letter == "I":
             axis.period = _to_number(value)
         return "="  # M, where the brake begins, is this program's own choice
+
+
+def _stop_short_of_park(axis: Axis) -> None:
+    """End a move to the park position early, when the fault asks for it."""
+    if not axis.park_short_steps or abs(axis.target - PARK_DEC_STEPS) > 2.0:
+        return
+    way = axis.target - axis.position
+    short = min(axis.park_short_steps, abs(way))
+    axis.target -= short if way > 0 else -short
 
 
 def _serve(port: int, driver_side: int, controller: MotorController) -> None:
@@ -311,7 +335,8 @@ def main(arguments: list[str] | None = None) -> int:
     options.link.unlink(missing_ok=True)
     options.link.symlink_to(os.ttyname(driver_side))
     # The driver side stays open here, so a driver that restarts finds it.
-    threading.Thread(target=_serve, args=(port, driver_side, MotorController()), daemon=True).start()
+    controller = MotorController(park_short_deg=Trouble.from_environment().park_short_deg)
+    threading.Thread(target=_serve, args=(port, driver_side, controller), daemon=True).start()
     try:
         signal.sigwait({signal.SIGTERM, signal.SIGINT})
     finally:

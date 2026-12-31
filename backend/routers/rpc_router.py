@@ -93,6 +93,7 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "telescope:focus_move": ("telescope_service", "focus_move"),
     "telescope:get_focuser_position": ("telescope_service", "get_focuser_position"),
     "telescope:refocus": ("telescope_service", "refocus"),
+    "telescope:warm_camera": ("telescope_service", "warm_camera"),
     "telescope:manual_move": ("telescope_service", "manual_move"),
     "telescope:park": ("target_imaging_executor", "park_telescope"),
     "telescope:set_filter": ("telescope_service", "set_filter"),
@@ -143,7 +144,6 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "ingestion:reindex": ("ingestion_service", "start_reindex"),
     # Stacking and the job list
     "processing:stack": ("image_processing_service", "stack_target"),
-    "processing:siril_open": ("image_processing_service", "open_siril"),
     "processing:cancel": ("image_processing_service", "cancel_processing_jobs"),
     "processing:status": ("image_processing_service", "get_processing_status"),
     # A short answer about a target's current stack, read from the numbers the
@@ -161,12 +161,9 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # every frame, so the service runs it as a background job. Nothing is
     # stacked, moved, stored or saved.
     "processing:check_stack": ("stack_review_service", "start_stack_check"),
-    # Whether more frames still help one stack: a sentence and a chart, from
-    # stored numbers. Nothing is measured or written.
+    # The signal and exposure chart of one stack, from stored numbers. Nothing
+    # is measured or written.
     "processing:stacking_gain": ("stacking_gain_service", "get_stacking_gain"),
-    # Measures that curve from the stack's frames (a background job of some
-    # minutes). It keeps the result in the app's data folder, not the library.
-    "processing:measure_stacking_gain": ("stacking_gain_service", "measure_stacking_gain"),
     # The frames the stacker set aside for a target, each with the reason.
     # Nothing is moved, measured or written.
     "quality:set_aside_frames": ("target_service", "get_set_aside_frames"),
@@ -275,6 +272,8 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "sequencer:skip": ("target_imaging_executor", "skip_target"),
     "sequencer:stop": ("target_imaging_executor", "stop_imaging"),
     "sequencer:status": ("target_imaging_executor", "current_state"),
+    "sequencer:take_darks": ("target_imaging_executor", "take_darks"),
+    "sequencer:finish": ("target_imaging_executor", "finish_observation"),
 }
 
 #: Methods that spend seconds of pure Python work on a large library: they

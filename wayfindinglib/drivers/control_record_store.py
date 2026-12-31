@@ -201,12 +201,17 @@ _SCHEMA = (
 )
 """The tables and indexes the store creates when they are missing."""
 
-_ADDED_COLUMNS = (("alignment_attempts", "source_frame", "TEXT"),)
+_ADDED_COLUMNS = (("alignment_attempts", "source_frame", "TEXT"), ("polar_alignments", "source", "TEXT"))
 """Columns added after a table was first created: (table, column, SQL type).
 
 A database made before a column existed gets it, empty, when the store
 opens. Nothing else in the table changes.
 """
+
+POLAR_FROM_EKOS_ASSISTANT = "ekos_polar_alignment_assistant"
+"""The source of a polar alignment run read from Ekos's log, the only kind
+that is shown. Rows with no source were made from the mount driver's own
+estimate, which is no measurement; they stay in the file and are not read."""
 
 _ALIGNMENT_VALUE_COLUMNS = (
     "session_id",
@@ -916,38 +921,50 @@ class ControlRecordStore:
     def record_polar_alignment(self, data: dict[str, Any]) -> None:
         """Store one polar alignment assistant run.
 
-        A run that cannot be stored is logged and dropped.
+        A run of the same source and time replaces the stored one, so reading
+        a log again keeps one row. A run that cannot be stored is logged and
+        dropped.
 
         Parameters
         ----------
         data : `dict` [`str`, `Any`]
             The run: ``session_id``, ``timestamp``, ``status``,
             ``total_error_arcsec``, ``alt_error_arcsec``,
-            ``az_error_arcsec``, ``pole_ra``, ``pole_dec`` and
-            ``paa_points``.
+            ``az_error_arcsec``, ``pole_ra``, ``pole_dec``, ``paa_points``
+            and ``source``. Only a run of `POLAR_FROM_EKOS_ASSISTANT` is
+            read back.
         """
         points = data.get("paa_points") or []
+        values = (
+            data.get("session_id"),
+            data.get("timestamp", datetime.now().timestamp()),
+            data.get("status", "aligned"),
+            data.get("total_error_arcsec"),
+            data.get("alt_error_arcsec"),
+            data.get("az_error_arcsec"),
+            data.get("pole_ra"),
+            data.get("pole_dec"),
+            json.dumps(points) if points else None,
+            data.get("source"),
+        )
+        columns = (
+            "session_id, timestamp, status, total_error_arcsec, alt_error_arcsec, "
+            "az_error_arcsec, pole_ra, pole_dec, paa_points_json, source"
+        )
         connection = None
         try:
             connection = self._connect()
+            same = "source IS ? AND timestamp = ?"
+            stored = connection.execute(
+                f"SELECT {columns} FROM polar_alignments WHERE {same}",
+                (values[-1], values[1]),
+            ).fetchall()
+            if [tuple(row) for row in stored] == [values]:
+                return
+            connection.execute(f"DELETE FROM polar_alignments WHERE {same}", (values[-1], values[1]))
             connection.execute(
-                """
-                INSERT INTO polar_alignments (
-                    session_id, timestamp, status, total_error_arcsec, alt_error_arcsec,
-                    az_error_arcsec, pole_ra, pole_dec, paa_points_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    data.get("session_id"),
-                    data.get("timestamp", datetime.now().timestamp()),
-                    data.get("status", "aligned"),
-                    data.get("total_error_arcsec"),
-                    data.get("alt_error_arcsec"),
-                    data.get("az_error_arcsec"),
-                    data.get("pole_ra"),
-                    data.get("pole_dec"),
-                    json.dumps(points) if points else None,
-                ),
+                f"INSERT INTO polar_alignments ({columns}) VALUES ({', '.join('?' * len(values))})",
+                values,
             )
             bump_data_version(connection, "polar_alignments")
             connection.commit()
@@ -958,14 +975,17 @@ class ControlRecordStore:
                 connection.close()
 
     def get_polar_alignments(self, session_id: str | None = None, limit: int = 10) -> list[dict[str, Any]]:
-        """Read polar alignment runs, newest first.
+        """Read the runs of Ekos's Polar Alignment Assistant, newest first.
+
+        Rows from another source are not measurements and are left in the
+        file, unread.
 
         Parameters
         ----------
         session_id : `str`, optional
             Only runs of this session.
         limit : `int`, optional
-            Most runs to return. Defaults to 10.
+            Most runs to return. Defaults to 10; below zero means all.
 
         Returns
         -------
@@ -974,10 +994,13 @@ class ControlRecordStore:
             measured points decoded into ``paa_points``.
         """
         rows = self._read(
-            "SELECT * FROM polar_alignments WHERE (? IS NULL OR session_id = ?) "
-            "ORDER BY timestamp DESC LIMIT ?",
-            (session_id, session_id, limit),
+            "SELECT * FROM polar_alignments WHERE (? IS NULL OR session_id = ?) ORDER BY timestamp DESC",
+            (session_id, session_id),
         )
+        # Picked out here: a file that no program could bring up to date yet
+        # has no ``source`` column at all.
+        rows = [row for row in rows if row.get("source") == POLAR_FROM_EKOS_ASSISTANT]
+        rows = rows if limit < 0 else rows[:limit]
         for row in rows:
             try:
                 row["paa_points"] = json.loads(row["paa_points_json"]) if row.get("paa_points_json") else []

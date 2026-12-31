@@ -1,16 +1,17 @@
 /**
- * @fileoverview Tests for the "Compare with the previous stack" control: one sentence for each
- * number, "not measured" reasons passed through, the note for a target with no previous stack,
- * the notes on how the reference frame was found, a job followed to the end, and an error.
+ * @fileoverview Tests for the result of "Compare with the previous stack": nothing until it is run,
+ * one sentence for each number, "not measured" reasons passed through, the note for a target with no
+ * previous stack, the notes on how the reference frame was found, a job followed to the end, and an error.
  */
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     NO_PREVIOUS_STACK,
-    StackComparisonControl,
+    StackComparisonResult,
     collectComparisonNotes,
-} from '../components/StackComparisonControl';
+} from '../components/StackComparisonResult';
+import { useStackComparison } from '../hooks/useStackComparison';
 
 const callBackendMock = vi.fn();
 // A plain function throws the failure, because vitest 5 fails a test whose mock returns a rejected promise.
@@ -36,10 +37,20 @@ const report = {
     notes: [],
 };
 
-/** Opens the disclosure and presses Compare. */
+/** Stands in for the Stack Frames menu, which starts the comparison, above its result. */
+function Compared({ stackPath, shownPath = stackPath }: { stackPath: string; shownPath?: string }) {
+    const comparison = useStackComparison('M 81');
+    return (
+        <>
+            <button type="button" onClick={() => comparison.start(stackPath)}>Start</button>
+            <StackComparisonResult comparison={comparison} stackPath={shownPath} />
+        </>
+    );
+}
+
+/** Picks the menu entry. */
 function pressCompare() {
-    fireEvent.click(screen.getByText('Compare with the previous stack'));
-    fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
 }
 
 describe('collectComparisonNotes', () => {
@@ -51,16 +62,25 @@ describe('collectComparisonNotes', () => {
     });
 });
 
-describe('StackComparisonControl', () => {
+describe('StackComparisonResult', () => {
     beforeEach(() => {
         callBackendMock.mockReset();
         failure.error = null;
     });
     afterEach(() => vi.useRealTimers());
 
+    it('shows nothing before it is run, and nothing for another stack', async () => {
+        callBackendMock.mockResolvedValue({ status: 'completed', job_id: 'j1', result: report });
+        render(<Compared stackPath="/stacks/M81.fits" shownPath="/stacks/other.fits" />);
+        expect(screen.queryByTestId('stack-comparison')).toBeNull();
+        pressCompare();
+        await waitFor(() => expect(callBackendMock).toHaveBeenCalled());
+        expect(screen.queryByTestId('stack-comparison')).toBeNull();
+    });
+
     it('shows a sentence for each number and does not name a winner', async () => {
         callBackendMock.mockResolvedValue({ status: 'completed', job_id: 'j1', result: report });
-        render(<StackComparisonControl targetId="M 81" stackPath="/stacks/M81.fits" />);
+        render(<Compared stackPath="/stacks/M81.fits" />);
         pressCompare();
         expect(await screen.findByText(/noise in empty sky: not measured/)).toBeTruthy();
         expect(screen.getByText(/sky level/)).toBeTruthy();
@@ -75,7 +95,7 @@ describe('StackComparisonControl', () => {
             status: 'completed', job_id: 'j1',
             result: { stack_path: 'x', comparison: null, notes: ['No previous stack is kept, so there is nothing to compare with.'] },
         });
-        render(<StackComparisonControl targetId="M 81" stackPath="/stacks/M81.fits" />);
+        render(<Compared stackPath="/stacks/M81.fits" />);
         pressCompare();
         expect(await screen.findByText(NO_PREVIOUS_STACK)).toBeTruthy();
     });
@@ -86,7 +106,7 @@ describe('StackComparisonControl', () => {
             if (action === 'quality:measure_stack') return { status: 'running', job_id: 'j7', result: null };
             return { detail: 'full', job: { id: 'j7', job_type: 'diagnostics', status: 'completed', output_metrics: { result: report } } };
         });
-        render(<StackComparisonControl targetId="M 81" stackPath="/stacks/M81_SPEC.fits" />);
+        render(<Compared stackPath="/stacks/M81_SPEC.fits" />);
         pressCompare();
         expect(await screen.findByText(/about ten minutes/)).toBeTruthy();
         await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
@@ -95,7 +115,7 @@ describe('StackComparisonControl', () => {
 
     it('shows the message of a failed job and an error that comes back at once', async () => {
         failure.error = new Error('The stack file is missing.');
-        render(<StackComparisonControl targetId="M 81" stackPath="/stacks/M81.fits" />);
+        render(<Compared stackPath="/stacks/M81.fits" />);
         pressCompare();
         expect((await screen.findByRole('alert')).textContent).toMatch(/The stack file is missing/);
     });

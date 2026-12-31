@@ -49,7 +49,7 @@ CALLER_SUPPLIED_STEP_TOOLS: frozenset[str] = frozenset()
 now (issue #134), so no tool is left in this list. A JSON call could not
 carry the steps, and they touch no driver themselves."""
 
-JSON_CANNOT_CARRY_THE_ARGUMENT = frozenset({"observatory_start"})
+JSON_CANNOT_CARRY_THE_ARGUMENT = frozenset({"observatory_start", "observatory_take_darks"})
 """Tools whose sample argument names nothing in the empty test library. They
 must fail without sending a command, though not with `permission_denied`. The
 library's own test runs them with a real argument."""
@@ -70,6 +70,7 @@ SAMPLE_ARGUMENTS = {
     "observatory_imaging_refocus": {},
     "observatory_imaging_set_filter": {"filter": "L"},
     "observatory_imaging_stop": {},
+    "observatory_imaging_warm_camera": {},
     "observatory_mount_stop": {},
     "observatory_mount_move": {"direction": "north"},
     "observatory_mount_park": {},
@@ -81,6 +82,7 @@ SAMPLE_ARGUMENTS = {
     "observatory_skip": {},
     "observatory_start": {"plan": "no-such-package"},
     "observatory_stop": {},
+    "observatory_take_darks": {"plan": "no-such-package"},
 }
 """Sample arguments in the form the tool schemas accept. A command with no
 entry fails `test_every_refused_command_has_sample_arguments`."""

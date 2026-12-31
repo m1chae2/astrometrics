@@ -126,7 +126,11 @@ class FakeEkos:
             "DitherSettle": 0,
             "RememberJobProgress": False,
         }
-        self.standing: dict[str, bool] = {"SaveFailedAlignImages": False, "StopEkosAfterShutdown": True}
+        self.standing: dict[str, bool] = {
+            "AstrometryUseRotator": True,
+            "SaveFailedAlignImages": False,
+            "StopEkosAfterShutdown": True,
+        }
         """What the app sets and leaves set, as KStars has them at first."""
         self.shutter: dict[str, list[str]] = {"shutterfulCCDs": []}
         self.camera_name = "ZWO CCD ASI533MM Pro"
@@ -162,6 +166,8 @@ class FakeEkos:
         """Set to have a planned pause take effect after one look."""
         self.on_pause: Callable[[], None] = lambda: None
         self.log: list[str] = []
+        self.detached: list[tuple[str, tuple[str, ...]]] = []
+        """The scripts started to go on by themselves, with what they got."""
 
     def run(self, calls: Sequence[Call]) -> list[Reply]:
         """Answer each call.
@@ -183,6 +189,11 @@ class FakeEkos:
     def write_files(self, files: dict[str, str]) -> None:
         """Keep the files."""
         self.files.update(files)
+
+    def run_detached(self, script: str, *arguments: str) -> None:
+        """Note a script that was started to go on by itself."""
+        self.detached.append((script, arguments))
+        self.log.append("run_detached")
 
     def move_file(self, path: str, new_path: str) -> None:
         """Note a file that was set aside."""
@@ -826,9 +837,11 @@ class FakeGuider:
     """A PHD2 session that is busy until it is told to stop."""
 
     def __init__(self, app_state: str, *, stops: bool = True) -> None:
-        """Start in a state."""
+        """Start in a state, with its camera and mount connected."""
         self.app_state = app_state
         self.stops = stops
+        self.connected = True
+        self.refuses = False
         self.events: list[dict] = []
         self.asked: list[str] = []
         self.is_open = True
@@ -855,6 +868,29 @@ class FakeGuider:
             PHD2's name for it.
         """
         return self.app_state
+
+    def get_connected(self) -> bool:
+        """Say whether the camera and mount are connected.
+
+        Returns
+        -------
+        connected : `bool`
+            As set.
+        """
+        return self.connected
+
+    def set_connected(self, connected: bool = True, timeout_seconds: float = 120.0) -> None:
+        """Connect the camera and mount.
+
+        Raises
+        ------
+        ExternalServiceError
+            When it is set to refuse.
+        """
+        self.asked.append("set_connected")
+        if self.refuses:
+            raise ExternalServiceError("PHD2 refused set_connected: no camera", report="status")
+        self.connected = connected
 
     def call(self, _method: str, **_options: object) -> str:
         """Answer the one question the watcher asks.
@@ -903,6 +939,50 @@ def _with_guider(rig: Rig, guider: FakeGuider) -> FakeGuider:
     rig.allow(*observing_run.RUN_CAPABILITIES, ObservatoryCapability.AUTOGUIDING)
     rig.observatory._context.night_session.open_guider = lambda: guider
     return guider
+
+
+def test_a_start_connects_phd2_before_the_plan_starts(rig: Rig) -> None:
+    """PHD2 drops its camera and mount, and does not take them back."""
+    guider = _with_guider(rig, FakeGuider("Stopped"))
+    guider.connected = False
+
+    result = rig.observatory.start(rig.tonight())
+
+    assert (result.outcome, guider.connected) == ("ran", True)
+    assert guider.asked == ["set_connected"]
+    assert "Scheduler.start" in rig.ekos.log
+
+
+def test_a_phd2_that_is_connected_is_left_alone(rig: Rig) -> None:
+    """Only asked."""
+    guider = _with_guider(rig, FakeGuider("Stopped"))
+
+    rig.observatory.start(rig.tonight())
+
+    assert guider.asked == []
+
+
+def test_a_phd2_that_will_not_connect_is_told_and_nothing_starts(rig: Rig) -> None:
+    """In plain words, before the plan is sent."""
+    guider = _with_guider(rig, FakeGuider("Stopped"))
+    guider.connected, guider.refuses = False, True
+
+    with pytest.raises(HardwareError, match="PHD2 did not connect to the guide camera and the mount"):
+        rig.observatory.start(rig.tonight())
+
+    assert "Scheduler.start" not in rig.ekos.log
+    assert rig.observatory._context.night_session.connecting is False
+
+
+def test_phd2_is_not_connected_without_command_of_the_guider(rig: Rig) -> None:
+    """The night starts, and PHD2 is Ekos's to speak to."""
+    guider = _with_guider(rig, FakeGuider("Stopped"))
+    guider.connected = False
+    rig.allow(*observing_run.RUN_CAPABILITIES)
+
+    result = rig.observatory.start(rig.tonight())
+
+    assert (result.outcome, guider.asked) == ("ran", [])
 
 
 def test_a_busy_guider_is_stopped_before_the_plan_starts(rig: Rig) -> None:

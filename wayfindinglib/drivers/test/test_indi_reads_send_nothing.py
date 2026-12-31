@@ -159,7 +159,6 @@ READS: dict[str, Callable[[IndiInterface], object]] = {
     "guide image": lambda client: client.get_guide_image(),
     "pulses": lambda client: client.drain_external_pulses(),
     "syncs": lambda client: client.drain_external_syncs(),
-    "polar alignment": lambda client: client.get_polar_alignment_status(),
 }
 """Every read of the session."""
 

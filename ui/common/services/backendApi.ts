@@ -55,12 +55,6 @@ import type { FilteredStarsAnswer } from '../types/starFilterTypes';
 
 
 
-// Result of a bulk delegation-state change (observatory:enter_monitoring_mode /
-// observatory:enter_controller_mode). Not a pydantic model, so not part of the
-// auto-generated backendTypes.ts -- kept in sync by hand with
-// wayfindinglib/observatory/control/capability_promotion.py's SafetyModeResult
-// and backend/services/observatory/equipment_service.py's _outcome_as_dict.
-
 
 
 
@@ -169,8 +163,8 @@ export async function parseResponseError(response: Response): Promise<string> {
 import { emitToast } from '../utils/emitToast';
 import { BackendError, presentBackendError } from './backendError';
 import { rpcSocket } from '../utils/socketClient';
-import type { SafetyModeResult, StaticMount } from '../types/backendTypes';
-export type { FrameHeaderAnswer, CancelProcessingResult, CancelAnalysisResult, DeepCatalogStatus, EquipmentCameraProfile, EquipmentConfigurationResult, ObservatoryConfigurationChoice, ObservatoryConfigurationChoices, SafetyModeResult, TargetCameraSummary, TargetCameraFrames, TargetCameraIndex, HandoffState, StaticMount } from '../types/backendTypes';
+import type { StaticMount } from '../types/backendTypes';
+export type { FrameHeaderAnswer, CancelProcessingResult, CancelAnalysisResult, DeepCatalogStatus, EquipmentCameraProfile, EquipmentConfigurationResult, ObservatoryConfigurationChoice, ObservatoryConfigurationChoices, TargetCameraSummary, TargetCameraFrames, TargetCameraIndex, HandoffState, StaticMount } from '../types/backendTypes';
 export { BackendError } from './backendError';
 
 /** Default timeout in milliseconds for standard RPC requests (45 seconds). */
@@ -387,6 +381,9 @@ async function executeRpcAttempt<A extends RpcMethod>(
     }
 }
 
+/** What a user reads when a call that may change something got no answer in time. */
+const UNANSWERED_IN_TIME = 'No answer came in time.';
+
 /** True while the backend is restarting on purpose (an observatory source switch). */
 let backendRestarting = false;
 
@@ -508,7 +505,9 @@ async function callBackendInternal<A extends RpcMethod>(
             const quiet = options?.silent || backendRestarting || (isIdempotent && (error?.didTimeout || isNetworkFailure));
 
             if (error?.didTimeout) {
-                const msg = `Request timed out for ${action}`;
+                // A read of the list above is quiet and keeps the method's name for the log. Any other
+                // call may have changed something and is shown, so it gets words a person can use.
+                const msg = isIdempotent ? `Request timed out for ${action}` : UNANSWERED_IN_TIME;
                 if (!quiet) {
                     emitToast(msg, 'error', `API:${action}`);
                 }

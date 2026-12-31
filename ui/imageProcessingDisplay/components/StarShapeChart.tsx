@@ -2,7 +2,7 @@
  * @file StarShapeChart.tsx
  * @description The frame status timeline of a target: when each frame was taken (x) and what happened to
  * it (y). Each status that has frames is a lane, listed top to bottom as set aside (cloud, trailed, out of
- * focus, off field, other), flagged, the problems of pictures in no stack yet, not stacked yet, then included,
+ * focus, off field, other), left out, the problems of pictures in no stack yet, not stacked yet, then included,
  * with the words of the File Browser's Status column. Each frame is one small square in its lane at its time, so a
  * cloud passage shows as a run of marks in the cloud lane. Hovering a mark gives the file name and time. The frame picked in the File Browser has a ring around it, and clicking a mark
  * picks that frame. The time axis is broken: each night gets its own section, spread over that night's
@@ -26,7 +26,7 @@ import { LIVE_PROBLEM_WORDS, setAsideCategory, type FrameStatusInfo } from '../.
 
 /** The lanes, top to bottom. */
 export const LANES = [
-    'Set aside: cloud', 'Set aside: trailed', 'Set aside: out of focus', 'Set aside: off field', 'Set aside: other', 'Flagged',
+    'Set aside: cloud', 'Set aside: trailed', 'Set aside: out of focus', 'Set aside: off field', 'Set aside: other', 'Left out',
     'Clouded', 'Stretched', 'Out of focus', 'Drifting', 'Not stacked yet', 'Included',
 ] as const;
 
@@ -153,7 +153,7 @@ function parseStatusDate(date: string | undefined): number | null {
 /**
  * Writes the one-line count above the chart.
  * @param counts The number of frames in each lane.
- * @return For example "123 frames: 117 included, 5 set aside (5 trailed), 10 flagged".
+ * @return For example "123 frames: 117 included, 5 set aside (5 trailed), 1 left out".
  */
 export function describeFrameCounts(counts: Partial<Record<Lane, number>>): string {
     const total = Object.values(counts).reduce((sum, count) => sum + (count ?? 0), 0);
@@ -164,7 +164,7 @@ export function describeFrameCounts(counts: Partial<Record<Lane, number>>): stri
         const setAside = kinds.reduce((sum, lane) => sum + (counts[lane] ?? 0), 0);
         parts.push(`${setAside} set aside (${kinds.map((lane) => `${counts[lane]} ${lane.slice('Set aside: '.length)}`).join(', ')})`);
     }
-    if (counts.Flagged) parts.push(`${counts.Flagged} flagged`);
+    if (counts['Left out']) parts.push(`${counts['Left out']} left out`);
     for (const lane of Object.values(LIVE_PROBLEM_WORDS) as Lane[]) {
         if (counts[lane]) parts.push(`${counts[lane]} ${lane.toLowerCase()}`);
     }
@@ -315,8 +315,9 @@ export function buildStarShapeChart(
         if (time === null) continue;
         const status = statuses.get(path);
         const kind = status?.kind ?? 'included';
-        let lane: Lane = kind === 'flagged' ? 'Flagged' : 'Included';
+        let lane: Lane = 'Included';
         if (kind === 'not-stacked') lane = 'Not stacked yet';
+        if (kind === 'left-out') lane = 'Left out';
         if (kind === 'problem') lane = status?.label as Lane;
         if (kind === 'set-aside') lane = `Set aside: ${setAsideCategory(setAsideKind)}` as Lane;
         const seconds = options.exposureS?.get(path) ?? typicalSeconds;
@@ -342,7 +343,7 @@ export function buildStarShapeChart(
         }),
     });
     const colorOf = (lane: Lane): string => {
-        if (lane === 'Flagged' || Object.values(LIVE_PROBLEM_WORDS).includes(lane)) {
+        if (Object.values(LIVE_PROBLEM_WORDS).includes(lane)) {
             return readThemeToken('--plot-orange', '#e95420');
         }
         if (lane === 'Included') return readThemeToken('--plot-green', '#26a269');

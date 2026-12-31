@@ -59,10 +59,13 @@ from pathlib import Path
 from typing import Any
 
 from simulator import (
+    camera_cooler,
+    clock_fault,
     ekos_options,
     kstars_launch,
     library_copy,
     mount_driver,
+    mount_extras,
     observatory_guard,
     phd2_calibration,
     phd2_launch,
@@ -415,7 +418,9 @@ def indiserver_environment(root: Path, environ: Mapping[str, str] | None = None)
     return variables
 
 
-def indiserver_command(root: Path, port: int, mount_program: Path | None = None) -> list[str]:
+def indiserver_command(
+    root: Path, port: int, mount_program: Path | None = None, extra_programs: Iterable[Path] = ()
+) -> list[str]:
     """Give the command that starts the world's INDI server.
 
     Parameters
@@ -428,6 +433,8 @@ def indiserver_command(root: Path, port: int, mount_program: Path | None = None)
         The program that starts the real mount's driver
         (`simulator.mount_driver`), used in place of INDI's telescope
         simulator.
+    extra_programs : `~collections.abc.Iterable` [`pathlib.Path`], optional
+        Drivers that add to another one (`simulator.mount_extras`).
 
     Returns
     -------
@@ -441,7 +448,8 @@ def indiserver_command(root: Path, port: int, mount_program: Path | None = None)
     only simulators.
     """
     mount = INDI_DRIVERS[0] if mount_program is None else str(mount_program)
-    return ["indiserver", "-p", str(port), "-u", indi_socket_name(root), mount, *INDI_DRIVERS[1:]]
+    command = ["indiserver", "-p", str(port), "-u", indi_socket_name(root), mount, *INDI_DRIVERS[1:]]
+    return command + [str(program) for program in extra_programs]
 
 
 def _make_folders(root: Path) -> None:
@@ -762,6 +770,8 @@ class SimulatedObservatory:
         #: The program that runs the real mount's driver (`None` while INDI's
         #: telescope simulator plays the mount).
         self.mount_program: Path | None = None
+        #: The programs of drivers that add to the real mount's.
+        self.mount_extra_programs: list[Path] = []
         #: Statuses about parts that are missing or replaced; not errors.
         self.notes: list[str] = []
         self.sky_target_name = SIMULATED_TARGET_NAME
@@ -1078,9 +1088,12 @@ class SimulatedObservatory:
                 self.mount_device,
                 (MAIN_CAMERA, GUIDE_CAMERA),
             )
+        cooler = self.bin_directory / "astrometrics_camera_cooler"
+        camera_cooler.write_program(cooler, sys.executable, MAIN_CAMERA)
+        extra_programs = [*self.mount_extra_programs, cooler]
         self._launch(
             "indiserver",
-            indiserver_command(self.root, self.indi_port, self.mount_program),
+            indiserver_command(self.root, self.indi_port, self.mount_program, extra_programs),
             "indiserver.log",
             indiserver_environment(self.root),
         )
@@ -1143,6 +1156,24 @@ class SimulatedObservatory:
                 "driver.log",
             )  # fmt: skip
 
+    def _faults(self) -> trouble.Trouble:
+        """Read how the telescope misbehaves.
+
+        Returns
+        -------
+        faults : `~simulator.trouble.Trouble`
+            From the environment.
+
+        Raises
+        ------
+        SimulationUnavailableError
+            If it cannot be read.
+        """
+        try:
+            return trouble.Trouble.from_environment()
+        except ValueError as error:
+            raise SimulationUnavailableError(f"{trouble.TROUBLE_VARIABLE}: {error}") from error
+
     def _start_mount(self) -> None:
         """Start the motors for the real mount's driver, when it can run.
 
@@ -1151,10 +1182,7 @@ class SimulatedObservatory:
         SimulationUnavailableError
             If the faults to turn on cannot be read.
         """
-        try:
-            faults = trouble.Trouble.from_environment()
-        except ValueError as error:
-            raise SimulationUnavailableError(f"{trouble.TROUBLE_VARIABLE}: {error}") from error
+        faults = self._faults()
         program = self.bin_directory / mount_driver.REAL_MOUNT_DRIVER
         is_wanted = mount_driver.is_wanted()
         reason = mount_driver.prepare(self.root, program) if is_wanted else None
@@ -1162,7 +1190,7 @@ class SimulatedObservatory:
             self.notes.append(f"{mount_driver.MOUNT_FALLBACK_NOTE} ({reason})")
             logger.warning("%s: %s.", mount_driver.MOUNT_FALLBACK_NOTE, reason)
         if reason is not None or not is_wanted:
-            if faults.moves_the_aim:
+            if faults.needs_the_real_driver:
                 self.notes.append(f"The mount faults in {trouble.TROUBLE_VARIABLE} need the real driver")
             return
         port = mount_driver.motor_port(self.root)
@@ -1174,6 +1202,13 @@ class SimulatedObservatory:
                 raise SimulationUnavailableError("The simulated mount motors did not start.")
             time.sleep(0.05)
         self.mount_program = program
+        self.mount_extra_programs = []
+        if faults.has_play or faults.polar_nan:
+            extras = self.bin_directory / "astrometrics_mount_extras"
+            mount_extras.write_program(
+                extras, sys.executable, mount_driver.REAL_MOUNT, polar_nan=bool(faults.polar_nan)
+            )
+            self.mount_extra_programs = [extras]
 
     @property
     def mount_device(self) -> str:
@@ -1188,11 +1223,41 @@ class SimulatedObservatory:
         """
         port = choose_free_port()
         bus_address = os.environ.get("DBUS_SESSION_BUS_ADDRESS") or f"unix:path=/run/user/{os.getuid()}/bus"
-        telescope_ssh.write_server(self.root, self.standin_home, port, self.phd2_port, bus_address)
+        phd2_port, clock_bin = self.phd2_port, None
+        seconds = self._faults().clock_s
+        if seconds:
+            phd2_port = self._start_clock_relay(seconds)
+            clock_bin = clock_fault.write_date_program(telescope_ssh.ssh_folder(self.root) / "clock", seconds)
+        telescope_ssh.write_server(self.root, self.standin_home, port, phd2_port, bus_address, clock_bin)
         telescope_ssh.link_ekos_folders(self.standin_home, self.kstars_home)
         self._launch("ssh", telescope_ssh.server_command(self.root), "telescope_ssh.log")
         self._wait_listening((port,))
         telescope_ssh.write_client(self.root, port, self.bin_directory / "ssh")
+
+    def _start_clock_relay(self, seconds: float) -> int:
+        """Put a wrong clock between the app and PHD2.
+
+        See `simulator.clock_fault`. The world's settings then name the
+        relay's port as PHD2's.
+
+        Parameters
+        ----------
+        seconds : `float`
+            How far the telescope computer's clock is ahead.
+
+        Returns
+        -------
+        port : `int`
+            The relay's port.
+        """
+        port = choose_free_port()
+        command = [sys.executable, "-m", "simulator.clock_fault", "--listen", str(port)]
+        self._launch("clock", [*command, "--target", str(self.phd2_port), "--seconds", str(seconds)])
+        self._wait_listening((port,))
+        text = self.config_path.read_text(encoding="utf-8")
+        changed = _set_key(text, "Observatory.Guiding", "phd2_port", json.dumps(str(port)))
+        self.config_path.write_text(changed, encoding="utf-8")
+        return port
 
     def _choose_start_target(self) -> None:
         """Start on a library target that is up (`library_copy.start_target`).

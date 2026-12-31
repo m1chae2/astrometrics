@@ -564,7 +564,7 @@ def _set_state(stored: StoredObservation, status: str) -> None:
     stored : `StoredObservation`
         The observation, changed in place.
     status : `str`
-        ``"planned"``, ``"dismissed"`` or ``"suggested"``.
+        ``"planned"``, ``"dismissed"``, ``"suggested"`` or ``"complete"``.
 
     Raises
     ------
@@ -572,11 +572,20 @@ def _set_state(stored: StoredObservation, status: str) -> None:
         If the status is one the library works out.
     ConflictError
         If a plan that was never a waiting suggestion is dismissed or
-        brought back.
+        brought back, or one on no night's schedule is marked complete.
     """
+    if status == "complete":
+        if stored.state != "planned" or stored.night is None:
+            raise ConflictError(
+                "Only an observation on a night's schedule can be finished.",
+                details={"observation_id": stored.id},
+            )
+        stored.finished_at = stored.finished_at or datetime.now(UTC)
+        return
     if status not in ("planned", "dismissed", "suggested"):
         raise InvalidArgumentError(
-            'status takes "planned", "dismissed" or "suggested". The others follow from the frames.',
+            'status takes "planned", "dismissed", "suggested" or "complete". The others follow from the '
+            "frames.",
             details={"status": status},
         )
     if status == stored.state:
@@ -635,7 +644,9 @@ def update_observation(
             details={"observation_id": observation.id},
         )
 
-    refuse_change_of_tonight(context, [observation.id])
+    # Marking one finished changes nothing the telescope was sent.
+    if changes != {"status": "complete"}:
+        refuse_change_of_tonight(context, [observation.id])
     if current is not None and ("exposures" in changes or "timing_at" in changes):
         wanted = {name: changes[name] for name in ("exposures", "timing", "timing_at") if name in changes}
         if wanted.get("exposures", ()) is None:

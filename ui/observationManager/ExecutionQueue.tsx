@@ -24,7 +24,8 @@ import { useAstrometrics } from '../common/context/AstrometricsContext';
 import { tellRefusal } from '../common/utils/sessionFailures';
 import { ConfirmDialog } from '../common/components/ConfirmDialog';
 import {
-    beginImagingSession, pauseImagingSession, skipImagingTarget, stopImagingSession,
+    beginImagingSession, finishObservation, pauseImagingSession, skipImagingTarget, stopImagingSession,
+    takeSessionDarks,
 } from '../common/services/sequencerService';
 import '../common/styles/panels.css';
 import './executionQueue.css';
@@ -141,7 +142,8 @@ export const ExecutionQueue: React.FC<Props> = ({
     /** The button whose question is open, or null. */
     const [asking, setAsking] = useState<'skip' | 'stop' | null>(null);
     const { session = null } = useAstrometrics();
-    const can = session?.can ?? { start: false, pause: false, skip: false, stop: true, park: true };
+    const can = session?.can
+        ?? { start: false, pause: false, skip: false, stop: true, park: true, take_darks: false };
     /** While a session runs or is paused, tonight's order and exposures cannot change. */
     const isLocked = !!session?.controls_locked;
     /** The target shown when Next target was pressed, so a late confirm cannot end another one. */
@@ -439,6 +441,8 @@ export const ExecutionQueue: React.FC<Props> = ({
                 message="The picture being taken ends now. Pictures not yet taken stay planned."
                 confirmLabel="Stop"
                 cancelLabel="Keep imaging"
+                alternativeLabel={can.take_darks ? 'Stop and Take Darks' : undefined}
+                onAlternative={() => send(takeSessionDarks, 'Could not stop')}
                 onConfirm={() => send(() => stopImagingSession(false), 'Could not stop')}
                 onCancel={() => setAsking(null)}
             />
@@ -482,6 +486,8 @@ export const ExecutionQueue: React.FC<Props> = ({
                             live={item.id === liveId ? session : null}
                             isCurrent={item.id === liveId}
                             onRemove={onRemove}
+                            onFinish={(id) => send(() => finishObservation(id), 'Could not finish')}
+                            canEndCurrent={can.skip}
                             onEdit={() => onEdit(item)}
                             onEditRow={onEditRow ? (index) => onEditRow(item, index) : undefined}
                             editingIndex={editingRow?.id === item.id ? editingRow.index : null}

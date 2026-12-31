@@ -674,6 +674,7 @@ data class SessionActions(
     val skip: Boolean,
     val stop: Boolean,
     val park: Boolean,
+    @SerialName("take_darks") val takeDarks: Boolean,
 )
 
 /** The row of the plan being taken. */
@@ -697,6 +698,7 @@ data class SessionState(
     @SerialName("next_target_name") val nextTargetName: String?,
     val message: String?,
     val failed: Boolean,
+    val refused: Boolean,
     @SerialName("step_label") val stepLabel: String?,
     @SerialName("step_is_held") val stepIsHeld: Boolean,
     val since: String,
@@ -781,6 +783,8 @@ data class StackingStart(
     @SerialName("job_id") val jobId: String,
     @SerialName("expected_output") val expectedOutput: String,
     @SerialName("log_file") val logFile: String,
+    /** The job of the spectra, when the Luminance is stacked first in ``job_id``. */
+    @SerialName("spectra_job_id") val spectraJobId: String? = null,
 )
 
 /** Why the library suggests an observation. */
@@ -906,7 +910,6 @@ data class TelescopeStatus(
     val humidity: String? = null,
     @SerialName("tracking_status") val trackingStatus: String,
     @SerialName("connection_status") val connectionStatus: String,
-    val parked: Boolean? = null,
     @SerialName("track_mode") val trackMode: String? = null,
     @SerialName("pier_side") val pierSide: String? = null,
     @SerialName("target_name") val targetName: String? = null,
@@ -955,6 +958,7 @@ data class ViewerImage(
     val headers: List<Map<String, String>>,
     val path: String?,
     @SerialName("stretch_parameters") val stretchParameters: Map<String, Double>?,
+    @SerialName("tonight_until") val tonightUntil: String?,
 )
 
 /** The weather at one moment, as the equipment reported it. */

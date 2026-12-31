@@ -133,7 +133,8 @@ export const ObservatoryManager: React.FC = () => {
     const controlPanel = (
         <ControlPanel
             isTracking={trackingStatus === 'Tracking'}
-            isParked={trackingStatus === 'Parked'}
+            // Parked at the wrong place is neither parked nor unparked.
+            isParked={trackingStatus === 'Parked elsewhere' ? null : trackingStatus === 'Parked'}
             onStartMove={handlers.onStartMove}
             onStopMove={handlers.onStopMove}
             onSetSlewRate={handlers.onSetSlewRate}

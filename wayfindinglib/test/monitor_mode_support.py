@@ -101,6 +101,9 @@ COMMAND_DRIVER_METHODS = frozenset({
     "expose",
     "capture_picture",
     "abort_exposure",
+    "set_temperature",
+    "set_ramp_slope",
+    "set_cooler",
     "move_relative",
     "set_position",
     "open",
@@ -129,6 +132,7 @@ SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
     "observatory_imaging_refocus": {},
     "observatory_imaging_set_filter": {"filter": "L"},
     "observatory_imaging_stop": {},
+    "observatory_imaging_warm_camera": {},
     "observatory_mount_stop": {},
     "observatory_mount_move": {"direction": "north"},
     "observatory_mount_park": {},
@@ -143,6 +147,9 @@ SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
         "plan": ObservationSchedule(id="night", night="2026-12-22", configuration_id="", status="planned")
     },
     "observatory_stop": {},
+    "observatory_take_darks": {
+        "plan": ObservationSchedule(id="night", night="2026-12-22", configuration_id="", status="planned")
+    },
 }
 """Sample arguments for each command a test calls."""
 
@@ -219,7 +226,8 @@ def resolve_tool(wayfinder: Any, tool_name: str) -> Any:
     KeyError
         If the name matches no child of `observatory`.
     """
-    if tool_name in ("observatory_start", "observatory_pause", "observatory_skip", "observatory_stop"):
+    on_the_root = ("start", "pause", "skip", "stop", "take_darks")
+    if tool_name.removeprefix("observatory_") in on_the_root:
         return getattr(wayfinder.observatory, tool_name.removeprefix("observatory_"))
     for child in CHILD_PREFIXES:
         prefix = f"observatory_{child}_"
@@ -334,7 +342,6 @@ class RecordingDrivers:
         self.indi_session.set_property.return_value = True
         self.indi_session.status = {}
         self.indi_session.get_device_names.return_value = []
-        self.indi_session.get_polar_alignment_status.return_value = {"status": "idle"}
         self.indi_session.get_weather_readings.return_value = {}
         self._previous = {name: getattr(context, name) for name in self.REPLACED_ATTRIBUTES}
         self.context._mount_driver = self.drivers["mount"]

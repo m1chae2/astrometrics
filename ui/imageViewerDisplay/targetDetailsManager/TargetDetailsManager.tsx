@@ -11,6 +11,7 @@ import { ListActions } from '../../common/components/ListActions';
 import type { KindLink, StackTransfer } from '../../common/types/backendTypes';
 import '../../common/styles/panels.css';
 import { Button } from '../../common/components/Button';
+import { formatTotalExposure } from '../../common/utils/totalTime';
 
 /**
  * Props for the TargetDetailsManager component.
@@ -213,13 +214,7 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
       exptimeSec = typeof exp === 'number' ? exp : parseFloat(String(exp)) || 0;
     }
 
-    if (exptimeSec >= 3600) {
-      setExpTime(`${(exptimeSec / 3600).toFixed(1)}h`);
-    } else if (exptimeSec >= 60) {
-      setExpTime(`${(exptimeSec / 60).toFixed(0)}m`);
-    } else {
-      setExpTime(`${exptimeSec}s`);
-    }
+    setExpTime(formatTotalExposure(exptimeSec));
 
     try {
       cacheRef.current.set(selectedTarget || '', obj);

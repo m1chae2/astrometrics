@@ -29,7 +29,6 @@ import { FovOverlay } from '../layers/FovOverlay';
 import { TelescopeOverlay } from '../layers/TelescopeOverlay';
 import { CompassOverlay } from '../layers/CompassOverlay';
 import { ConstellationOverlay } from '../layers/ConstellationOverlay';
-import { AlignmentOverlay } from '../layers/AlignmentOverlay';
 import { FramingOverlay, FramingPanelCorners } from '../layers/FramingOverlay';
 import { StackPictureOverlay } from '../layers/StackPictureOverlay';
 import type { StackPictureLayerInput } from '../layers/overlayTypes';
@@ -80,20 +79,12 @@ interface Props {
   constellationLines: ConstellationLineSegment[];
   /** Show telescope pointing crosshair overlay. */
   showTelescope: boolean;
-  /** Mark where the chosen night pointed the telescope. A marker can be clicked to open its card. */
-  showSyncMarkers?: boolean;
   /** Where the Sun stands around the shown time, a day apart; no Sun is drawn when absent. */
   sunPlaces?: import('../../common/types/backendTypes').SunPlace[];
   /** Show the site's keep-out zones. */
   showKeepOutZones?: boolean;
   /** The backend's sky map: blocked, thin and unknown cells, and the skyline scan. */
   skylineMap?: import('../hooks/useSkylineMap').SkylineView | null;
-  /** Plate solves grouped by target (from the library) to project onto the celestial sphere. */
-  alignmentTargets?: import('../../common/types/planetariumTypes').PlacedAlignment[];
-  /** Polar Alignment Assistant (PAA) status and coordinates. */
-  polarAlignment?: import('../../common/types/backendTypes').PolarAlignmentStatus | null;
-  /** Selected historical session identifier being reviewed. */
-  selectedSessionId?: string | null;
   /** Active simulation date (from Date & Time modal or simulation clock). */
   simulationDate?: Date;
   /** Current field of view in degrees. */
@@ -197,13 +188,9 @@ export const CelestialSkyMap: React.FC<Props> = ({
   showConstellations,
   constellationLines,
   showTelescope,
-  showSyncMarkers = false,
   showKeepOutZones = false,
   skylineMap,
   sunPlaces,
-  alignmentTargets,
-  polarAlignment,
-  selectedSessionId,
   simulationDate,
   fov,
   onFOVChange,
@@ -278,7 +265,6 @@ export const CelestialSkyMap: React.FC<Props> = ({
     new ConstellationOverlay(),
     new CompassOverlay(),
     new TargetOverlay(),
-    new AlignmentOverlay(),
     starRenderMode === 'webgl' ? new StarSelectionOverlay() : new StarOverlay(),
     new FovOverlay(),
     new FramingOverlay(),
@@ -827,14 +813,10 @@ export const CelestialSkyMap: React.FC<Props> = ({
         telescopeConnected: telescopeConnectedRef.current,
         telescopeRa: telescopeRaRef.current,
         telescopeDec: telescopeDecRef.current,
-        showSyncMarkers,
-        alignmentTargets,
         showKeepOutZones: hasSite && showKeepOutZones,
         skylineMap,
         sunPlaces,
         timeMs: (simulationDateRef.current?.getTime() ?? Date.now()) + getOffsetMinutesAt(performance.now()) * 60_000,
-        polarAlignment: hasSite ? polarAlignment : null,
-        selectedSessionId,
         framingPanels,
         stackPictures,
         sensorFovWidthDeg: sensorFovWidthDegRef.current,
@@ -905,7 +887,6 @@ export const CelestialSkyMap: React.FC<Props> = ({
     sources, targets, detectedGalaxies, showStars, showFOV,
     showEnvironment, showGrid, showMyStars, showTelescope, selectedTargetId,
     showConstellations, constellationLines,
-    showSyncMarkers, alignmentTargets, polarAlignment, selectedSessionId,
     showKeepOutZones, skylineMap, sunPlaces,
     framingPanels,
     stackPictures, stackPicturesVersion,
@@ -918,7 +899,6 @@ export const CelestialSkyMap: React.FC<Props> = ({
     clickX: x,
     clickY: y,
     sources, targets, showStars, showMyStars, showEnvironment: hasSite && showEnvironment,
-    showSyncMarkers, alignmentTargets,
     canvasWidth: rect.width, canvasHeight: rect.height,
     fov: localFOVRef.current,
     centerAlt: centerAltRef.current,

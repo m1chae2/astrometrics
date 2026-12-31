@@ -25,6 +25,7 @@ import pytest
 
 from simulator import mount_driver
 from simulator.errors import GuardError
+from simulator.mount_pointing import SMALLEST_STEP_COUNT
 from simulator.observatory import (
     choose_free_port,
     indi_home,
@@ -216,7 +217,9 @@ def write_settings(root: Path, port: int) -> Path:
 
 
 @contextmanager
-def running_real_mount(root: Path) -> Generator[int]:
+def running_real_mount(
+    root: Path, drivers: tuple[str, ...] = (), cameras: tuple[str, ...] = ()
+) -> Generator[int]:
     """Run the real mount's driver on simulated motors, with a site.
 
     The driver never gets another serial port than that of the motors played
@@ -226,6 +229,10 @@ def running_real_mount(root: Path) -> Generator[int]:
     ----------
     root : `pathlib.Path`
         A temporary folder.
+    drivers : `tuple` [`str`, ...], optional
+        More drivers for the server: INDI simulators, or the simulator's own.
+    cameras : `tuple` [`str`, ...], optional
+        Camera devices that are told the mount's name before they start.
 
     Yields
     ------
@@ -243,10 +250,11 @@ def running_real_mount(root: Path) -> Generator[int]:
     port = choose_free_port()
     refuse_guarded_port(port)
     (indi_home(root) / ".indi").mkdir(parents=True)
+    mount_driver.tell_cameras(indi_home(root) / ".indi", mount_driver.REAL_MOUNT, cameras)
     link = mount_driver.motor_port(root)
     commands = [
         mount_driver.motor_command(root, sys.executable),
-        ["indiserver", "-p", str(port), "-u", indi_socket_name(root), str(program)],
+        ["indiserver", "-p", str(port), "-u", indi_socket_name(root), str(program), *drivers],
     ]
     running = []
     try:
@@ -264,7 +272,12 @@ def running_real_mount(root: Path) -> Generator[int]:
         _wait(lambda: read_property(port, name) == str(link), "The driver has another serial port.")
         set_property(port, f"{mount_driver.REAL_MOUNT}.CONNECTION.CONNECT=On")
         name = f"{mount_driver.REAL_MOUNT}.CURRENTSTEPPERS.RAStepsCurrent"
-        _wait(lambda: bool(read_property(port, name)), "The driver did not connect to the motors.")
+        # Just after it connects, the driver shows made-up counts, and a slew
+        # sent then goes the wrong way.
+        _wait(
+            lambda: float(read_property(port, name) or 0.0) > SMALLEST_STEP_COUNT,
+            "The driver did not connect to the motors.",
+        )
         moment = f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%S}"
         set_property(port, f"{mount_driver.REAL_MOUNT}.TIME_UTC.UTC;OFFSET={moment};-7")
         set_property(port, f"{mount_driver.REAL_MOUNT}.GEOGRAPHIC_COORD.LAT;LONG;ELEV=40;255;1500")

@@ -24,7 +24,6 @@ vi.mock('../context/ImageProcessingContext', () => ({
 vi.mock('../hooks/useGroupedFrameStats', () => ({ useGroupedFrameStats: () => ({ groups: [] }) }));
 vi.mock('../components/StackedImagePanel', () => ({ StackedImagePanel: () => null }));
 vi.mock('../components/StarShapesSummary', () => ({ StarShapesSummary: () => null }));
-vi.mock('../components/CalibrationLine', () => ({ CalibrationLine: () => null }));
 vi.mock('../imageDetailsManager/ImageDetailsManager', () => ({
     ImageDetailsManager: (props: { onProcess?: () => void }) => <button onClick={props.onProcess}>Stack Frames</button>,
 }));

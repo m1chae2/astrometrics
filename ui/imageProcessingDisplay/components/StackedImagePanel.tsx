@@ -8,6 +8,7 @@ import React, { useEffect, useState } from 'react';
 import { fetchTargetFrameHeader } from '../../common/services/targetService';
 import { StackSummaryPanel } from './StackSummaryPanel';
 import { Button } from '../../common/components/Button';
+import { DetailRow } from '../../common/components/DetailList';
 import { PopoverSelect } from '../../common/components/PopoverSelect';
 import type { ListedStack } from '../../common/types/backendTypes';
 import { stackChoiceOptions } from '../utils/stackChoices';
@@ -79,11 +80,9 @@ const useStackHeaderInfo = (stackPath: string | undefined, targetId: string | nu
 };
 
 /**
- * Component to display information about the stack in use. An image stack gets the Final Stack
- * block with its total exposure, plate scale, rotation and summary. A spectrum gets the Spectral
- * Stack block with its own total exposure and summary, and the plate scale and rotation only when
- * its own header holds a plate solution. The integration goal comes last because it is about the
- * whole target. Values come from the stack's own FITS header.
+ * The block of the stack in use, an image or a spectrum: one list of the chooser, the file with its
+ * buttons, the plate scale and rotation (only when the stack's own header holds a plate solution),
+ * and the stack's details below. The exposure and plate values come from the stack's own FITS header.
  */
 export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
     stack,
@@ -95,138 +94,51 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
     stacks = [],
     onChooseStack,
 }) => {
-    const path = stack && !stack.is_spectrum ? stack.stacked_image : '';
-    const spectralPath = stack?.is_spectrum ? stack.stacked_image : '';
-    const finalHeader = useStackHeaderInfo(path, targetId);
-    const spectralHeader = useStackHeaderInfo(spectralPath, targetId);
-
-    const formatExposure = (seconds: number) => {
-        if (seconds >= 3600) {
-            const hours = seconds / 3600;
-            return `${hours.toFixed(1)}h`;
-        }
-        if (seconds >= 60) {
-            const mins = seconds / 60;
-            return `${mins.toFixed(0)}m`;
-        }
-        return `${seconds.toFixed(0)}s`;
-    };
-
-    /**
-     * Renders a row for a stacked FITS item.
-     *
-     * @param imagePath System file path of the stacked frame.
-     * @param label Human-readable label (e.g., Final Stack, Spectral Stack).
-     */
-    const renderItem = (imagePath: string, label: string) => {
-        if (!imagePath) return null;
-        const filename = imagePath.split(/[/\\]/).pop() || imagePath;
-        const isViewing = selectedFile === imagePath;
-
-        return (
-            <div className={`stacked-image-panel__row ${isViewing ? 'stacked-image-panel__row--active' : ''}`} key={label}>
-                <div className="stacked-image-panel__info">
-                    <span className="stacked-image-panel__label">{label}:</span>
-                    <span className="stacked-image-panel__value">{filename}</span>
-                </div>
-                <div className="stacked-image-panel__actions">
-                    {onShowHeader && (
-                        <Button
-                            variant="secondary"
-                            size="small"
-                            onClick={() => onShowHeader(imagePath)}
-                        >
-                            Header Info
-                        </Button>
-                    )}
-                    <Button
-                        variant="primary"
-                        size="small"
-                        active={isViewing}
-                        onClick={() => onView(imagePath)}
-                    >
-                        {isViewing ? 'Viewing' : 'View'}
-                    </Button>
-                </div>
-            </div>
-        );
-    };
-
-    /**
-     * Renders the Total Exposure line of one stack.
-     *
-     * @param seconds Exposure time in seconds, or null to leave the line out.
-     * @param testId Test id of the line.
-     */
-    const renderExposure = (seconds: number | null, testId: string) => {
-        if (seconds === null || seconds <= 0) return null;
-        return (
-            <div className="stacked-image-panel__total" data-testid={testId}>
-                <span className="stacked-image-panel__label">Total Exposure:</span>
-                <span className="stacked-image-panel__exposure-value">{formatExposure(seconds)}</span>
-            </div>
-        );
-    };
-
-    /**
-     * Renders the Plate Scale and Rotation lines of one stack's plate solution.
-     *
-     * @param geometry Plate geometry from that stack's own header, or null to leave the lines out.
-     * @param idPrefix Prefix of the test ids.
-     */
-    const renderPlateRows = (geometry: PlateGeometry | null, idPrefix: string) => {
-        if (!geometry) return null;
-        return (
-            <>
-                <div className="stacked-image-panel__total" data-testid={`${idPrefix}-plate-scale`}>
-                    <span className="stacked-image-panel__label">Plate Scale:</span>
-                    <span
-                        className="stacked-image-panel__exposure-value"
-                    >
-                        {formatPlateScale(geometry)}
-                    </span>
-                </div>
-                <div className="stacked-image-panel__total" data-testid={`${idPrefix}-plate-rotation`}>
-                    <span className="stacked-image-panel__label">Rotation:</span>
-                    <span
-                        className="stacked-image-panel__exposure-value"
-                    >
-                        {formatRotation(geometry)}
-                    </span>
-                </div>
-            </>
-        );
-    };
-
+    const stackPath = stack?.stacked_image ?? '';
+    const header = useStackHeaderInfo(stackPath || undefined, targetId);
+    const filename = stackPath.split(/[/\\]/).pop() || stackPath;
+    const isViewing = selectedFile === stackPath;
     // The picker is shown only when there is more than one stack to choose from.
     const showPicker = stacks.length > 1 && Boolean(onChooseStack);
 
-    // One tree for every case. The slots keep their positions, so the depth
-    // goal row is not unmounted and mounted again when a stack path arrives.
+    if (!stack) return null;
     return (
         <div className="stacked-image-panel-container">
-            {showPicker ? (
-                <div className="stacked-image-panel__row" data-testid="stack-choice-row">
-                    <div className="stacked-image-panel__info">
-                        <span className="stacked-image-panel__label">Stack:</span>
+            <StackSummaryPanel targetId={targetId} stackPath={stackPath} kind={stack.is_spectrum ? 'spectral' : 'imaging'}
+                refreshKey={stackRefreshKey} exposureS={header.exposure}>
+                {showPicker && (
+                    <DetailRow label="Stack" data-testid="stack-choice-row">
                         <PopoverSelect
                             label="Stack to show"
                             options={stackChoiceOptions(stacks)}
-                            selectedId={stack?.stacked_image ?? null}
+                            selectedId={stackPath}
                             onSelect={(id) => { if (id && onChooseStack) onChooseStack(id); }}
                             size="compact"
                         />
+                    </DetailRow>
+                )}
+                <DetailRow label="File">
+                    <div className="stack-summary__file">
+                        <span className="stack-summary__file-name">{filename}</span>
+                        <span className="stacked-image-panel__actions">
+                            {onShowHeader && (
+                                <Button variant="secondary" size="small" onClick={() => onShowHeader(stackPath)}>
+                                    Header Info
+                                </Button>
+                            )}
+                            <Button variant="primary" size="small" active={isViewing} onClick={() => onView(stackPath)}>
+                                {isViewing ? 'Viewing' : 'View'}
+                            </Button>
+                        </span>
                     </div>
-                </div>
-            ) : null}
-            {renderItem(path, "Final Stack")}
-            {path ? renderExposure(finalHeader.exposure, 'final-exposure') : null}
-            {path ? renderPlateRows(finalHeader.geometry, 'final') : null}
-            {path ? <StackSummaryPanel targetId={targetId} stackPath={path} kind="imaging" refreshKey={stackRefreshKey} /> : null}
-            {renderItem(spectralPath || "", "Spectral Stack")}
-            {spectralPath ? renderExposure(spectralHeader.exposure, 'spectral-exposure') : null}
-            {spectralPath ? renderPlateRows(spectralHeader.geometry, 'spectral') : null}
-            {spectralPath ? <StackSummaryPanel targetId={targetId} stackPath={spectralPath} kind="spectral" refreshKey={stackRefreshKey} /> : null}
+                </DetailRow>
+                {header.geometry && (
+                    <>
+                        <DetailRow label="Plate scale" data-testid="stack-plate-scale">{formatPlateScale(header.geometry)}</DetailRow>
+                        <DetailRow label="Rotation" data-testid="stack-plate-rotation">{formatRotation(header.geometry)}</DetailRow>
+                    </>
+                )}
+            </StackSummaryPanel>
         </div>
     );
 };

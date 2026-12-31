@@ -5,8 +5,7 @@
 
 import { PlanetariumSource, PlanetariumTarget, ConstellationLineSegment, StackSkyPicture } from '../../common/types/planetariumTypes';
 import type { FramingPanelCorners } from './FramingOverlay';
-import { PolarAlignmentStatus, SunPlace } from '../../common/types/backendTypes';
-import type { PlacedAlignment } from '../../common/types/planetariumTypes';
+import { SunPlace } from '../../common/types/backendTypes';
 import type { SkylineView } from '../hooks/useSkylineMap';
 import type { SkyCap, UnitVector } from '../utils/viewCull';
 
@@ -61,14 +60,6 @@ export interface ProjectionContext {
   telescopeRa?: number | null;
   telescopeDec?: number | null;
   showTelescope?: boolean;
-  /** Mark where the telescope pointed, when "Sync Markers" is chosen under Layers. */
-  showSyncMarkers?: boolean;
-  /** Plate solves grouped by target, with tracking statistics from the library. */
-  alignmentTargets?: PlacedAlignment[];
-  /** Polar Alignment Assistant (PAA) status and coordinates. */
-  polarAlignment?: PolarAlignmentStatus | null;
-  /** Selected historical session identifier being reviewed. */
-  selectedSessionId?: string | null;
   /** Sensor FOV width in degrees from active equipment configuration. */
   sensorFovWidthDeg?: number;
   /** Sensor FOV height in degrees from active equipment configuration. */

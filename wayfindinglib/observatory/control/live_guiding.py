@@ -25,7 +25,9 @@ import statistics
 import threading
 import time
 from collections import deque
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+from pydantic import Field
 
 from astrometricslib.parameters import (
     EquipmentKind,
@@ -39,7 +41,12 @@ from astrometricslib.parameters import (
 )
 from wayfindinglib.drivers.guide_pulses import rms_arcsec
 from wayfindinglib.drivers.phd2.phd2_events import SettlingSample
-from wayfindinglib.models.session.telemetry import GuidingSample, GuidingStats, LiveGuidingStatus
+from wayfindinglib.models.session.telemetry import (
+    GuidingSample,
+    GuidingSampleSource,
+    GuidingStats,
+    LiveGuidingStatus,
+)
 from wayfindinglib.observatory.control import hardware_operations
 
 if TYPE_CHECKING:
@@ -92,6 +99,9 @@ class _LiveStatus(LiveGuidingStatus):
     state: str | None = None
     """``"calibrating"``, ``"settling"``, ``"guiding"``, ``"lost"``, or `None`
     when it does not guide or that is not known."""
+    warnings: list[dict[str, Any]] = Field(default_factory=list)
+    """What the guider warns about: ``code``, its own ``text`` and ``since``
+    (Unix seconds) of each."""
 
 
 class LiveGuidingMonitor:
@@ -104,10 +114,14 @@ class LiveGuidingMonitor:
         self._unrecorded: deque[tuple[GuidingSample, str | None]] = deque(maxlen=UNRECORDED_LIMIT)
         self._stats = GuidingStats()
         self._run_start = -math.inf
+        # When PHD2's newest sample came here. Its own time is that of the
+        # telescope computer, whose clock can be wrong.
+        self._came_at: float | None = None
         self.exposure_s = 1.0
         # What the guider says it does: "" for not guiding, `None` when it
         # says nothing.
         self.guider_state: str | None = None
+        self.guider_warnings: list[dict[str, Any]] = []
 
     def add(self, samples: list[GuidingSample]) -> None:
         """Add new samples and update the running error.
@@ -183,6 +197,7 @@ class LiveGuidingMonitor:
         """
         self.add(samples)
         with self._lock:
+            self._came_at = time.time() if source == GuidingSampleSource.PHD2_LIVE.value else None
             self._unrecorded.extend((sample, source) for sample in samples)
 
     def take_unrecorded(self) -> list[tuple[GuidingSample, str | None]]:
@@ -219,12 +234,18 @@ class LiveGuidingMonitor:
         with self._lock:
             history = list(self._history)
             stats = self._stats.model_copy()
-        recent = bool(history) and now - history[-1].time < resolve_parameter(ACTIVE_WINDOW_SECONDS).value
+            came_at = self._came_at
+        # PHD2's samples are aged by when they came.
+        recent = bool(history) and (
+            now - (history[-1].time if came_at is None else came_at)
+            < resolve_parameter(ACTIVE_WINDOW_SECONDS).value
+        )
         state = self.guider_state
         if state is None and recent:
             state = "guiding"
         return _LiveStatus(
             state=state or None,
+            warnings=list(self.guider_warnings),
             is_guiding=recent,
             stats=stats,
             history=history,
@@ -248,6 +269,8 @@ def poll(context: ControlContext) -> None:
     reading = hardware_operations._run_sync(driver.read_samples())
     ask_state = getattr(driver, "guiding_state", None)
     monitor.guider_state = None if ask_state is None else ask_state()
+    ask_warnings = getattr(driver, "guider_warnings", None)
+    monitor.guider_warnings = [] if ask_warnings is None else ask_warnings()
     if reading.samples:
         monitor.add_external(reading.samples, reading.source.value if reading.source else None)
 

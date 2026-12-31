@@ -746,6 +746,18 @@ def test_a_park_is_over_when_the_motors_stand_at_its_position(mount: support.Mad
     assert mount.gate.park_state(support.MOUNT) == "moved_away"
 
 
+def test_counts_the_driver_has_not_read_yet_prove_nothing(mount: support.MadeUpMount) -> None:
+    """Just after it connects, an EQMod driver shows 0 or 1 for its counts."""
+    mount.track(False)
+    report_steps(mount, -45.0, 40.0)
+    mount.report("TELESCOPE_PARK", {"PARK": True, "UNPARK": False})
+    assert mount.gate.stands_at_park(support.MOUNT) is False
+    mount.report("CURRENTSTEPPERS", {"RAStepsCurrent": 0.0, "DEStepsCurrent": 1.0})
+
+    assert mount.gate.stands_at_park(support.MOUNT) is None
+    assert mount.gate.park_state(support.MOUNT) == "parked"
+
+
 def test_a_position_reported_after_a_refused_command_counts(mount: support.MadeUpMount) -> None:
     """The driver keeps the mark "alert" while it goes on reporting."""
     ra_hours = support.right_ascension(-3.0)
@@ -951,6 +963,18 @@ def test_the_roof_closes_only_on_a_parked_mount(mount: support.MadeUpMount, writ
     assert refusal_of(mount, write)["reason"] == "mount_not_parked"
     mount.report("TELESCOPE_PARK", {"PARK": True, "UNPARK": False})
     mount.gate.check(write)
+
+
+def test_the_roof_stays_open_over_a_mount_parked_at_the_wrong_place(mount: support.MadeUpMount) -> None:
+    """The driver says parked, and the motors stand somewhere else."""
+    close = support.switch("DOME_SHUTTER", "SHUTTER_CLOSE", "SHUTTER_OPEN", device=support.DOME)
+    mount.track(False)
+    report_steps(mount, -45.0, 40.0)
+    mount.report("TELESCOPE_PARK", {"PARK": True, "UNPARK": False})
+
+    assert refusal_of(mount, close)["reason"] == "mount_not_parked"
+    report_steps(mount, -90.3, 90.2)
+    mount.gate.check(close)
 
 
 @pytest.mark.parametrize(

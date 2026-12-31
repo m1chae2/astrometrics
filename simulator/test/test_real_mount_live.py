@@ -146,7 +146,7 @@ def test_the_mount_parks_at_its_step_count_from_anywhere(
     assert ready.altitude() == pytest.approx(40.0, abs=0.2)
     assert min(altitudes(ready.listener.positions[start:])) > FLOOR
     shown = ready.wayfinder.observatory.get_status(parts=["mount"]).mount
-    assert shown.parked is True
+    assert shown.tracking_status == "Parked"
     mount.unpark()
     wait_until(lambda: ready.switch("TELESCOPE_PARK")["UNPARK"], 5.0)
     assert not ready.switch("TELESCOPE_TRACK_STATE")["TRACK_ON"]
@@ -303,7 +303,7 @@ def test_stop_ends_a_park(ready: World) -> None:
     before = steps(ready)
     time.sleep(2.0)
     assert steps(ready) == pytest.approx(before, abs=20)
-    assert ready.wayfinder.observatory.get_status(parts=["mount"]).mount.parked is False
+    assert ready.wayfinder.observatory.get_status(parts=["mount"]).mount.tracking_status != "Parked"
     ready.slew(-3.0, 40.0)
 
 

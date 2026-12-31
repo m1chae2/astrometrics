@@ -602,32 +602,37 @@ _GATE_CHECKS: tuple[CheckSpec, ...] = (
     CheckSpec(
         STACKING_GATE_CALIBRATION_FRAME_COUNT,
         "count",
-        "Whether every master calibration frame was built from enough frames.",
+        "Whether every master calibration frame the stacked lights could use was built from enough frames.",
         (SubjectLevel.STACK,),
+        definition_version=2,
     ),
     CheckSpec(
         STACKING_GATE_DARK_LEVEL,
         "",
-        "Whether the dark frames sat at the bias level of their own setting.",
+        "Whether the darks of the stacked lights sat at the bias level of their own setting.",
         (SubjectLevel.STACK,),
+        definition_version=2,
     ),
     CheckSpec(
         STACKING_GATE_DARK_NOISE,
         "",
-        "Whether the dark frames were no quieter than the camera's read noise.",
+        "Whether the darks of the stacked lights were no quieter than the camera's read noise.",
         (SubjectLevel.STACK,),
+        definition_version=2,
     ),
     CheckSpec(
         STACKING_GATE_DARK_ZERO_PIXEL_FRACTION,
         "fraction",
-        "Whether the dark frames were cut off at zero.",
+        "Whether the darks of the stacked lights were cut off at zero.",
         (SubjectLevel.STACK,),
+        definition_version=2,
     ),
     CheckSpec(
         STACKING_GATE_DARK_LIGHT_LEAK,
         "",
-        "Whether light reached the sensor while the dark frames were taken.",
+        "Whether light reached the sensor while the darks of the stacked lights were taken.",
         (SubjectLevel.STACK,),
+        definition_version=2,
     ),
     CheckSpec(
         STACKING_GATE_BIAS_LEVEL,
@@ -650,14 +655,16 @@ _GATE_CHECKS: tuple[CheckSpec, ...] = (
     CheckSpec(
         STACKING_GATE_DARK_MISSING,
         "count",
-        "Whether every light frame had a dark at its exposure.",
+        "Whether every light frame in the stack had a dark at its exposure.",
         (SubjectLevel.STACK,),
+        definition_version=2,
     ),
     CheckSpec(
         STACKING_GATE_LIGHT_TEMPERATURE_SPREAD,
         "degC",
-        "Whether the lights of one exposure were taken within the temperature a dark can match.",
+        "Whether the stacked lights of one exposure were taken within the temperature a dark can match.",
         (SubjectLevel.STACK,),
+        definition_version=2,
     ),
     CheckSpec(
         STACKING_GATE_EXPOSURE_GROUP_LINEARITY,
@@ -674,8 +681,9 @@ _GATE_CHECKS: tuple[CheckSpec, ...] = (
     CheckSpec(
         STACKING_GATE_RAW_FRAME_CLIPPING,
         "fraction",
-        "Whether the raw frames were clipped at zero.",
+        "Whether the raw frames of the exposure lengths in the stack were clipped at zero.",
         (SubjectLevel.STACK,),
+        definition_version=2,
     ),
     CheckSpec(
         STACKING_GATE_BRIGHTEST_STAR_CLIPPING,

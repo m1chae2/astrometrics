@@ -16,12 +16,13 @@ frame and stays. With variances relative to today's random part::
 
 With no floor and the same sky, four times the exposure halves the noise.
 
-**When is more time worth it?** `hour_still_helps` owns the rule: while one
-more hour of exposure makes faint stars at least `WORTH_IT_HOUR_GAIN` clearer,
-that is, the noise before the hour over the noise after it is at least that
-much above 1. The forecast's ``more_time_helps`` asks it for the stack after
-the planned exposures. Planning and the app find how much more time is worth
-it by asking for more and more planned exposures until the answer is no.
+**Where is a stack's target?** `hour_still_helps` owns the rule: the target is
+the exposure from which one more hour makes faint stars less than
+`WORTH_IT_HOUR_GAIN` clearer, that is, the noise before the hour over the noise
+after it is less than that much above 1. The forecast's ``more_time_helps``
+asks it for the stack after the planned exposures. Planning and the app find
+the target by asking for more and more planned exposures until the answer is
+no.
 
 The measured noise over the predicted noise is
 ``stack.quality.noise_over_predicted``, so nothing is measured here and no
@@ -77,7 +78,7 @@ WORTH_IT_HOUR_GAIN = TunedParameter(
     default=0.05,
     unit="fraction",
     description=(
-        "More time is worth taking while one more hour of exposure makes faint stars at least this much "
+        "A stack reaches its exposure target when one more hour would make faint stars less than this much "
         "clearer."
     ),
     role=ParameterRole.RECOMMENDATION,
@@ -86,10 +87,10 @@ WORTH_IT_HOUR_GAIN = TunedParameter(
     register_entry="WAY-D30",
     status=EvidenceStatus.DESIGN_ESTIMATE,
 )
-"""More time is worth taking while one more hour of exposure raises the
-signal-to-noise ratio of faint stars by at least 5%. Below that the gain is
-hard to see in a picture. With no leftover noise this point is reached at about
-10 hours in total. Design estimate.
+"""A stack reaches its exposure target when one more hour would raise the
+signal-to-noise ratio of faint stars by less than 5%. A smaller gain is hard to
+see in a picture. With no leftover noise the target is about 10 hours in total.
+Design estimate.
 
 It replaced a rule about doubling the exposure (at least 10% less noise), which
 said "enough" only when the measured noise was more than 1.62 times the
@@ -166,7 +167,7 @@ def hour_still_helps(
     noise_over_predicted: float | None = None,
     usual_over_planned_sky: float = 1.0,
 ) -> bool:
-    """Say whether one more hour, after more exposure, is still worth it.
+    """Say whether one more hour, after more exposure, still helps.
 
     Parameters
     ----------

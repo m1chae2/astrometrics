@@ -100,6 +100,13 @@
       "interim_block": "",
       "note": "Commanding a device (mount, cameras, focuser, filter wheel, enclosure) is out of scope."
     },
+    "observatory_imaging_warm_camera": {
+      "tool_class": "actuate",
+      "category": "observatory-control",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "Commanding a device (mount, cameras, focuser, filter wheel, enclosure) is out of scope."
+    },
     "observatory_mount_move": {
       "tool_class": "actuate",
       "category": "observatory-control",
@@ -213,6 +220,13 @@
       "note": "Commands the telescope and the camera. The AI is read-only."
     },
     "observatory_stop": {
+      "tool_class": "actuate",
+      "category": "observatory-control",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "Commands the telescope and the camera. The AI is read-only."
+    },
+    "observatory_take_darks": {
       "tool_class": "actuate",
       "category": "observatory-control",
       "disposition": "drop",

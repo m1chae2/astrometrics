@@ -181,8 +181,9 @@ export const StatusHeader: React.FC = () => {
   const notConnectedText = (connected && telescope?.connection_note) || 'Not connected';
   let trackVal = connected !== null && !telescopeOnline ? notConnectedText : trackingStatus || 'Not Tracking';
   if (isFinished) trackVal = 'Finished';
-  const isParked = /park/i.test(String(trackVal));
-  const notTrackingRegex = /not track|not-tracking|not tracking/i;
+  // Only a mount that stands at its park position shows as parked.
+  const isParked = trackVal === 'Parked';
+  const notTrackingRegex = /not track|not-tracking|not tracking|parked elsewhere/i;
   const trackModifier = isParked || isFinished
     ? 'parked'
     : notTrackingRegex.test(String(trackVal))

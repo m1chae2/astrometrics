@@ -1,6 +1,6 @@
 /**
  * @file useFrameStatuses.ts
- * @description Reads each frame's status for the selected target (included, flagged, not stacked yet,
+ * @description Reads each frame's status for the selected target (included, not stacked yet or
  * set aside), including the frames set aside, as the backend decides it. The answer is kept for each
  * target (see `targetReadQueryPolicy.ts`), so showing the display again or going back to a target
  * already opened does not ask the backend again. A change to this target's data, or `reload`, reads

@@ -171,8 +171,15 @@ def test_each_state_allows_its_buttons(phase: str, expected: set[str]) -> None:
     """The backend says which buttons both apps offer."""
     can = session_actions(phase, is_going=False, has_work=True, can_command=True, can_skip=True)
     assert {name for name, is_on in can.model_dump().items() if is_on} == expected
-    none = session_actions(phase, is_going=False, has_work=True, can_command=False, can_skip=True)
+    none = session_actions(
+        phase, is_going=False, has_work=True, can_command=False, can_skip=True, has_darks=True
+    )
     assert not any(none.model_dump().values())
+    # With darks missing, the question after Stop offers them.
+    with_darks = session_actions(
+        phase, is_going=False, has_work=True, can_command=True, can_skip=True, has_darks=True
+    )
+    assert with_darks.take_darks == ("stop" in expected)
 
 
 @pytest.mark.parametrize(
@@ -209,6 +216,8 @@ def test_the_state_without_a_report(facts: dict[str, bool], phase: str) -> None:
         ("telescope:set_indi_property", {"property_name": "CCD_TEMPERATURE"}),
         ("telescope:focus_move", {}),
         ("telescope:set_filter", {}),
+        ("telescope:warm_camera", {}),
+        ("library:call", {"library": "wayfinder", "path": "observatory.imaging.warm_camera"}),
         ("library:call", {"library": "wayfinder", "path": "observatory.mount.slew"}),
     ],
 )
@@ -334,7 +343,8 @@ def test_the_report_is_passed_on_with_buttons_and_lock() -> None:
     assert state["exposure"] == {"filter": "L", "exposure_s": 60.0, "frames_taken": 3, "frames_planned": 10}
     assert (state["remaining_s"], state["next_target_name"], state["step"]) == (420.0, "M 13", "imaging")
     assert state["controls_locked"]
-    assert state["can"] == {"start": False, "pause": True, "skip": True, "stop": True, "park": True}
+    offered = {name for name, is_on in state["can"].items() if is_on}
+    assert offered == {"pause", "skip", "stop", "park"}
     assert sent == [state]
 
 
@@ -589,6 +599,94 @@ def test_a_rejected_start_is_told_until_the_next_start(after_job: bool) -> None:
     assert (sent[-1]["failed"], sent[-1]["message"]) == (False, None)
 
 
+@pytest.mark.parametrize("after_job", [False, True])
+def test_a_start_that_takes_nothing_says_why(after_job: bool) -> None:
+    """The library raises nothing then, so the result is read."""
+    why = "You skipped everything that was left, so there is nothing to take."
+    observatory = _Observatory("idle")
+    sent: list[dict[str, Any]] = []
+
+    def take_nothing(schedule: Any) -> Any:
+        """Answer that nothing was left to take.
+
+        Returns
+        -------
+        result : `SimpleNamespace`
+            A skipped run.
+        """
+        if after_job:
+            with registered_job(job_type="observation_run", target_id="tonight"):
+                pass
+        return SimpleNamespace(outcome="skipped", reason=why)
+
+    observatory.start = take_nothing
+    executor = _executor(observatory, astrometrics_service=SimpleNamespace(update_session=sent.append))
+    executor.get_status()
+
+    executor.begin_imaging()
+    executor._library._thread.join(timeout=5.0)
+
+    assert (sent[-1]["failed"], sent[-1]["refused"], sent[-1]["message"]) == (True, True, why)
+    del observatory.start
+    executor.begin_imaging()
+    assert (sent[-1]["failed"], sent[-1]["refused"], sent[-1]["message"]) == (False, False, None)
+
+
+def test_a_start_ended_by_stop_is_no_failure() -> None:
+    """You pressed Stop, so nothing needs to say why nothing was sent."""
+    observatory = _Observatory("idle")
+    release = threading.Event()
+
+    def stopped(schedule: Any) -> Any:
+        """Answer as the library does when Stop came first.
+
+        Returns
+        -------
+        result : `SimpleNamespace`
+            A skipped run.
+        """
+        with registered_job(job_type="observation_run", target_id="tonight"):
+            release.wait(5)
+        return SimpleNamespace(outcome="skipped", reason="Stopped before the night was sent.")
+
+    observatory.start = stopped
+    executor = _executor(observatory)
+    executor.get_status()
+    executor.begin_imaging()
+
+    executor.stop_imaging()
+    release.set()
+    executor._library._thread.join(timeout=5.0)
+
+    status = executor.get_status()
+    assert (status["failed"], status["message"]) == (False, None)
+
+
+def test_a_refused_start_is_named_so() -> None:
+    """A refusal began no session, which the words say."""
+    observatory = _Observatory("idle")
+    sent: list[dict[str, Any]] = []
+
+    def reject(schedule: Any) -> Any:
+        """Refuse the plan.
+
+        Raises
+        ------
+        HardwareError
+            Always.
+        """
+        raise HardwareError("The telescope did not take the plan.")
+
+    observatory.start = reject
+    executor = _executor(observatory, astrometrics_service=SimpleNamespace(update_session=sent.append))
+    executor.get_status()
+
+    with pytest.raises(HardwareError):
+        executor.begin_imaging()
+
+    assert (sent[-1]["failed"], sent[-1]["refused"]) == (True, True)
+
+
 def test_next_target_skips_only_the_target_the_user_saw() -> None:
     """A late Next target never ends the target after the one meant."""
     observatory = _Observatory()
@@ -599,6 +697,53 @@ def test_next_target_skips_only_the_target_the_user_saw() -> None:
     assert "skip" not in observatory.calls
     executor.skip_target(target_id="M 81")
     assert "skip" in observatory.calls
+
+
+def test_finishing_the_target_being_taken_ends_it_first() -> None:
+    """The telescope goes on with the next, and the observation is complete."""
+    observatory = _Observatory()
+    schedule = _schedule()
+    schedule.observations[0].id = "mine"
+    executor = _executor(observatory)
+    edits: list[tuple[str, str]] = []
+    executor._plan_service = SimpleNamespace(
+        current_schedule=lambda: schedule,
+        edit_observation=lambda key, status: edits.append((key, status)),
+    )
+    executor.get_status()
+
+    executor.finish_observation("mine")
+
+    assert "skip" in observatory.calls
+    assert edits == [("mine", "complete")]
+
+
+@pytest.mark.parametrize(("frame_type", "has_work"), [("LIGHT", False), ("DARK", True)])
+def test_a_finished_observation_leaves_only_its_darks_to_take(frame_type: str, has_work: bool) -> None:
+    """Pictures of the sky it is short of do not turn Start on."""
+    observation = SimpleNamespace(
+        status="complete",
+        reason="",
+        plan=SimpleNamespace(exposures=[SimpleNamespace(frame_type=frame_type)]),
+        remaining=SimpleNamespace(exposures=[SimpleNamespace(frames_taken=3, frames_planned=10)]),
+    )
+
+    assert _frames_left(observation) is has_work
+
+
+def test_a_later_target_cannot_be_finished_while_the_session_runs() -> None:
+    """The telescope holds its job already."""
+    observatory = _Observatory()
+    schedule = _schedule()
+    schedule.observations[0].id = "mine"
+    executor = _executor(observatory)
+    executor._plan_service = SimpleNamespace(current_schedule=lambda: schedule)
+    executor.get_status()
+
+    with pytest.raises(ConflictError, match="tonight's plan cannot change"):
+        executor.finish_observation("another")
+
+    assert "skip" not in observatory.calls
 
 
 @pytest.mark.parametrize(

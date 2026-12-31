@@ -29,12 +29,19 @@ from backend.services.coordinate_text import (
     format_right_ascension,
     parse_coordinate_text,
 )
+from backend.services.observatory.axis_stop_watch import AxisStopWatch
 from backend.services.observatory.device_loss_watch import DeviceLossWatch, is_off_equipment
-from backend.services.observatory.guiding_judgment import judge_live, main_pixel_limit_arcsec
+from backend.services.observatory.guider_alerts import guider_alerts
+from backend.services.observatory.guiding_judgment import (
+    GuideArrival,
+    judge_live,
+    main_pixel_limit_arcsec,
+)
 from backend.services.observatory.guiding_loss_watch import GuidingLossWatch
 from backend.services.observatory.guiding_service import guiding_start_refusal
 from backend.services.observatory.mount_stop_watch import MountStopWatch, mount_command_in_request
 from backend.services.observatory.session_rules import connects_device
+from backend.services.observatory.telescope_warnings import TelescopeWarnings
 from backend.services.subject_resolver import find_camera
 
 logger = logging.getLogger(__name__)
@@ -176,8 +183,15 @@ class TelescopeService:
         self._stop_watch = MountStopWatch()
         # Fed by `poll` only.
         self._guiding_watch = GuidingLossWatch(limit=self._guiding_far_off_limit)
+        self._axis_watch = AxisStopWatch()
+        self._guide_arrival = GuideArrival()
+        self._telescope_warnings = TelescopeWarnings(
+            lambda: self.wayfinder.observatory.get_status(parts=["remote"]).remote.clock_difference_s
+        )
         self._session_step: Callable[[], str | None] | None = None
         self._filter_alerts: Callable[[], list[dict[str, str]]] = list
+        # What the guider warned about at the last reading of the status.
+        self._guider_warnings: list[dict[str, Any]] = []
         # Fed by `poll` with statuses and by the RPC dispatch with commands.
         self._device_watch = DeviceLossWatch(camera_role=self._camera_role)
         self._night_phase: Callable[[], str | None] = lambda: None
@@ -513,6 +527,7 @@ class TelescopeService:
         try:
             step = self._session_step() if self._session_step is not None else None
             self._guiding_watch.observe(data, step)
+            self._axis_watch.observe(data)
             if data.get("connection_status") != "Disconnected":
                 self._alerts_known = True
             phase = self._night_phase()
@@ -522,13 +537,25 @@ class TelescopeService:
             except Exception:  # the other alerts are published all the same
                 logger.debug("Could not check for lost equipment", exc_info=True)
             lost = self._device_watch.alerts()
-            # A device seen dropping out is told, also without the mount.
-            self._alerts_known = self._alerts_known or bool(lost)
+            self._telescope_warnings.look()
+            warned = self._telescope_warnings.alerts(data)
+            # A device seen dropping out is told, also without the mount, and
+            # so is a wrong clock, which keeps the mount from connecting.
+            self._alerts_known = self._alerts_known or bool(lost) or bool(warned)
             if self._alerts_known and self._astrometrics_service:
                 # A camera told as "Guiding lost" stands for that alert.
                 told = {alert["id"] for alert in lost}
                 guiding = [alert for alert in self._guiding_watch.alerts() if alert["id"] not in told]
-                self._astrometrics_service.update_alerts(guiding + self._filter_alerts() + lost)
+                # A standing axis is one trouble with the guiding it upsets.
+                guiding = self._axis_watch.instead_of(guiding)
+                raised = guiding + self._filter_alerts() + lost + warned
+                raised += guider_alerts(
+                    [item for item in self._guider_warnings if not self._axis_watch.is_told(item)],
+                    others=raised,
+                    phase=phase,
+                    guiding_state=data.get("guiding_state"),
+                )
+                self._astrometrics_service.update_alerts(raised)
         except Exception:  # a status detail must never break the telescope poll
             logger.debug("Could not check for lost guiding", exc_info=True)
         if self._auto_download_service:
@@ -605,6 +632,7 @@ class TelescopeService:
                 "refocus_limit_c": None,
             }
 
+        guider_warnings: list[dict[str, Any]] = []
         if data.get("connection_status") == "Disconnected":
             # The last samples of the night are not the guiding going on now.
             data["guiding_history"] = []
@@ -612,12 +640,14 @@ class TelescopeService:
         elif self._guiding_service:
             try:
                 guiding = self._guiding_service.get_status()
-                data["guiding_history"] = guiding.get("history", [])
+                data["guiding_history"] = self._guide_arrival.on_this_clock(guiding.get("history", []))
                 data["guiding_state"] = guiding.get("state")
+                guider_warnings = guiding.get("warnings") or []
             except AstrometricsError as e:
                 logger.debug("Failed to read the guiding status: %s", e)
                 data["guiding_history"] = []
                 data["guiding_state"] = None
+        self._guider_warnings = guider_warnings
 
         data.update(
             judge_live(
@@ -949,6 +979,17 @@ class TelescopeService:
             `True` once the telescope has focused.
         """
         _LibraryFocus(self.wayfinder).refocus()
+        return True
+
+    def warm_camera(self) -> bool:
+        """Warm the camera slowly, then switch its cooler off.
+
+        Returns
+        -------
+        result : `bool`
+            `True` once the warm-up has started. It goes on after the answer.
+        """
+        self.wayfinder.observatory.imaging.warm_camera()
         return True
 
     def get_focuser_position(self) -> int:

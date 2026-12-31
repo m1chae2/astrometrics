@@ -453,6 +453,20 @@ def test_raw_frame_clipping_gate_fails_hard_when_every_group_is_clipped() -> Non
     assert gate.measured_value == pytest.approx(0.92)
 
 
+def test_a_clipped_length_that_was_left_out_of_the_stack_does_not_count() -> None:
+    """A warning speaks of the frames in the stack."""
+    diagnostics = _zero_fraction_entries((0.05, 0.92), (0.25, 0.01))
+    diagnostics["exposure_group_summaries"] = [
+        {"exposure_s": 0.05, "left_out_reason": "could not be stacked"},
+        {"exposure_s": 0.25, "left_out_reason": None},
+    ]
+
+    gate = raw_frame_clipping_gate(diagnostics)
+
+    assert gate.status is GateStatus.PASSED
+    assert gate.measured_value == pytest.approx(0.01)
+
+
 def test_raw_frame_clipping_gate_is_not_checked_without_a_measurement() -> None:
     """No measured list (or an empty one) is not a pass."""
     assert raw_frame_clipping_gate({}).name == RAW_FRAME_CLIPPING_GATE_NAME

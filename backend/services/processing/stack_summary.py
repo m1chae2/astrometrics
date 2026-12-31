@@ -10,13 +10,28 @@ exposure groups come from the job that made it. Nothing is measured again.
 import os
 from typing import Any
 
+from pydantic import Field
+
 from astrometricslib import Stack
 from astrometricslib.exceptions import NotFoundError
 from astrometricslib.reports import StackSummary
+from backend.services.processing.stack_groups import StackGroupRow
 
 MAXIMUM_REASONS = 10
 """How many frames left out are named, with the reason. The panel says how
 many more there are."""
+
+
+class StackSummaryAnswer(StackSummary):
+    """What the app reads about one stack: the summary, groups and warnings."""
+
+    warnings: list[str] = Field(
+        default_factory=list,
+        description="A short name for each thing that is wrong with the stack.",
+    )
+    group_rows: list[StackGroupRow] = Field(
+        default_factory=list, description="The exposure groups, with their calibration."
+    )
 
 
 def summarize_stack(target_id: str, stack: Stack, job: Any | None, *, spectral: bool) -> StackSummary:

@@ -36,6 +36,15 @@
     font-variant-numeric: tabular-nums;
 }
 
+/* A cell of something that is not used, and a cell to look at. */
+.data-table .data-table__muted {
+    color: var(--text-muted);
+}
+
+.data-table .data-table__warning {
+    color: var(--warning-amber);
+}
+
 /* A table that only lists things: its rows cannot be picked, and no cell wraps. */
 .data-table--plain :is(th, td) {
     white-space: nowrap;

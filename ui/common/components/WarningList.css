@@ -1,0 +1,21 @@
+/* The names of what is wrong: only the symbol is colored. */
+.warning-list {
+    font-size: var(--compact-font-size);
+}
+
+.warning-list__heading {
+    color: var(--text-muted);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.warning-list ul {
+    margin: var(--space-1) 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.warning-list__symbol {
+    margin-right: var(--space-2);
+    color: var(--warning-amber);
+}

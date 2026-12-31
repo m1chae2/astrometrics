@@ -207,7 +207,7 @@ class GuidingLossWatch:
         self._seen = now
         reading = newest_reading(status.get("guiding_history"))
         guider = status.get("guiding_state")
-        if status.get("tracking_status") == "Parked":
+        if status.get("tracking_status") in ("Parked", "Parked elsewhere"):
             self._ended_reading = max(self._ended_reading, reading or 0.0)
             self._was_guiding = False
             self._ran_away = False
@@ -287,7 +287,7 @@ class GuidingLossWatch:
         reading : `float` or `None`
             The time of the newest guide reading.
         """
-        if status.get("tracking_status") == "Parked":
+        if status.get("tracking_status") in ("Parked", "Parked elsewhere"):
             return
         guider = status.get("guiding_state")
         if guider in ("guiding", "settling"):

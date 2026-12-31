@@ -287,6 +287,7 @@
     <string name="next_none">It is the last target.</string>
     <string name="stop_question">Stop?</string>
     <string name="stop_and_park">Stop and park</string>
+    <string name="stop_and_take_darks">Stop and Take Darks</string>
     <string name="label_last_image">LAST IMAGE</string>
     <string name="last_image_description">Last image of %1$s</string>
     <string name="open_image">Open the whole picture</string>

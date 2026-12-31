@@ -49,6 +49,7 @@ class BaseBackgroundService:
         task_fn: Callable[..., Any],
         *args: Any,
         log_file_path: str | None = None,
+        input_metrics: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> str:
         """Create a job record, submit the task, and return its id.
@@ -57,7 +58,8 @@ class BaseBackgroundService:
         is configured), submits the task to the thread pool, and
         returns the job id. A task fails by raising. A task that
         returns a falsy value (such as `None` for "no output") is also
-        recorded as failed.
+        recorded as failed. ``input_metrics`` are saved with the job from the
+        start, so the job list can name a job that still waits.
 
         Returns
         -------
@@ -73,7 +75,12 @@ class BaseBackgroundService:
             return job_id
 
         # Create job in database
-        job = self._job_service.create_job(target_id=target_id, job_type=job_type, log_file=log_file_path)
+        job = self._job_service.create_job(
+            target_id=target_id,
+            job_type=job_type,
+            log_file=log_file_path,
+            **({"input_metrics": input_metrics} if input_metrics else {}),
+        )
 
         job_id = job.id
 

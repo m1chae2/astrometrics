@@ -126,6 +126,7 @@ from backend.services.data.target_service import (
     ListedFile,
     ListedStack,
     LiveFrameChecks,
+    StackPicture,
     TargetFileList,
     TargetLookup,
 )
@@ -144,6 +145,7 @@ from backend.services.observatory.session_rules import SessionActions, SessionEx
 from backend.services.processing.calibration_service import CalibrationQueryResult
 from backend.services.processing.job_history_service import AppJob, JobQueryResult
 from backend.services.processing.stack_review_service import PreviewRemakeResult, StackReviewStart
+from backend.services.processing.stack_summary import StackSummaryAnswer
 from wayfindinglib import Wayfinder
 from wayfindinglib.models.control_status import SafetyStatus
 from wayfindinglib.models.equipment_and_site.camera_noise import CameraNoiseSetting
@@ -870,6 +872,7 @@ def render_types() -> str:
         generate_interface(FrameStatus, "FrameStatus"),
         generate_interface(FrameStatusReport, "FrameStatusReport"),
         generate_interface(GuidingVerdict, "GuidingVerdict"),
+        generate_interface(StackPicture, "StackPicture"),
         generate_interface(LiveFrameChecks, "LiveFrameChecks"),
         generate_interface(SystemAlert, "SystemAlert"),
         generate_interface(SessionExposure, "SessionExposure"),
@@ -958,6 +961,7 @@ def render_types() -> str:
                 JobLogLine,
                 JobMeasurement,
                 StackSummary,
+                StackSummaryAnswer,
                 PreviewRemakeResult,
                 FrameCheck,
                 StackForecast,

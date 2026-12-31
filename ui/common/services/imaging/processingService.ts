@@ -3,22 +3,26 @@
  */
 
 import { callBackend, CancelAnalysisResult, CancelProcessingResult } from '../backendApi';
-import { AnalysisStart, ProcessStatus, AnalysisResult, ProcessingJob } from '../../types/backendTypes';
+import { AnalysisStart, AnalysisResult, ProcessingJob, StackingStart } from '../../types/backendTypes';
 import { formatJobLogLine, toProcessingJob, type JobKind } from './jobRecords';
 
 /**
  * Initiates image processing (stacking) for a target.
+ * @param objectId The target.
+ * @param imageFiles The frames to stack. With both Luminance and spectral frames the backend does
+ *   the Luminance first.
+ * @returns The started job (and the job of the spectra, when there are two), or null.
  */
 export async function processTarget(
     objectId: string,
     imageFiles?: string[]
-): Promise<ProcessStatus | null> {
+): Promise<StackingStart | null> {
     try {
         const result = await callBackend('processing:stack', {
             target_id: objectId,
-            image_files: imageFiles
+            image_files: imageFiles,
         });
-        return result as ProcessStatus;
+        return result as StackingStart;
     } catch {
         return null;
     }
@@ -40,19 +44,15 @@ export async function isProcessing(objectId: string): Promise<boolean> {
 }
 
 /**
- * Requests cancellation of a target's processing jobs.
- * @param objectId The target.
- * @param jobId Cancel only this job. Left out, every processing job of the target.
+ * Requests cancellation of a processing job.
  * @return The answer, whose `message` says why a job was not stopped (for example,
  *   it runs in another program), or null if the request failed.
  */
 export async function cancelProcessing(
-    objectId: string,
-    jobId?: string
+    objectId: string
 ): Promise<CancelProcessingResult | null> {
     try {
-        const result = await callBackend(
-            'processing:cancel', jobId ? { target_id: objectId, job_id: jobId } : { target_id: objectId });
+        const result = await callBackend('processing:cancel', { target_id: objectId });
         return result as CancelProcessingResult;
     } catch {
         return null;
@@ -242,18 +242,4 @@ export async function streamJobLog(
     return (): void => {
         cancelled = true;
     };
-}
-
-/**
- * Requests the backend to launch the Siril GUI for a specific target.
- * @param targetId The unique identifier of the target.
- * @return True if the request was successfully sent.
- */
-export async function openSiril(targetId: string): Promise<boolean> {
-    try {
-        const result = await callBackend('processing:siril_open', { target_id: targetId });
-        return !!result;
-    } catch {
-        return false;
-    }
 }

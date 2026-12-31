@@ -52,8 +52,6 @@ interface Props {
   /** Moves the view to the telescope. Given only while the telescope is connected. */
   onFindTelescope?: () => void;
   /** Mark where the chosen night pointed the telescope. */
-  showSyncMarkers?: boolean;
-  onToggleSyncMarkers?: (value: boolean) => void;
   /** The past nights with alignments or guiding. */
   availableSessions?: import('../../common/types/backendTypes').NightPerformance[];
   /** Currently selected historical session identifier. */
@@ -98,8 +96,6 @@ export const PlanetariumToolbar: React.FC<Props> = ({
   showTelescope,
   onToggleTelescope,
   onFindTelescope,
-  showSyncMarkers = false,
-  onToggleSyncMarkers,
   availableSessions = [],
   selectedSessionId = null,
   onSelectSession,
@@ -147,7 +143,6 @@ export const PlanetariumToolbar: React.FC<Props> = ({
   const rigOverlays = [
     { label: 'Telescope', checked: showTelescope, onChange: onToggleTelescope },
     { label: 'FOV Outline', checked: showFOV, onChange: onToggleFOV },
-    ...(onToggleSyncMarkers ? [{ label: 'Sync Markers', checked: showSyncMarkers, onChange: onToggleSyncMarkers }] : []),
     ...(onToggleImages ? [{ label: 'Images', checked: showImages, onChange: onToggleImages }] : []),
   ];
 

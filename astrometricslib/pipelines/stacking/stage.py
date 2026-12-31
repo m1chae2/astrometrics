@@ -538,8 +538,10 @@ def _judge_calibration_frames(run: StackRun) -> None:
     """Judge the dark and bias frames the stack used from their stored numbers.
 
     The answer goes into ``run.diagnostics``, where the stack's calibration
-    gates read it (see `stack_calibration_health.py`). The check only warns and
-    never stops a stack: a failure here is logged and leaves the gates out.
+    gates read it (see `stack_calibration_health.py`). Only the frames that
+    went into the stack are counted and matched with darks, so that no gate
+    speaks of a frame that was left out. The check only warns and never stops
+    a stack: a failure here is logged and leaves the gates out.
 
     Parameters
     ----------
@@ -557,7 +559,7 @@ def _judge_calibration_frames(run: StackRun) -> None:
     try:
         health = assess_stack_calibration(
             run.diagnostics,
-            run.target_frames,
+            stack_candidate_frames(run.target_frames, run.diagnostics),
             None if recording is None else recording.calibration_library,
             None if recording is None else QualityStore(quality_database_path(configuration)),
             configuration,

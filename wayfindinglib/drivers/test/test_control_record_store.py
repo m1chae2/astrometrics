@@ -7,6 +7,7 @@ and source filters, keeps one row per alignment attempt when the same
 attempt is recorded again, and removes repeated rows only on request.
 """
 
+import contextlib
 import json
 import sqlite3
 from datetime import datetime
@@ -20,7 +21,11 @@ from astrometricslib._internal.parameters import parameter_context, record_basis
 from astrometricslib.exceptions import InvalidArgumentError, StorageError
 from astrometricslib.models.target import FrameCapture
 from astrometricslib.parameters import RunBasis, resolve_parameter
-from wayfindinglib.drivers.control_record_store import SPURIOUS_ALIGNMENT_ERROR_ARCSEC, ControlRecordStore
+from wayfindinglib.drivers.control_record_store import (
+    POLAR_FROM_EKOS_ASSISTANT,
+    SPURIOUS_ALIGNMENT_ERROR_ARCSEC,
+    ControlRecordStore,
+)
 
 
 @pytest.fixture
@@ -290,20 +295,48 @@ def test_replacing_guiding_samples_rejects_mixed_sources(store: ControlRecordSto
 
 def test_polar_alignment_runs_round_trip_with_their_points(store: ControlRecordStore) -> None:
     """Verify a polar alignment run is stored and its points read back."""
-    store.record_polar_alignment({
+    run_of_ekos = {
         "session_id": "2026-09-24",
         "timestamp": 1700000000.0,
         "status": "warning",
         "total_error_arcsec": 90.0,
         "paa_points": [{"ra": 1.0, "dec": 89.0}],
+        "source": POLAR_FROM_EKOS_ASSISTANT,
+    }
+    store.record_polar_alignment(run_of_ekos)
+    store.record_polar_alignment({
+        "session_id": "2026-09-25",
+        "timestamp": 1700090000.0,
+        "source": POLAR_FROM_EKOS_ASSISTANT,
     })
-    store.record_polar_alignment({"session_id": "2026-09-25", "timestamp": 1700090000.0})
 
     (run,) = store.get_polar_alignments(session_id="2026-09-24")
     assert run["status"] == "warning"
     assert run["paa_points"] == [{"ra": 1.0, "dec": 89.0}]
     assert [row["session_id"] for row in store.get_polar_alignments()] == ["2026-09-25", "2026-09-24"]
     assert store.get_polar_alignments()[0]["paa_points"] == []
+
+
+def test_a_polar_run_read_again_keeps_one_row(store: ControlRecordStore) -> None:
+    """A log is read again each time the logs are copied."""
+    run = {"timestamp": 1700000000.0, "total_error_arcsec": 90.0, "source": POLAR_FROM_EKOS_ASSISTANT}
+    store.record_polar_alignment(run)
+    before = store.data_versions(("polar_alignments",))
+    store.record_polar_alignment(run)
+    assert store.data_versions(("polar_alignments",)) == before
+
+    store.record_polar_alignment({**run, "total_error_arcsec": 16.0})
+
+    assert [row["total_error_arcsec"] for row in store.get_polar_alignments()] == [16.0]
+
+
+def test_a_polar_run_of_no_source_stays_in_the_file_unread(store: ControlRecordStore) -> None:
+    """Older rows hold the mount driver's estimate, which is no measurement."""
+    store.record_polar_alignment({"timestamp": 1700000000.0, "total_error_arcsec": 25000.0})
+
+    assert store.get_polar_alignments() == []
+    with contextlib.closing(sqlite3.connect(store.db_path)) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM polar_alignments").fetchone() == (1,)
 
 
 def test_a_night_runs_from_noon_to_noon(store: ControlRecordStore) -> None:

@@ -66,6 +66,8 @@ class SessionActions(BaseModel):
     skip: bool = False
     stop: bool = False
     park: bool = False
+    take_darks: bool = False
+    """The second choice of Stop: stop and take the night's missing darks."""
 
 
 PLAN_LOCKED_MESSAGE = "A session is running or paused, so tonight's plan cannot change."
@@ -88,6 +90,9 @@ class SessionState(BaseModel):
     failed: bool = False
     """Whether the latest Start was refused, or its run broke off. `message`
     says why, until the next Start."""
+    refused: bool = False
+    """With `failed`: whether the latest Start took nothing, so that no
+    session began."""
     step_label: str | None = Field(default=None)
     """The words every app shows for what the telescope does, or `None`."""
     step_is_held: bool = Field(default=False)
@@ -172,6 +177,7 @@ def session_actions(
     can_command: bool,
     can_skip: bool,
     can_pause: bool = True,
+    has_darks: bool = False,
 ) -> SessionActions:
     """Say which buttons a phase allows.
 
@@ -189,6 +195,8 @@ def session_actions(
         Whether a target can be skipped.
     can_pause : `bool`, optional
         Whether what is being done now can be paused.
+    has_darks : `bool`, optional
+        Whether darks of tonight are still missing and not being taken.
 
     Returns
     -------
@@ -209,9 +217,12 @@ def session_actions(
             skip=can_skip,
             stop=True,
             park=True,
+            take_darks=has_darks,
         )
     is_paused = phase == "paused"
-    return SessionActions(start=has_work or is_paused, stop=is_paused, park=True)
+    return SessionActions(
+        start=has_work or is_paused, stop=is_paused, park=True, take_darks=is_paused and has_darks
+    )
 
 
 _LOCKED_METHODS = frozenset({
@@ -223,6 +234,7 @@ _LOCKED_METHODS = frozenset({
     "telescope:focus_move",
     "telescope:set_filter",
     "telescope:set_indi_property",
+    "telescope:warm_camera",
     "telescope:alignment_start",
     "guiding:start",
     "guiding:stop",
@@ -246,6 +258,7 @@ _LOCKED_LIBRARY_PATHS = frozenset({
     "observatory.imaging.stop",
     "observatory.imaging.set_filter",
     "observatory.imaging.move_focuser",
+    "observatory.imaging.warm_camera",
     "observatory.guiding.start",
     "observatory.guiding.stop",
     "observatory.guiding.capture",

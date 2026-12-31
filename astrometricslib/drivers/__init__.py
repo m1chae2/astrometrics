@@ -18,11 +18,10 @@ SIMBAD driver every caller shares: it answers from the library's stored
 answers first and asks SIMBAD only when it must, and `get_gaia_archive`, the
 ESA Gaia archive connection (``launch_job`` and ``launch_job_async``),
 `get_cloud_cover`, the hourly cloud forecast for a place from Open-Meteo, and
-`get_stacking_driver`, the built-in stacking program (Siril), which opens a
-stack in Siril's window and stops the Siril runs this program started. The
-SIMBAD driver and the Gaia archive send every request through the
-outside-service gateway, which applies one rate limit and one pause rule to
-each service host. `header_is_plate_solved` says
+`get_stacking_driver`, the built-in stacking program (Siril), which stops the
+Siril runs this program started. The SIMBAD driver and the Gaia archive send
+every request through the outside-service gateway, which applies one rate
+limit and one pause rule to each service host. `header_is_plate_solved` says
 whether a FITS header's sky map came from a plate solve, not from the place
 the mount was told to point; the library, the backend and the Planetarium all
 use this one test.

@@ -28,7 +28,7 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
    :class: tip
    - Calibration and master frames: [Siril](https://siril.readthedocs.io/en/stable/preprocessing/calibration.html), and its [stacking command](https://siril.readthedocs.io/en/stable/preprocessing/stacking.html).
    :::
-4. **Screen the frames.** The pipeline compares each frame with the others from the same night. Frames with clouds, trailed stars, a sudden change in sky brightness or a pointing off the field are set aside with a recorded reason, not deleted. Clouds show as lost starlight: the same stars give much less light than in the clearest frames of that night, after allowing for the light the air takes from a low target. New frames are checked the same way as they arrive, so the verdict on a frame can change once clearer frames follow. You can put a set-aside frame back. Every later stack then uses it, even if it fails one of these checks, and the stack's warnings say which. That can make the stack worse. Only a frame that cannot be read or lined up with the others is still left out.
+4. **Screen the frames.** The pipeline compares each frame with the others from the same night. Frames with clouds, trailed stars, a sudden change in sky brightness or a pointing off the field are set aside with a recorded reason, not deleted. Clouds show as lost starlight: the same stars give much less light than in the clearest frames of that night, after allowing for the light the air takes from a low target. New frames are checked the same way as they arrive, so the verdict on a frame can change once clearer frames follow. You can put a set-aside frame back. Every later stack then uses it, even if it fails one of these checks, and the job log says which. That can make the stack worse. Only a frame that cannot be read or lined up with the others is still left out.
 
    :::{admonition} In Python
    :class: python-call
@@ -93,7 +93,7 @@ Open the Image Processing view, pick a target and click Stack Frames. Check Fram
 
 ## Quality checks
 
-The pipeline checks that enough frames were kept, that each master has enough calibration frames, that the calibration frames fit the light frames, that the brightest star is not too bright for the exposure, that the stars in the frames are not stretched, and that the stars are as sharp as the input frames predict. A failed check appears as a warning in the stack summary, and the stack is still built.
+The pipeline checks that enough frames were kept, that each master has enough calibration frames, that the calibration frames fit the light frames, that the brightest star is not too bright for the exposure, that the stars in the frames are not stretched, and that the stars are as sharp as the input frames predict. The checks of darks, temperature and clipping speak of the frames that are in the stack, not of the ones left out. A failed check is kept with the stack and in the job log, and the stack is still built. The stack summary in the app names only what is wrong with the result, such as flats that do not match or stretched stars.
 
 ## Summary
 

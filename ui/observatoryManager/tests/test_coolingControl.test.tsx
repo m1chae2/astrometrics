@@ -1,6 +1,7 @@
 /**
  * @fileoverview Tests of the Cooling section: it reads and sets the main camera, not the guide camera, refuses a
- * temperature out of range, and only reads while the app may not command the equipment.
+ * temperature out of range, and only reads while the app may not command the equipment. The Camera panel's
+ * Warm Up button is on only while the cooler is.
  */
 
 import React from 'react';
@@ -10,7 +11,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const callBackendMock = vi.fn();
 vi.mock('../../common/services/backendApi', () => ({ callBackend: (...args: unknown[]) => callBackendMock(...args) }));
+vi.mock('../../common/components/plotting/TimeSeriesPlot', () => ({ TimeSeriesPlot: () => null }));
 
+import { CameraPanel } from '../panels/CameraPanel';
 import { CoolingControl } from '../panels/CoolingControl';
 
 /** Builds a cooled camera of a given width. */
@@ -114,5 +117,56 @@ describe('CoolingControl', () => {
         await waitFor(() => expect(callBackendMock).toHaveBeenCalledTimes(2));
         expect(screen.getAllByText('—')).toHaveLength(2);
         expect(button('Cooler On').disabled).toBe(true);
+    });
+});
+
+describe('Warm Up', () => {
+    const open = { disabled: false, reason: '' };
+
+    /** Draws the Camera panel with the given gate on its cooling. */
+    function drawPanel(cooling = open): void {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(<QueryClientProvider client={client}><CameraPanel cooling={cooling} focuser={open} filter={open} /></QueryClientProvider>);
+    }
+
+    /** Lists the warm-ups asked for. */
+    const warmUps = () => callBackendMock.mock.calls.filter(([method]) => method === 'telescope:warm_camera');
+
+    /** With the cooler on the button starts the warm-up. */
+    it('warms the camera while the cooler is on', async () => {
+        drawPanel();
+        await waitFor(() => expect(button('Warm Up').disabled).toBe(false));
+        fireEvent.click(button('Warm Up'));
+        await waitFor(() => expect(warmUps()).toEqual([['telescope:warm_camera', {}]]));
+    });
+
+    /** There is nothing to warm with the cooler off. */
+    it('is off while the cooler is off', async () => {
+        devices = { Camera: cooledCamera(3008, 8, { CCD_COOLER: { elements: { COOLER_ON: 'Off', COOLER_OFF: 'On' } } }) };
+        drawPanel();
+        await screen.findByText('8.0 °C');
+        expect(button('Warm Up').disabled).toBe(true);
+    });
+
+    /** It follows the other cooling controls: off while the app may not command the equipment. */
+    it('is off while the cooling controls are off', async () => {
+        drawPanel({ disabled: true, reason: 'A session is running or paused.' });
+        await screen.findByText('-10.0 °C');
+        expect(button('Warm Up').disabled).toBe(true);
+    });
+
+    /** A refused warm-up leaves the button usable. The message is the usual one of a failed call. */
+    it('stays usable after a warm-up that was refused', async () => {
+        const answer = callBackendMock.getMockImplementation()!;
+        callBackendMock.mockImplementation(async (method: string, params: Record<string, string>) => {
+            if (method === 'telescope:warm_camera') throw new Error('The camera is taking pictures.');
+            return answer(method, params);
+        });
+        drawPanel();
+        await waitFor(() => expect(button('Warm Up').disabled).toBe(false));
+        fireEvent.click(button('Warm Up'));
+        await waitFor(() => expect(button('Warm Up').getAttribute('aria-busy')).toBeNull());
+        fireEvent.click(button('Warm Up'));
+        await waitFor(() => expect(warmUps()).toHaveLength(2));
     });
 });

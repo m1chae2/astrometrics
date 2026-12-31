@@ -1,7 +1,7 @@
 """Purpose: Unit tests for delegation policy resolution and validation.
 
-Description: Verifies get_delegation_policy() defaults to all-DELEGATED
-when unconfigured, validate_delegation_policy() rejects each of its
+Description: Verifies get_delegation_policy() allows every capability
+when nothing is recorded yet, validate_delegation_policy() rejects each of its
 three snapshot-checkable rules, and promote_capability() enforces
 shadow precedence at the point of transition plus re-validates the
 resulting policy.
@@ -54,11 +54,22 @@ def _policy(*entries: CapabilityDelegation) -> DelegationPolicy:
     return DelegationPolicy(id="default", capability_delegations=list(entries))
 
 
-def test_get_delegation_policy_defaults_all_delegated_when_unconfigured(isolated_butler: DiskButler) -> None:
-    """Verify no recorded policy resolves to an all-DELEGATED policy."""
+def test_a_new_installation_allows_every_command(isolated_butler: DiskButler) -> None:
+    """With nothing recorded, the app may command; reading records nothing."""
     policy = get_delegation_policy(isolated_butler)
-    assert policy.state_for(ObservatoryCapability.MOUNT_CONTROL) == DelegationState.DELEGATED
-    assert policy.capability_delegations == []
+
+    assert all(policy.is_authoritative(capability) for capability in ObservatoryCapability)
+    validate_delegation_policy(policy)
+    assert isolated_butler.get("delegation_policy", {"id": "default"}) is None
+
+
+def test_a_recorded_policy_without_an_entry_leaves_it_delegated(isolated_butler: DiskButler) -> None:
+    """A choice made earlier is not widened by the new default."""
+    isolated_butler.put(_policy(), "delegation_policy", {"id": "default"})
+
+    policy = get_delegation_policy(isolated_butler)
+
+    assert not any(policy.is_authoritative(capability) for capability in ObservatoryCapability)
 
 
 def test_get_delegation_policy_reads_persisted_value(isolated_butler: DiskButler) -> None:

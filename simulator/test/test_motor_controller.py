@@ -2,7 +2,7 @@
 
 import pytest
 
-from simulator.motor_controller import FASTEST_DEG_PER_SECOND, STEP_ORIGIN, MotorController
+from simulator.motor_controller import FASTEST_DEG_PER_SECOND, PARK_DEC_STEPS, STEP_ORIGIN, MotorController
 
 
 class Motors:
@@ -123,3 +123,31 @@ def test_wrong_commands_are_refused() -> None:
     motors.answer("G110")
     motors.answer("J1")
     assert motors.answer("G110") == "!2"
+
+
+@pytest.mark.parametrize(("short_deg", "stops_at_deg"), [(0.0, 90.0), (29.0, 119.0)])
+def test_a_park_can_stop_short_of_home(short_deg: float, stops_at_deg: float) -> None:
+    """As on 29 December 2026: the move ends early, only for the park."""
+    now = [0.0]
+    motors = MotorController(lambda: now[0], park_short_deg=short_deg)
+    motors.answer("F3")
+    per_degree = 8064
+
+    def slew(turn: str, degrees: float) -> float:
+        """Slew the declination axis and wait for it.
+
+        Returns
+        -------
+        degrees : `float`
+            Where it stands then, from where the count began.
+        """
+        motors.answer(f"G20{turn}")
+        motors.answer(f"H2{_text(round(degrees * per_degree))}")
+        motors.answer("J2")
+        now[0] += 60.0
+        answer = motors.answer("j2")
+        return (int.from_bytes(bytes.fromhex(answer[1:]), "little") - STEP_ORIGIN) / per_degree
+
+    assert PARK_DEC_STEPS - STEP_ORIGIN == 90 * per_degree
+    assert slew("0", 150.0) == pytest.approx(150.0)
+    assert slew("1", 60.0) == pytest.approx(stops_at_deg)

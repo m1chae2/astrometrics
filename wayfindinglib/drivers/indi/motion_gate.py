@@ -766,12 +766,12 @@ class MotionGate:
         if self.is_parking(device_name):
             return "parking"
         if self.is_parked(device_name):
-            return "elsewhere" if self._is_at_park_position(device_name) is False else "parked"
+            return "elsewhere" if self.stands_at_park(device_name) is False else "parked"
         if self.is_slewing(device_name) or self.is_tracking(device_name):
             return "moved_away"
         return "elsewhere"
 
-    def _is_at_park_position(self, device_name: str) -> bool | None:
+    def stands_at_park(self, device_name: str) -> bool | None:
         """Say whether the motors stand where the park should end.
 
         Parameters
@@ -782,9 +782,12 @@ class MotionGate:
         Returns
         -------
         is_there : `bool` or `None`
-            `None` for a mount that does not count motor steps. Its driver's
-            word then counts alone.
+            `None` for a mount that does not count motor steps, and before
+            the driver has asked the motors. Its driver's word then counts
+            alone.
         """
+        if not self.motor_counts_are_real(device_name):
+            return None
         park = self.readings.get(device_name, "TELESCOPE_PARK_POSITION")
         counts = self.readings.get(device_name, "CURRENTSTEPPERS")
         turns = self.readings.get(device_name, "STEPPERS")
@@ -2310,6 +2313,8 @@ class MotionGate:
     def _check_enclosure_close(self, write: PendingWrite) -> None:
         """Refuse to close the roof or dome on a mount that is not parked.
 
+        A mount that says parked while its motors stand elsewhere is not.
+
         Parameters
         ----------
         write : `PendingWrite`
@@ -2318,10 +2323,10 @@ class MotionGate:
         Raises
         ------
         UnsafeMotionError
-            If no mount reports that it is parked.
+            If no mount reports that it is parked, or it stands elsewhere.
         """
         mount = self.mount_name()
-        if mount is None or not self.is_parked(mount):
+        if mount is None or not self.is_parked(mount) or self.stands_at_park(mount) is False:
             raise UnsafeMotionError(
                 "The mount is not parked, so closing the roof or dome could hit the telescope. "
                 "Park the mount first.",

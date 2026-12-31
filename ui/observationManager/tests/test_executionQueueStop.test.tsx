@@ -3,6 +3,7 @@
  * @description Tests of the session buttons in the Execution Queue strip, for each state of the
  * session: which are on and what Start and Pause read, that Next target and Stop ask first, that Park
  * acts at once, and that a refusal goes to the notifications, and that no sentence stands above the cards.
+ * The question after Stop also offers to take the darks, only while the backend says darks are missing.
  */
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +11,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ExecutionQueue } from '../ExecutionQueue';
 import {
-    beginImagingSession, pauseImagingSession, skipImagingTarget, stopImagingSession,
+    beginImagingSession, pauseImagingSession, skipImagingTarget, stopImagingSession, takeSessionDarks,
 } from '../../common/services/sequencerService';
 import type { ObservingSession, SessionPhase } from '../../common/hooks/useObservingSession';
 import { emitToast } from '../../common/utils/emitToast';
@@ -22,6 +23,7 @@ vi.mock('../../common/services/sequencerService', () => ({
     pauseImagingSession: vi.fn(),
     skipImagingTarget: vi.fn(),
     stopImagingSession: vi.fn(),
+    takeSessionDarks: vi.fn(),
 }));
 
 /** What the mocked app state answers. */
@@ -31,7 +33,7 @@ vi.mock('../../common/context/AstrometricsContext', () => ({
 }));
 
 type Can = ObservingSession['can'];
-const NONE: Can = { start: false, pause: false, skip: false, stop: false, park: false };
+const NONE: Can = { start: false, pause: false, skip: false, stop: false, park: false, take_darks: false };
 
 /** The buttons the backend turns on in each state, with what Start and Pause read. */
 const STATES: [SessionPhase, Partial<Can>, string, string][] = [
@@ -114,6 +116,21 @@ describe('ExecutionQueue session buttons', () => {
         await userEvent.click(within(dialog).getByRole('button', { name: 'Next target' }));
         // The target on screen goes along, so a late press cannot end the next one.
         expect(vi.mocked(skipImagingTarget).mock.calls).toEqual([['M 81']]);
+    });
+
+    it('offers to stop and take the darks only while darks are missing', async () => {
+        renderStrip();
+        await userEvent.click(button('Stop'));
+        expect(screen.queryByRole('button', { name: 'Stop and Take Darks' })).not.toBeInTheDocument();
+    });
+
+    it('stops and takes the darks from the question after Stop', async () => {
+        app.session = sessionIn('running', { stop: true, take_darks: true });
+        renderStrip();
+        await userEvent.click(button('Stop'));
+        await userEvent.click(button('Stop and Take Darks'));
+        expect(takeSessionDarks).toHaveBeenCalledTimes(1);
+        expect(stopImagingSession).not.toHaveBeenCalled();
     });
 
     it('does nothing when the user keeps imaging', async () => {

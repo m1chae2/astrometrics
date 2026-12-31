@@ -174,7 +174,7 @@ describe('callBackend over the request socket', () => {
   it('rejects with a timeout error when no reply comes in time', async () => {
     const fake = await openSocket();
     const result = callBackend('system:health', {}, { timeoutMs: 1000, silent: true });
-    const assertion = expect(result).rejects.toThrow('Request timed out for system:health');
+    const assertion = expect(result).rejects.toThrow('No answer came in time.');
     await flushPromises();
     await vi.advanceTimersByTimeAsync(1000);
     await assertion;

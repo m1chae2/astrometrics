@@ -248,7 +248,10 @@ class Container:
             self.config_service, astrometrics=self.astrometrics, wayfinder=self.wayfinder
         )
         self.stellar_service = self.stellar_object_service
-        self.image_service = ImageService(target_service=self.target_service)
+        # The plan service, built below, knows when tonight began.
+        self.image_service = ImageService(
+            target_service=self.target_service, night_start=lambda: self.plan_service.tonight_start()
+        )
         from astrometricslib.jobs import JobStore
 
         self.job_repository = JobStore(
@@ -383,9 +386,7 @@ class Container:
         self.stack_review_service = StackReviewService(astrometrics=self.astrometrics)
         from backend.services.processing.stacking_gain_service import StackingGainService
 
-        self.stacking_gain_service = StackingGainService(
-            astrometrics=self.astrometrics, data_folder=self.config_service.get_data_path()
-        )
+        self.stacking_gain_service = StackingGainService(astrometrics=self.astrometrics)
         from backend.services.processing.job_history_service import JobHistoryService
 
         self.job_history_service = JobHistoryService(self.astrometrics)

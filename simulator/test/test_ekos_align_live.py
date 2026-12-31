@@ -199,7 +199,8 @@ def test_ekos_centers_the_target_and_a_stop_ends_it(
     print(f"ended {ended_after_s:.1f} s after the stop")
     assert ended_after_s < 3.0
     time.sleep(8.0)
-    assert hardware_operations.mount_status(wayfinder.observatory._context).tracking_status != "Slewing"
+    status = hardware_operations.mount_status(wayfinder.observatory._context).tracking_status
+    assert status not in ("Slewing", "Parking")
     count = len(attempts(wayfinder, stopped_at))
     time.sleep(8.0)
     assert len(attempts(wayfinder, stopped_at)) == count

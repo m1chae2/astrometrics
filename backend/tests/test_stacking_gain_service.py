@@ -1,43 +1,27 @@
-"""Purpose: Test "Do more frames help?": the stacking gain RPC methods.
+"""Purpose: Test the signal and exposure chart: ``processing:stacking_gain``.
 
-Description: ``processing:stacking_gain`` gives the sentence and the chart of
-one stack from stored numbers, and ``processing:measure_stacking_gain`` runs
-the measurement as a job whose curve is kept in the app's data folder. The
-science library is a stand-in. Its forecast follows the plain square-root law
-(four times the exposure halves the noise), which is easy to check by hand and
-is not the library's own rule. With it, one more hour gains less than 5% from
-35122 seconds of exposure on.
+Description: The method gives the chart of one stack from stored numbers, or
+why there is none. The science library is a stand-in. Its forecast follows the
+plain square-root law (four times the exposure halves the noise), which is easy
+to check by hand and is not the library's own rule. With it, one more hour
+gains less than 5% from 35122 seconds of exposure on.
 """
 
 import math
-import threading
-from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
 from astropy.io import fits
 
-from astrometricslib import Target
-from astrometricslib.exceptions import InvalidArgumentError
-from astrometricslib.foundation import config as config_loader
-from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.foundation.jobs.store import JobStore
-from astrometricslib.jobs import raise_if_abandoned
+from astrometricslib import FilterType, Target
 from astrometricslib.models.target import FrameCapture, FrameRecord
 from backend.public_interface import RPC_METHODS
 from backend.routers.rpc_router import HEAVY_METHODS, rpc_registry
-from backend.services.processing import stacking_gain_service
-from backend.services.processing.image_processing_service import ImageProcessingService
-from backend.services.processing.job_service import JobService
-from backend.services.processing.stacking_gain_service import (
-    StackingGainService,
-    is_measurement_job_running,
-)
+from backend.services.processing.stacking_gain_service import StackingGainService, _share_of_most_now
 from backend.tests.equipment_stand_in import make_configuration
 
 MADE = datetime(2026, 11, 25, 3, 18, tzinfo=UTC)
@@ -67,7 +51,7 @@ class _Library:
         folder: Path,
         *,
         lengths: list[float] | None = None,
-        noise_over_predicted: float | None = 1.25,
+        noise_over_predicted: float | None = 1.1,
         color: bool = False,
         stack_filter: str = "Luminance",
         configuration_id: str | None = "main",
@@ -78,8 +62,9 @@ class _Library:
         self.frames = []
         for number, length in enumerate(lengths):
             path = lights / f"light_{number:03d}.fits"
-            path.write_bytes(b"")
-            capture = FrameCapture(exposure_s=length, gain=100, offset=10, binning=1)
+            capture = FrameCapture(
+                exposure_s=length, gain=100, offset=10, binning=1, filter=FilterType(stack_filter)
+            )
             self.frames.append(
                 FrameRecord(path=str(path), configuration_id=configuration_id, capture=capture)
             )
@@ -101,8 +86,6 @@ class _Library:
         self.target = Target(id="M 81")
         self.target.frames = self.frames
         self.has_forecast = True
-        self.measure: Callable[[], Any] = self._curve
-        self.measured_frames: list[FrameRecord] = []
 
         # The stored measurements that say which frames are in the stack.
         def row(subject_id: str) -> SimpleNamespace:
@@ -121,11 +104,7 @@ class _Library:
             query=lambda: [make_configuration("main", "ZWO ASI 533MM Pro", 405.0)], get_default=lambda: None
         )
         self.processing = SimpleNamespace(
-            stacking=SimpleNamespace(
-                check_frames=self._check_frames,
-                predict_signal_to_noise=self._predict,
-                measure_noise_curve=self._measure,
-            )
+            stacking=SimpleNamespace(check_frames=self._check_frames, predict_signal_to_noise=self._predict)
         )
 
     def _target_with_stack(self) -> Any:
@@ -137,6 +116,16 @@ class _Library:
             The parts of a `Target` the service reads.
         """
         return SimpleNamespace(id="M 81", frames=self.target.frames, stacks=[self.stack])
+
+    def _now_s(self) -> float:
+        """Add up the exposure of the stack's frames.
+
+        Returns
+        -------
+        exposure_s : `float`
+            In seconds.
+        """
+        return math.fsum(frame.capture.exposure_s for frame in self.frames)
 
     def _check_frames(self, target: Any, *, planned: Any) -> SimpleNamespace:
         """Forecast with the square-root law.
@@ -171,366 +160,147 @@ class _Library:
             return None
         return [math.sqrt(exposure_s / self._now_s()) for exposure_s in exposures_s]
 
-    def _now_s(self) -> float:
-        """Add up the exposure of the stack's frames.
 
-        Returns
-        -------
-        exposure_s : `float`
-            In seconds.
-        """
-        return math.fsum(frame.capture.exposure_s for frame in self.frames)
-
-    def _measure(self, target: Any, *, frames: list[FrameRecord]) -> Any:
-        """Note the frames and measure.
-
-        Returns
-        -------
-        curve : `Any`
-            What `measure` gives.
-        """
-        self.measured_frames = frames
-        return self.measure()
-
-    def _curve(self) -> SimpleNamespace:
-        """Give a measured curve of three points, up to every frame.
-
-        Returns
-        -------
-        curve : `SimpleNamespace`
-            The parts of a `NoiseCurve`.
-        """
-        total = math.fsum(frame.capture.exposure_s for frame in self.frames)
-        points = [
-            {"frame_count": 23, "exposure_s": total / 4, "relative_signal_to_noise": 1.0},
-            {"frame_count": 47, "exposure_s": total / 2, "relative_signal_to_noise": 1.4},
-            {"frame_count": 94, "exposure_s": total, "relative_signal_to_noise": 2.0},
-        ]
-        for number, point in enumerate(points):
-            point["relative_signal_to_noise_err"] = None if number == 0 else 0.1
-        notes = ["No flat frames fit these frames."]
-        return SimpleNamespace(
-            points=[SimpleNamespace(model_dump=lambda point=point: dict(point)) for point in points],
-            notes=notes,
-            last_doubling_gain=2.0 / 1.4 - 1.0,
-            last_doubling_gain_err=0.02,
-            # A job keeps its result as plain data, as of the library's model.
-            model_dump=lambda **_: {"points": points, "notes": notes},
-        )
-
-
-@pytest.fixture
-def job_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[JobStore]:
-    """Keep job records and job logs in the test's own folder.
-
-    Yields
-    ------
-    store : `JobStore`
-        The job list the jobs of the test are recorded in.
-    """
-    (tmp_path / "logs").mkdir()
-    (tmp_path / "library").mkdir()
-    configuration = AppConfiguration()
-    configuration.update_config({"Image Library": {"path": str(tmp_path / "library")}})
-    monkeypatch.setattr(configuration, "get_logs_path", lambda: tmp_path / "logs")
-    monkeypatch.setattr(config_loader, "get_configuration", lambda: configuration)
-    yield JobStore(configuration.get_logs_db_path())
-
-
-def _service(library: _Library, folder: Path, **options: Any) -> StackingGainService:
-    """Make the service over a stand-in library.
+def _gain(library: _Library) -> Any:
+    """Read the chart of the stand-in's stack.
 
     Returns
     -------
-    service : `StackingGainService`
-        The service, which keeps curves in ``folder``.
+    gain : `StackingGain`
+        The answer.
     """
-    return StackingGainService(library, folder, **options)
+    return StackingGainService(library).get_stacking_gain("M 81", library.stack_path)
 
 
-def _wait_until(condition: Callable[[], bool]) -> None:
-    """Wait up to ten seconds for something a thread does."""
-    for _ in range(200):
-        if condition():
-            return
-        threading.Event().wait(0.05)
-    pytest.fail("the work did not finish")
-
-
-def test_the_methods_are_declared_and_routed() -> None:
-    """Both methods are public, and the read runs in the heavy lane."""
+def test_the_method_is_declared_routed_and_the_only_one() -> None:
+    """The read is public and runs in the heavy lane. Nothing measures."""
     assert "processing:stacking_gain" in RPC_METHODS
-    assert "processing:measure_stacking_gain" in RPC_METHODS
+    assert "processing:measure_stacking_gain" not in RPC_METHODS
     assert rpc_registry._handlers["processing:stacking_gain"] == (
         "stacking_gain_service",
         "get_stacking_gain",
     )
-    assert rpc_registry._handlers["processing:measure_stacking_gain"] == (
-        "stacking_gain_service",
-        "measure_stacking_gain",
-    )
     assert "processing:stacking_gain" in HEAVY_METHODS
 
 
-def test_the_chart_marks_now_and_where_an_hour_stops_being_worth_it(tmp_path: Path) -> None:
-    """The marks, the sentence and the reach of the chart."""
+@pytest.mark.parametrize(
+    ("noise_over_predicted", "percent"),
+    [(1.771007, 83), (1.309741, 65), (3.078395, 95), (1.048120, 30)],
+)
+def test_today_is_this_share_of_the_most_possible(noise_over_predicted: float, percent: int) -> None:
+    """The stored ratios of M 1, NGC 2403, M 27 and M 42."""
+    assert round(100 * _share_of_most_now(noise_over_predicted)) == percent
+
+
+@pytest.mark.parametrize("noise_over_predicted", [None, 1.0, 0.9])
+def test_without_noise_that_stays_there_is_no_limit(noise_over_predicted: float | None) -> None:
+    """A stack at or under its predicted noise has nothing that stays."""
+    assert _share_of_most_now(noise_over_predicted) is None
+
+
+def test_the_chart_counts_in_percent_of_the_most_possible(tmp_path: Path) -> None:
+    """The level line, the two marks with their percent and the reach."""
     library = _Library(tmp_path)
 
-    gain = _service(library, tmp_path).get_stacking_gain("M 81", library.stack_path)
+    gain = _gain(library)
 
     chart = gain.chart
+    assert gain.reason == ""
     assert chart is not None
-    assert chart.now.frames == pytest.approx(94.0)
-    assert chart.now.signal_to_noise == pytest.approx(1.0)
-    # 199 more frames of 120 s are the fewest past 35122 s.
-    assert chart.worth_it is not None
-    assert chart.worth_it.frames == pytest.approx(94.0 + 199)
-    assert chart.worth_it.signal_to_noise == pytest.approx(math.sqrt(293 / 94))
-    assert chart.x_max == pytest.approx(1.1 * 293)
+    share = math.sqrt(1.0 - 1.0 / 1.1**2)
+    assert (chart.y_label, chart.y_suffix) == ("Share of the most possible", "%")
+    assert (chart.most_possible, chart.most_possible_label) == (100.0, "Most possible")
     assert chart.x_label == "Frames stacked (120 s each)"
-    assert gain.sentence == (
-        "One more hour makes faint stars 15% clearer. About 6 h 38 min more is worth it."
-    )
-    # The forecast runs from one frame to the end of the chart.
+    assert chart.now.frames == pytest.approx(94.0)
+    assert chart.now.signal_to_noise == pytest.approx(100 * share)
+    assert chart.now_label == "Now 42%"
+    # 199 more frames of 120 s are the fewest past 35122 s.
+    assert chart.exposure_target is not None
+    assert chart.exposure_target.frames == pytest.approx(293.0)
+    assert chart.exposure_target.signal_to_noise == pytest.approx(100 * share * math.sqrt(293 / 94))
+    assert chart.exposure_target_label == "Target 74%"
+    assert chart.x_max == pytest.approx(1.15 * 293)
+    # The curve runs from one frame to the end of the chart.
     assert chart.forecast[0].frames == pytest.approx(1.0)
-    assert chart.forecast[0].signal_to_noise == pytest.approx(math.sqrt(1 / 94))
+    assert chart.forecast[0].signal_to_noise == pytest.approx(100 * share * math.sqrt(1 / 94))
     assert chart.forecast[-1].frames == pytest.approx(chart.x_max)
-    # The ideal line starts at nothing and passes 1.25 times today at today.
-    assert chart.ideal[0].signal_to_noise == pytest.approx(0.0)
-    last = chart.ideal[-1]
-    assert last.signal_to_noise == pytest.approx(1.25 * math.sqrt(last.frames / 94))
-    assert chart.measured == []
-    assert gain.measured_sentence == ""
-    assert gain.can_measure is True
+    assert chart.curve_label == ""
 
 
-def test_an_already_passed_point_is_marked_left_of_today(tmp_path: Path) -> None:
-    """More time barely helps, and the chart shows from where."""
+def test_a_stack_past_its_target_has_the_mark_left_of_today(tmp_path: Path) -> None:
+    """The target is marked from where an hour stopped helping."""
     library = _Library(tmp_path, lengths=[120.0] * 334)
 
-    gain = _service(library, tmp_path).get_stacking_gain("M 81", library.stack_path)
+    chart = _gain(library).chart
 
-    assert gain.sentence == "More time barely helps now: one more hour makes faint stars only 4% clearer."
-    assert gain.chart is not None
+    assert chart is not None
     # 41 frames fewer than today's 334 is the least exposure past 35122 s.
-    assert gain.chart.worth_it is not None
-    assert gain.chart.worth_it.frames == pytest.approx(293.0)
-    assert gain.chart.worth_it.signal_to_noise == pytest.approx(math.sqrt(293 / 334))
-    assert gain.chart.x_max == pytest.approx(2.5 * 334)
+    assert chart.exposure_target is not None
+    assert chart.exposure_target.frames == pytest.approx(293.0)
+    assert (chart.now_label, chart.exposure_target_label) == ("Now 42%", "Target 39%")
+    assert chart.x_max == pytest.approx(2.5 * 334)
 
 
-def test_without_a_noise_ratio_the_numbers_are_the_best_case(tmp_path: Path) -> None:
-    """There is no ideal line to draw apart from the forecast."""
+def test_without_a_known_floor_today_is_one_and_the_numbers_are_at_best(tmp_path: Path) -> None:
+    """No level line and no percent. The far target is still on the chart."""
     library = _Library(tmp_path, lengths=[300.0] * 6, noise_over_predicted=None)
 
-    gain = _service(library, tmp_path).get_stacking_gain("M 81", library.stack_path)
+    chart = _gain(library).chart
 
-    assert gain.sentence == (
-        "At best, one more hour makes faint stars 73% clearer. About 9 h 20 min more is then worth it."
-    )
-    assert gain.chart is not None
-    assert gain.chart.ideal == []
-    assert gain.chart.forecast_label == "Forecast, at best"
-    # The point is far past five times today's frames, so it has no mark.
-    assert gain.chart.worth_it is None
-    assert gain.chart.x_max == pytest.approx(5 * 6)
+    assert chart is not None
+    assert (chart.most_possible, chart.most_possible_label, chart.y_suffix) == (None, "", "")
+    assert chart.y_label == "Signal/noise (today = 1)"
+    assert chart.curve_label == "At best"
+    assert (chart.now_label, chart.exposure_target_label) == ("Now", "Target")
+    assert chart.now.signal_to_noise == pytest.approx(1.0)
+    assert chart.exposure_target is not None
+    assert chart.exposure_target.frames == pytest.approx(118.0)
+    assert chart.x_max == pytest.approx(1.15 * 118)
+
+
+def test_a_floor_of_nothing_has_no_limit_and_is_not_at_best(tmp_path: Path) -> None:
+    """The ratio is known and not above 1."""
+    chart = _gain(_Library(tmp_path, noise_over_predicted=0.95)).chart
+
+    assert chart is not None
+    assert chart.most_possible is None
+    assert chart.curve_label == ""
 
 
 def test_stacks_of_mixed_exposure_count_in_the_length_that_holds_most(tmp_path: Path) -> None:
-    """The x axis says so, and the largest group of frames can be measured."""
-    library = _Library(tmp_path, lengths=[600.0] * 7 + [300.0] * 18)
+    """The x axis says so."""
+    chart = _gain(_Library(tmp_path, lengths=[600.0] * 7 + [300.0] * 18)).chart
 
-    gain = _service(library, tmp_path).get_stacking_gain("M 81", library.stack_path)
-
-    assert gain.chart is not None
-    assert gain.chart.x_label == "Exposure, in 300 s frames"
-    assert gain.chart.now.frames == pytest.approx(32.0)
-    assert gain.can_measure is True
-
-
-def test_fewer_than_four_frames_of_one_setting_cannot_be_measured(tmp_path: Path) -> None:
-    """The library needs four frames that share their camera settings."""
-    library = _Library(tmp_path, lengths=[600.0, 300.0, 300.0, 300.0])
-    service = _service(library, tmp_path)
-
-    assert service.get_stacking_gain("M 81", library.stack_path).can_measure is False
-    with pytest.raises(InvalidArgumentError, match="cannot be measured"):
-        service.measure_stacking_gain("M 81", library.stack_path)
+    assert chart is not None
+    assert chart.x_label == "Exposure, in 300 s frames"
+    assert chart.now.frames == pytest.approx(32.0)
 
 
 @pytest.mark.parametrize("change", [{"color": True}, {"stack_filter": "Star Analyzer 200"}])
 def test_color_stacks_and_spectra_show_nothing(tmp_path: Path, change: dict[str, Any]) -> None:
-    """There is no sentence and no chart."""
-    library = _Library(tmp_path, **change)
+    """There is no reason and no chart."""
+    gain = _gain(_Library(tmp_path, **change))
 
-    gain = _service(library, tmp_path).get_stacking_gain("M 81", library.stack_path)
-
-    assert (gain.sentence, gain.chart, gain.can_measure) == ("", None, False)
+    assert (gain.reason, gain.chart) == ("", None)
 
 
 def test_a_file_that_is_no_stack_of_the_target_shows_nothing(tmp_path: Path) -> None:
     """The screen asked about a file that was replaced meanwhile."""
     library = _Library(tmp_path)
 
-    gain = _service(library, tmp_path).get_stacking_gain("M 81", str(tmp_path / "other.fits"))
+    gain = StackingGainService(library).get_stacking_gain("M 81", str(tmp_path / "other.fits"))
 
-    assert (gain.sentence, gain.chart) == ("", None)
+    assert (gain.reason, gain.chart) == ("", None)
 
 
 def test_a_stack_without_what_the_forecast_needs_says_why(tmp_path: Path) -> None:
     """One sentence and no chart, without a setup or a known exposure."""
-    library = _Library(tmp_path / "a", configuration_id=None)
-    gain = _service(library, tmp_path).get_stacking_gain("M 81", library.stack_path)
+    gain = _gain(_Library(tmp_path / "a", configuration_id=None))
     assert gain.chart is None
-    assert gain.sentence.startswith("This stack does not say which equipment and filter made it.")
+    assert gain.reason.startswith("This stack does not say which equipment and filter made it.")
 
     library = _Library(tmp_path / "b")
     library.has_forecast = False
-    gain = _service(library, tmp_path).get_stacking_gain("M 81", library.stack_path)
+    gain = _gain(library)
     assert gain.chart is None
-    assert gain.sentence.startswith("The exposure time of this stack is not known.")
-
-
-def test_a_curve_measured_for_another_stack_is_not_shown(tmp_path: Path) -> None:
-    """A restack changes when the stack was made, so its old curve is gone."""
-    library = _Library(tmp_path)
-    service = _service(library, tmp_path)
-    stored = {"points": [point.model_dump() for point in library._curve().points], "notes": []}
-    service._curves.write(stacking_gain_service._identity("M 81", library.stack), stored)
-
-    measured = service.get_stacking_gain("M 81", library.stack_path)
-    library.stack.created_at = datetime(2026, 12, 1, tzinfo=UTC)
-    restacked = service.get_stacking_gain("M 81", library.stack_path)
-
-    assert measured.chart is not None
-    assert restacked.chart is not None
-    # The last point holds every frame, so it sits at today: 1.
-    assert [point.signal_to_noise for point in measured.chart.measured] == pytest.approx([0.5, 0.7, 1.0])
-    assert [point.frames for point in measured.chart.measured] == pytest.approx([23.5, 47.0, 94.0])
-    assert [point.error for point in measured.chart.measured] == [None, 0.05, 0.05]
-    assert measured.can_measure is False
-    assert restacked.chart.measured == []
-    assert restacked.can_measure is True
-
-
-def test_a_curve_of_part_of_the_stack_sits_on_the_forecast_at_its_exposure(tmp_path: Path) -> None:
-    """Half the frames lined up: the curve ends at half the exposure."""
-    library = _Library(tmp_path)
-    service = _service(library, tmp_path)
-    half = [point.model_dump() for point in library._curve().points][:2]
-    identity = stacking_gain_service._identity("M 81", library.stack)
-    service._curves.write(identity, {"points": half, "notes": []})
-
-    gain = service.get_stacking_gain("M 81", library.stack_path)
-
-    assert gain.chart is not None
-    assert gain.chart.measured[-1].frames == pytest.approx(47.0)
-    assert gain.chart.measured[-1].signal_to_noise == pytest.approx(math.sqrt(0.5))
-    assert gain.can_measure is False
-
-
-@pytest.mark.parametrize(("measured_gain", "says_less"), [(0.1, True), (0.4, False)])
-def test_a_measurement_clearly_under_the_forecast_says_so(
-    tmp_path: Path, measured_gain: float, says_less: bool
-) -> None:
-    """The last doubling is compared with the forecast's, error included."""
-    library = _Library(tmp_path)
-    service = _service(library, tmp_path)
-    stored = {
-        "points": [point.model_dump() for point in library._curve().points],
-        "notes": [],
-        "last_doubling_gain": measured_gain,
-        "last_doubling_gain_err": 0.02,
-    }
-    service._curves.write(stacking_gain_service._identity("M 81", library.stack), stored)
-
-    gain = service.get_stacking_gain("M 81", library.stack_path)
-
-    # The square-root law forecasts 41% for the last doubling.
-    less = "The measurement shows less gain from more frames than the forecast."
-    assert gain.measured_sentence == (less if says_less else "")
-
-
-def test_a_damaged_file_of_curves_reads_as_none(tmp_path: Path) -> None:
-    """A curve can be measured again, so a damaged file is not an error."""
-    library = _Library(tmp_path)
-    (tmp_path / stacking_gain_service.MEASUREMENT_FILE_NAME).write_text("{")
-
-    gain = _service(library, tmp_path).get_stacking_gain("M 81", library.stack_path)
-
-    assert gain.chart is not None
-    assert gain.chart.measured == []
-
-
-def test_a_measurement_runs_as_a_job_and_its_curve_is_kept(tmp_path: Path, job_store: JobStore) -> None:
-    """The job's life: running, then finished with a kept curve."""
-    library = _Library(tmp_path)
-    finish = threading.Event()
-    library.measure = lambda: finish.wait(timeout=10) and library._curve()
-    service = _service(library, tmp_path, wait_seconds=0.05)
-
-    reply = service.measure_stacking_gain("M 81", library.stack_path)
-
-    assert reply.status == "running"
-    assert reply.job_id
-    while_running = service.get_stacking_gain("M 81", library.stack_path)
-    assert while_running.running_job_id == reply.job_id
-    assert while_running.can_measure is False
-    # A second click follows the job that runs.
-    assert service.measure_stacking_gain("M 81", library.stack_path).job_id == reply.job_id
-    finish.set()
-    _wait_until(lambda: job_store.get_job(reply.job_id).status == "completed")
-    _wait_until(lambda: not is_measurement_job_running(reply.job_id))
-
-    job = job_store.get_job(reply.job_id)
-    assert (job.job_type, job.target_id) == ("diagnostics", "M 81")
-    assert job.message == "Measured how more frames help"
-    _wait_until(lambda: "result" in (job_store.get_job(reply.job_id).output_metrics or {}))
-    # The frames of the stack, and no others, were measured.
-    assert library.measured_frames == library.frames
-    after = service.get_stacking_gain("M 81", library.stack_path)
-    assert after.chart is not None
-    assert len(after.chart.measured) == 3
-    assert after.notes == ["No flat frames fit these frames."]
-    assert after.running_job_id is None
-    # A new service, as after a restart, still has the curve.
-    again = _service(library, tmp_path).get_stacking_gain("M 81", library.stack_path)
-    assert again.chart is not None
-    assert len(again.chart.measured) == 3
-
-
-def test_cancel_stops_a_measurement_and_keeps_nothing(tmp_path: Path, job_store: JobStore) -> None:
-    """``processing:cancel`` with the job id gives up on the measurement."""
-    library = _Library(tmp_path)
-
-    def wait_for_cancel() -> Any:
-        """Wait as the library does between its steps.
-
-        Returns
-        -------
-        curve : `Any`
-            Never returns: the cancel stops it.
-        """
-        for _ in range(200):
-            raise_if_abandoned()
-            threading.Event().wait(0.05)
-        return library._curve()
-
-    library.measure = wait_for_cancel
-    service = _service(library, tmp_path, wait_seconds=0.05)
-    reply = service.measure_stacking_gain("M 81", library.stack_path)
-    processing = ImageProcessingService(
-        processing_api=MagicMock(),
-        target_service=MagicMock(),
-        config_service=MagicMock(get_logs_path=lambda: tmp_path / "logs"),
-        job_service=JobService(job_store, logs_folder=tmp_path / "logs"),
-    )
-
-    assert processing.cancel_processing_jobs("M 81", job_id="another")["status"] == "none"
-    assert processing.cancel_processing_jobs("M 81", job_id=reply.job_id)["status"] == "cancelled"
-
-    _wait_until(lambda: not is_measurement_job_running(reply.job_id))
-    assert job_store.get_job(reply.job_id).status == "cancelled"
-    after = service.get_stacking_gain("M 81", library.stack_path)
-    assert after.chart is not None
-    assert after.chart.measured == []
+    assert gain.reason.startswith("The exposure time of this stack is not known.")

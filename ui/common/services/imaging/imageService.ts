@@ -269,14 +269,15 @@ export async function deleteFiles(
 }
 
 /**
- * Fetches the last captured image metadata and data.
+ * Fetches tonight's last captured image metadata and data.
+ * @return The picture, null when there is none from tonight, or undefined when it could not be asked.
  */
-export async function fetchLastImage(stretch: boolean = true): Promise<RenderedImage | null> {
+export async function fetchLastImage(stretch: boolean = true): Promise<RenderedImage | null | undefined> {
     try {
         const result = await callBackend("images:last", { stretch }, { timeoutMs: 30000 });
         return result;
     } catch (err) {
         reportError(err instanceof Error ? err : new Error(String(err)), 'backend');
-        return null;
+        return undefined;
     }
 }

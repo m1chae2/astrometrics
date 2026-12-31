@@ -1,10 +1,10 @@
 /**
  * @file frameStatus.ts
  * @description Words the Status column of a picture table shows for each frame. The backend decides the
- * status (the library's rule): Included, Flagged (in the stack, but its stars are stretched: at least the
- * warning level, below the set-aside threshold), Set aside (the stacker moved it to an `_excluded` folder) or Not stacked yet (taken
- * after the last stack). Until a stack judges such a picture, a problem that the check of each new picture
- * found stands there: Clouded, Stretched, Out of focus or Drifting. This file only gives each status a short word, a tone for its chip, and the
+ * status (the library's rule): Included (in its stack), Set aside (the stacker moved it to an `_excluded`
+ * folder), Left out (the run that made its stack did not use it) or Not stacked yet (its stack does not have
+ * it). Until a stack judges such a picture, a problem that the check of each new picture found stands there:
+ * Clouded, Stretched, Out of focus or Drifting. This file only gives each status a short word, a tone for its chip, and the
  * reason shown when the pointer rests on it. These are plain functions, so they can be tested without
  * a screen.
  */
@@ -13,7 +13,7 @@ import type { FrameStatus, FrameStatusReport, LiveFrameChecks } from '../types/b
 import type { StatusChipStatus } from '../components/StatusChip';
 
 /** The kinds of thing the Status column can say. `problem` is the live check's word on an unstacked picture. */
-export type FrameStatusKind = 'included' | 'flagged' | 'set-aside' | 'not-stacked' | 'problem';
+export type FrameStatusKind = 'included' | 'set-aside' | 'left-out' | 'not-stacked' | 'problem';
 
 /** The words for each problem the check of a new picture finds, by the backend's code. */
 export const LIVE_PROBLEM_WORDS: Readonly<Record<string, string>> = {
@@ -63,15 +63,21 @@ export function setAsideCategory(kind: string | null | undefined): SetAsideCateg
 /**
  * Words the status of every frame the backend lists.
  * @param report The backend's per-frame statuses, or `null` when not read yet.
+ * @param stackPath The file of the stack on screen. It speaks for the pictures of its own camera,
+ *     optic and filter; every other picture keeps the status of its own stack.
  * @return The statuses by frame path.
  */
 export function buildFrameStatusLookup(
     report: (FrameStatusReport & LiveFrameChecks) | null,
+    stackPath?: string | null,
 ): Map<string, FrameStatusInfo> {
     const lookup = new Map<string, FrameStatusInfo>();
+    const ofStack = stackPath ? report?.stack_pictures?.[stackPath] : undefined;
     for (const frame of report?.frames ?? []) {
         const verdict = report?.live_verdicts?.[frame.path];
-        lookup.set(frame.path, describeFrameStatus(frame, report?.stacked_at ?? null, verdict));
+        const judged = ofStack?.[frame.path];
+        const seen = judged ? { ...frame, state: judged.state, reason: judged.reason } : frame;
+        lookup.set(frame.path, describeFrameStatus(seen, report?.stacked_at ?? null, verdict));
     }
     return lookup;
 }
@@ -99,6 +105,16 @@ export function describeFrameStatus(
             restoreNote,
         };
     }
+    if (frame.state === 'left_out') {
+        return {
+            kind: 'left-out',
+            label: 'Left out',
+            tone: 'neutral',
+            filterText: 'left-out',
+            restorable: false,
+            restoreNote: '',
+        };
+    }
     if (frame.state === 'not_stacked') {
         const problem = LIVE_PROBLEM_WORDS[liveVerdict ?? ''];
         if (problem) {
@@ -116,16 +132,6 @@ export function describeFrameStatus(
             label: 'Not stacked yet',
             tone: 'info',
             filterText: 'not-stacked',
-            restorable: false,
-            restoreNote: '',
-        };
-    }
-    if (frame.state === 'flagged') {
-        return {
-            kind: 'flagged',
-            label: 'Flagged',
-            tone: 'warning',
-            filterText: 'flagged',
             restorable: false,
             restoreNote: '',
         };

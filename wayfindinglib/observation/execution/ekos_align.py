@@ -381,7 +381,7 @@ class _Alignment:
         logger.info("Centering was stopped after %s tries", self.tried)
         if self.context.motion_stop.by_park or self.context.mount_commands != commands:
             return
-        is_moving = hardware_operations.mount_status(self.context).tracking_status == "Slewing"
+        is_moving = hardware_operations.mount_status(self.context).tracking_status in ("Slewing", "Parking")
         # Not when the user has sent the mount somewhere else meanwhile.
         if is_moving and self.context.mount_commands == commands:
             hardware_operations.stop_mount(self.context)

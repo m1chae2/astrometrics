@@ -13,6 +13,7 @@ driver.
 """
 
 import logging
+from typing import Any
 
 from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver, GuidingReading
 from wayfindinglib.drivers.phd2.phd2_guiding_service import PHD2GuidingService
@@ -76,6 +77,17 @@ class Phd2GuidingDriver(GuidingDriver):
         if not self._phd2.is_reachable():
             return None
         return self._phd2.guiding_state() or ""
+
+    def guider_warnings(self) -> list[dict[str, Any]]:
+        """Say what PHD2 warns about.
+
+        Returns
+        -------
+        warnings : `list` [`dict`]
+            ``code``, ``text`` and ``since`` of each; empty when PHD2 cannot
+            be reached.
+        """
+        return self._phd2.warnings()
 
     async def connect(self) -> bool:
         """Start reading PHD2's events in the background.

@@ -207,9 +207,10 @@ def _require_free(context: ControlContext, transport: DBusTransport) -> int:
     if aligning.ok and aligning.value in _ALIGN_BUSY:
         raise ConflictError(_ALIGNING)
     mount = hardware_operations.mount_status(context)
-    if mount.parked or mount.tracking_status == "Parked":
+    # A mount that says parked takes no guide pulse, wherever it stands.
+    if mount.tracking_status in ("Parked", "Parked elsewhere"):
         raise ConflictError(_PARKED)
-    if mount.tracking_status == "Slewing":
+    if mount.tracking_status in ("Slewing", "Parking"):
         raise ConflictError(_SLEWING)
     if mount.tracking_status != "Tracking":
         raise ConflictError(_NOT_TRACKING)

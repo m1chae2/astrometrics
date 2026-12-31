@@ -1,12 +1,11 @@
 /**
  * @file StackingGainPlot.tsx
- * @description The chart of "Do more frames help?": how clear faint stars are (y) against the number of
- * frames stacked (x), as multiples of today's stack. A dotted line shows what would happen if all noise
- * averaged away, a dashed line is the forecast, and points with error bars are the measured curve. The
- * dotted line is named on the chart, above its right end; the other lines are named in the legend. Two
- * marks, "Now" and "Worth it", each have a thin upright line with its name at the bottom, where no curve
- * runs. "Worth it" is left of "Now" for a stack that is already past it. The chart has no hover labels and
- * cannot be zoomed. All numbers and names come from the backend.
+ * @description The chart of "Signal and exposure": how clear faint stars are (y) against the number of
+ * frames stacked (x). One dashed curve is drawn, with no legend. When the target has a limit, the y axis is
+ * the share of the most it can reach, and a level line marks that. Two marks, "Now" and "Target", each have
+ * a thin upright line with its name at the bottom, where no curve runs. "Target" is left of "Now" for a
+ * stack that is already past it. The chart has no hover labels and cannot be zoomed. All numbers and names
+ * come from the backend.
  */
 import React, { useMemo } from 'react';
 import { BasePlot } from '../../common/components/plotting/BasePlot';
@@ -14,21 +13,23 @@ import { buildLayout, type PlotlyTrace } from '../../common/utils/plotTools';
 import { readThemeToken, readThemeTokenNumber } from '../../common/utils/themeToken';
 import type { StackingGainChart, StackingGainPoint } from '../../common/types/backendTypes';
 
-/** A label near an edge is written on the side of its line away from that edge, so it is not cut off. */
+/** A mark's name near an edge is written on the side of its line away from that edge, so it is not cut off. */
 const RIGHT_EDGE_SHARE = 0.8;
 const LEFT_EDGE_SHARE = 0.2;
 
-/** The room above the highest point, as a share of it: a little, or enough for the ideal line's name. */
+/** The top of the y axis above the level line, as a share of it: room for that line's name. */
+const LIMIT_HEADROOM = 1.14;
+/** The numbers of the y axis under a level line, as shares of it. No 0, which would touch the x axis's 0. */
+const LIMIT_TICK_SHARES = [0.2, 0.4, 0.6, 0.8, 1];
+/** The room above the highest point of a chart with no level line. */
 const HEADROOM = 1.06;
-const NAMED_HEADROOM = 1.18;
 
-/** The colors of the lines and marks, read from the theme. */
+/** The colors of the curve, the lines and the marks, read from the theme. */
 interface Colors {
-    ideal: string;
-    forecast: string;
-    measured: string;
+    limit: string;
+    curve: string;
     now: string;
-    worthIt: string;
+    target: string;
 }
 
 /**
@@ -37,11 +38,10 @@ interface Colors {
  */
 function readColors(): Colors {
     return {
-        ideal: readThemeToken('--plot-reference-line', '#aaaaaa'),
-        forecast: readThemeToken('--plot-blue', '#3584e4'),
-        measured: readThemeToken('--plot-orange', '#e95420'),
+        limit: readThemeToken('--plot-reference-line', '#aaaaaa'),
+        curve: readThemeToken('--plot-blue', '#3584e4'),
         now: readThemeToken('--plot-font', '#eaeaea'),
-        worthIt: readThemeToken('--plot-green', '#26a269'),
+        target: readThemeToken('--plot-green', '#26a269'),
     };
 }
 
@@ -55,47 +55,24 @@ function xy(points: readonly StackingGainPoint[]): { x: number[]; y: number[] } 
 }
 
 /**
- * Builds the chart's lines and marks. A line with no points is left out, with its name in the legend.
+ * Builds the curve and the two marks.
  * @param chart What the backend sent.
  * @param colors The theme's colors.
  * @return The traces, in the order they are drawn.
  */
 export function buildGainTraces(chart: StackingGainChart, colors: Colors = readColors()): PlotlyTrace[] {
-    const traces: PlotlyTrace[] = [];
-    const ideal = chart.ideal ?? [];
-    const forecast = chart.forecast ?? [];
-    const measured = chart.measured ?? [];
-    if (ideal.length > 0) {
-        traces.push({
-            ...xy(ideal), type: 'scatter', mode: 'lines', name: chart.ideal_label, hoverinfo: 'none',
-            showlegend: false, line: { color: colors.ideal, width: 1, dash: 'dot' },
-        });
-    }
-    if (forecast.length > 0) {
-        traces.push({
-            ...xy(forecast), type: 'scatter', mode: 'lines', name: chart.forecast_label, hoverinfo: 'none',
-            line: { color: colors.forecast, width: 2, dash: 'dash' },
-        });
-    }
-    if (measured.length > 0) {
-        traces.push({
-            ...xy(measured), type: 'scatter', mode: 'lines+markers', name: chart.measured_label, hoverinfo: 'none',
-            line: { color: colors.measured, width: 2 },
-            marker: { color: colors.measured, size: 6 },
-            error_y: {
-                type: 'data', array: measured.map((point) => point.error ?? 0), visible: true,
-                color: colors.measured, thickness: 1, width: 3,
-            },
-        });
-    }
+    const traces: PlotlyTrace[] = [{
+        ...xy(chart.forecast ?? []), type: 'scatter', mode: 'lines', hoverinfo: 'none',
+        line: { color: colors.curve, width: 2, dash: 'dash' },
+    }];
     const marks: [StackingGainPoint | null | undefined, string, string, string][] = [
         [chart.now, chart.now_label, colors.now, 'circle'],
-        [chart.worth_it, chart.worth_it_label, colors.worthIt, 'diamond'],
+        [chart.exposure_target, chart.exposure_target_label, colors.target, 'diamond'],
     ];
     for (const [point, name, color, symbol] of marks) {
         if (!point) continue;
         traces.push({
-            ...xy([point]), type: 'scatter', mode: 'markers', name, hoverinfo: 'none', showlegend: false,
+            ...xy([point]), type: 'scatter', mode: 'markers', name, hoverinfo: 'none',
             marker: { color, size: 9, symbol },
         });
     }
@@ -103,7 +80,26 @@ export function buildGainTraces(chart: StackingGainChart, colors: Colors = readC
 }
 
 /**
- * Builds the chart's axes, the upright lines of the two marks and their names.
+ * Finds where words on the curve go: under it, from the middle of the wider of the two stretches right of
+ * today's mark that no upright line crosses. The curve rises to the right, so words that start on it stay
+ * below it.
+ * @param chart What the backend sent.
+ * @return The point the words start at, or `null` with no curve there.
+ */
+function curveNamePlace(chart: StackingGainChart): StackingGainPoint | null {
+    const now = chart.now.frames;
+    const target = chart.exposure_target?.frames ?? now;
+    const last = Math.max(now, target);
+    const between: [number, number] = [now, last];
+    const beyond: [number, number] = [last, chart.x_max];
+    const [start, end] = between[1] - between[0] > beyond[1] - beyond[0] ? between : beyond;
+    const from = (start + end) / 2;
+    const under = (chart.forecast ?? []).filter((point) => point.frames <= from);
+    return under[under.length - 1] ?? null;
+}
+
+/**
+ * Builds the chart's axes, its level line, the upright lines of the two marks and the names on the chart.
  * @param chart What the backend sent.
  * @param colors The theme's colors.
  * @return The layout.
@@ -117,29 +113,43 @@ export function buildGainLayout(chart: StackingGainChart, colors: Colors = readC
         yTitleFont: { size: fontSize },
         margin: { l: 8, r: 8, t: 8, b: 8 },
     });
-    const highest = Math.max(
-        1,
-        ...[...(chart.ideal ?? []), ...(chart.forecast ?? [])].map((point) => point.signal_to_noise),
-        ...(chart.measured ?? []).map((point) => point.signal_to_noise + (point.error ?? 0)),
-    );
-    // The two names are written away from each other, so they never meet: the earlier mark's name left of its
-    // line and the later one's right of it. `side` is the edge of the name that lies on the line.
-    const worth = chart.worth_it;
-    const isPassed = Boolean(worth && worth.frames < chart.now.frames);
-    let worthSide: 'left' | 'right' = 'left';
-    if (worth && isPassed) worthSide = worth.frames < LEFT_EDGE_SHARE * chart.x_max ? 'left' : 'right';
-    else if (worth && worth.frames > RIGHT_EDGE_SHARE * chart.x_max) worthSide = 'right';
-    const nowSide: 'left' | 'right' = isPassed ? 'left' : 'right';
+    // The two marks' names are written away from each other, so they never meet: the earlier mark's name left
+    // of its line and the later one's right of it, unless an edge is in the way. `side` is the end of the name
+    // that lies on the line.
+    const target = chart.exposure_target;
+    const isPassed = Boolean(target && target.frames < chart.now.frames);
+    let nowSide: 'left' | 'right' = 'right';
+    if (isPassed || chart.now.frames < LEFT_EDGE_SHARE * chart.x_max) nowSide = 'left';
+    let targetSide: 'left' | 'right' = 'left';
+    if (target && isPassed) targetSide = target.frames < LEFT_EDGE_SHARE * chart.x_max ? 'left' : 'right';
+    else if (target && target.frames > RIGHT_EDGE_SHARE * chart.x_max) targetSide = 'right';
     const marks = [
         { point: chart.now, text: chart.now_label, color: colors.now, side: nowSide },
-        { point: worth, text: chart.worth_it_label, color: colors.worthIt, side: worthSide },
+        { point: target, text: chart.exposure_target_label, color: colors.target, side: targetSide },
     ].filter((mark) => Boolean(mark.point));
-    // The ideal line is the highest at its right end, so its name fits above it there.
-    const idealEnd = chart.ideal?.[chart.ideal.length - 1];
+    const limit = chart.most_possible ?? null;
+    const highest = Math.max(1, ...(chart.forecast ?? []).map((point) => point.signal_to_noise));
+    const shapes = [
+        ...(limit === null ? [] : [{
+            type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: limit, y1: limit,
+            line: { color: colors.limit, width: 1 },
+        }]),
+        ...marks.map((mark) => ({
+            type: 'line', xref: 'x', yref: 'y', x0: mark.point!.frames, x1: mark.point!.frames, y0: 0,
+            y1: mark.point!.signal_to_noise, line: { color: mark.color, width: 1, dash: 'dot' },
+        })),
+    ];
+    const curvePlace = chart.curve_label ? curveNamePlace(chart) : null;
     const names = [
-        ...(idealEnd ? [{
-            x: idealEnd.frames, y: idealEnd.signal_to_noise, xref: 'x', yref: 'y', xanchor: 'right', yanchor: 'bottom',
-            text: chart.ideal_label, showarrow: false, font: { size: fontSize, color: colors.ideal },
+        // The level line's name is at its left end, where the curve is still low.
+        ...(limit === null ? [] : [{
+            x: 0, y: limit, xref: 'paper', yref: 'y', xanchor: 'left', yanchor: 'bottom',
+            text: chart.most_possible_label ?? '', showarrow: false, font: { size: fontSize, color: colors.limit },
+        }]),
+        ...(curvePlace ? [{
+            x: curvePlace.frames, y: curvePlace.signal_to_noise, xref: 'x', yref: 'y', xanchor: 'left',
+            yanchor: 'top', yshift: -2, text: chart.curve_label, showarrow: false,
+            font: { size: fontSize, color: colors.curve },
         }] : []),
         ...marks.map((mark) => ({
             x: mark.point!.frames, y: 0, xref: 'x', yref: 'y', xanchor: mark.side, yanchor: 'bottom',
@@ -155,15 +165,12 @@ export function buildGainLayout(chart: StackingGainChart, colors: Colors = readC
             tickfont: { size: fontSize },
         },
         yaxis: {
-            ...base.yaxis, range: [0, highest * (idealEnd ? NAMED_HEADROOM : HEADROOM)], fixedrange: true, zeroline: false,
-            tickfont: { size: fontSize },
+            ...base.yaxis, range: [0, limit === null ? highest * HEADROOM : limit * LIMIT_HEADROOM],
+            fixedrange: true, zeroline: false, tickfont: { size: fontSize }, ticksuffix: chart.y_suffix,
+            ...(limit === null ? {} : { tickmode: 'array', tickvals: LIMIT_TICK_SHARES.map((part) => part * limit) }),
         },
-        showlegend: true,
-        legend: { orientation: 'h', x: 0, xanchor: 'left', y: 1.02, yanchor: 'bottom', font: { size: fontSize } },
-        shapes: marks.map((mark) => ({
-            type: 'line', xref: 'x', yref: 'y', x0: mark.point!.frames, x1: mark.point!.frames, y0: 0,
-            y1: mark.point!.signal_to_noise, line: { color: mark.color, width: 1, dash: 'dot' },
-        })),
+        showlegend: false,
+        shapes,
         annotations: names,
     };
 }

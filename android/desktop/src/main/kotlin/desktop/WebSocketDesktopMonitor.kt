@@ -641,7 +641,8 @@ class WebSocketDesktopMonitor(
             speeds = if (telescope == null) emptyList() else SPEEDS,
             selectedSpeedId = selectedSpeedId,
             isTracking = tracking?.let { it == "Tracking" },
-            isParked = telescope?.parked ?: tracking?.let { it == "Parked" },
+            // Parked at the wrong place is neither parked nor unparked.
+            isParked = tracking?.takeIf { it != "Parked elsewhere" }?.let { it == "Parked" },
             hasTracking = telescope != null,
             hasPark = telescope != null,
             isAligning = telescope?.let { isAlignmentAsked || it.alignmentActive == true },
@@ -1036,6 +1037,10 @@ class WebSocketDesktopMonitor(
                 "sequencer:stop",
                 buildJsonObject { put("park", park) },
             )
+
+        override fun takeDarks() =
+            // It parks, so a failure is told as for a park.
+            ask(NightRequest.STOP, MountCommand.NIGHT_STOP_AND_PARK, "sequencer:take_darks", buildJsonObject {})
 
         override fun reorder(ids: List<String>) {
             scope.launch { saveOrder(ids) }

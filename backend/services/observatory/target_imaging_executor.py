@@ -22,6 +22,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 from astrometricslib.arguments import observing_night_id
@@ -117,9 +118,13 @@ def _frames_left(observation: Any) -> bool:
         return False
     if observation.status != "complete":
         return bool(observation.plan.exposures)
-    # Complete means the pictures of the sky: darks may still be to take.
+    # Complete means no more pictures of the sky, taken or given up by you:
+    # only darks may still be to take.
     rows = getattr(getattr(observation, "remaining", None), "exposures", None) or ()
-    return any(row.frames_taken < row.frames_planned for row in rows)
+    return any(
+        row.frames_taken < row.frames_planned and getattr(planned, "frame_type", None) != "LIGHT"
+        for planned, row in zip(observation.plan.exposures, rows, strict=False)
+    )
 
 
 def _is_left_out(observation: Any) -> bool:
@@ -355,7 +360,7 @@ def _step_of(status: dict[str, Any]) -> SessionStep:
         ``moving``, ``aligning``, ``imaging`` or ``waiting``. The status says
         nothing about focusing or the start of guiding.
     """
-    if status.get("tracking_status") == "Slewing":
+    if status.get("tracking_status") in ("Slewing", "Parking"):
         return "moving"
     if status.get("alignment_active"):
         return "aligning"
@@ -411,6 +416,8 @@ class _LibraryRun:
         """Set from the press of Start until the run call is under way."""
         self.failed = False
         """Whether the latest start was refused, or broke off."""
+        self.refused = False
+        """Whether the latest start took nothing, so no session began."""
         # Whether the telescope has reported nothing of the latest start yet.
         self._is_own_run = False
         # Set from a start until the telescope has taken its first job. Until
@@ -685,6 +692,21 @@ class _LibraryRun:
         }
         return all(states.get(name) == "AUTHORITATIVE" for name in _RUN_CAPABILITIES)
 
+    def take_darks(self, schedule: Any) -> None:
+        """End the night and hold its darks, on a background thread.
+
+        Parameters
+        ----------
+        schedule : `ObservationSchedule`
+            Tonight's schedule.
+
+        Notes
+        -----
+        Raises the library's own refusal. A later failure is told as for a
+        run that broke off.
+        """
+        self._run_in_thread(partial(self._wayfinder.observatory.take_darks, schedule))
+
     def start(self, schedule: Any, **leaves: bool) -> None:
         """Send a schedule to be run, on a background thread.
 
@@ -706,6 +728,22 @@ class _LibraryRun:
         """
         if self._reported_going and not self.is_pause_planned:
             raise ConflictError("A session is already running.")
+        self._run_in_thread(partial(self._wayfinder.observatory.start, schedule, **leaves))
+
+    def _run_in_thread(self, call: Callable[[], Any]) -> None:
+        """Make one long library call on a background thread.
+
+        It returns once the call has its job, or after `START_WAIT_SECONDS`.
+
+        Parameters
+        ----------
+        call : callable
+            The library call, which gives a run result.
+
+        Notes
+        -----
+        Raises what the call raises before it has a job.
+        """
         answered = threading.Event()
         refusals: list[Exception] = []
 
@@ -713,8 +751,14 @@ class _LibraryRun:
             """Run the schedule; the top of a background thread."""
             try:
                 with report_started_jobs(lambda job: answered.set()):
-                    result = self._wayfinder.observatory.start(schedule, **leaves)
+                    result = call()
                 logger.info("The run call ended: %s %s", result.outcome, result.reason)
+                # Nothing was sent to the telescope, and nothing was raised:
+                # the screen says why, as for a refused start. A Stop of your
+                # own needs no words.
+                if result.outcome == "skipped" and not self.stop_requested:
+                    self.ended_reason = result.reason
+                    self.failed = True
             except Exception as error:  # ruff: ignore[blind-except] the top of a thread: never lose it
                 if answered.is_set():
                     log_failure(logger, error, "The imaging run broke off")
@@ -726,6 +770,7 @@ class _LibraryRun:
                 # A night the telescope took goes on: read that before the call
                 # counts as over, so that no look sees it idle in between.
                 self.refresh()
+                self.refused = self.failed and not (self._reported_going or self._reported_paused)
                 self._has_ended = True
                 answered.set()
                 self._on_ended()
@@ -734,6 +779,7 @@ class _LibraryRun:
         self.is_pausing = False
         self.stop_requested = False
         self.ended_reason = ""
+        self.refused = False
         self._is_own_run = True
         # Going on with a night is not taking its first job.
         self._is_taking = not (self._reported_going or self._reported_paused)
@@ -1044,8 +1090,11 @@ class TargetImagingExecutor:
                     # While the telescope parks there is no target to leave.
                     can_skip=self._library.can_skip and not self._is_parking_at(state),
                     can_pause=self._library.can_pause and not self._is_parking_at(state),
+                    has_darks=_darks_left(self._schedule)
+                    and str(state.target_name or "").casefold() != "darks",
                 ),
                 "failed": self._library.failed,
+                "refused": self._library.refused,
                 **_start_leaves(
                     observations,
                     self._schedule,
@@ -1413,7 +1462,7 @@ class TargetImagingExecutor:
         is_resume = self._is_paused or self._library.is_pause_planned
         if not self._library.is_going():
             self._library.ended_reason = ""
-            self._library.failed = False
+            self._library.failed = self._library.refused = False
         try:
             # A paused night's plan is locked, so the last read serves and the
             # resume does not wait for a new one.
@@ -1435,7 +1484,7 @@ class TargetImagingExecutor:
             # Every app shows why, not only the one that pressed Start.
             if not self._library.is_going():
                 self._library.ended_reason = str(getattr(error, "message", error))
-                self._library.failed = True
+                self._library.failed = self._library.refused = True
                 self._publish()
             raise
         self.note_plan_changed()
@@ -1489,6 +1538,86 @@ class TargetImagingExecutor:
         self._library.skip()
         self.note_plan_changed()
         return self._answer()
+
+    def take_darks(self) -> SessionState:
+        """End the night, park, and hold the night's missing darks for you.
+
+        Returns
+        -------
+        state : `dict`
+            The state after the request.
+
+        Raises
+        ------
+        ConflictError
+            If nothing is planned for tonight.
+
+        Notes
+        -----
+        Also raises `PermissionDeniedError` while this app may not command the
+        telescope, and the library's own refusal.
+        """
+        self._refuse_without_the_telescope()
+        if self._library.is_call_running():
+            return self._answer()
+        schedule = self._session_schedule()
+        if schedule is None:
+            raise ConflictError("Nothing is planned for tonight.")
+        self._confirmed = frozenset()
+        self._message = ""
+        self._library.take_darks(schedule)
+        self.note_plan_changed()
+        return self._answer()
+
+    def finish_observation(self, observation_id: str) -> SessionState:
+        """Mark one observation of tonight finished.
+
+        The one being taken is ended first, and the night goes on with the
+        next target.
+
+        Parameters
+        ----------
+        observation_id : `str`
+            The observation.
+
+        Returns
+        -------
+        state : `dict`
+            The state after the request.
+
+        Raises
+        ------
+        ConflictError
+            While a session runs, for any observation but the one being
+            taken: the telescope holds the others already.
+        """
+        schedule = self._session_schedule()
+        observation = next(
+            (item for item in getattr(schedule, "observations", []) if item.id == observation_id), None
+        )
+        if self._library.is_going() or self._is_paused:
+            current = self.get_status()["target_id"]
+            if observation is None or observation.target_id != current:
+                raise ConflictError(PLAN_LOCKED_MESSAGE)
+            self.skip_target(current)
+        self._plan_service.edit_observation(observation_id, status="complete")
+        self.note_plan_changed()
+        return self._answer()
+
+    def _refuse_without_the_telescope(self) -> None:
+        """Refuse a command while this app may not command the telescope.
+
+        Raises
+        ------
+        PermissionDeniedError
+            If another program runs it, or it was not read yet.
+        """
+        if not self._library.can_command():
+            raise PermissionDeniedError(
+                "The telescope is run by another program."
+                if self._is_telescope_reached()
+                else CHECKING_MESSAGE
+            )
 
     def _refuse_unless_offered(self, command: str) -> None:
         """Refuse a command that the session's buttons do not offer.

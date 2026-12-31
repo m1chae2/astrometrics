@@ -78,7 +78,7 @@ _make_tool(
             "description": (
                 "run: the night in progress, from the newest log: the guiding of the last minutes, the "
                 "latest exposures with any that look ruined, each dither, and exposure counts. mount: "
-                "position, tracking, pier side, parked state and polar alignment. imaging: camera, filter "
+                "position, tracking or parked, pier side and polar alignment. imaging: camera, filter "
                 "wheel, focuser and the saved focus model. guiding: the guiding now, with its RMS error and "
                 "newest samples, and the saved guider calibration. safety: who may command, the weather "
                 "verdict and the enclosure. "

@@ -7,6 +7,7 @@ import { matchesQuery } from '../../common/utils/searchLogic';
 import { FileItem } from '../fileBrowser/FileBrowser';
 import { putBackFrames } from '../../common/services/imaging/frameReviewService';
 import { useFrameStatuses } from './useFrameStatuses';
+import { buildFrameStatusLookup } from '../../common/utils/frameStatus';
 import type { DeleteAnswer, ListedStack } from '../../common/types/backendTypes';
 import { buildOpticOptions, chooseDefaultOptic, filterFilesByCamera, filterFilesByOptic } from '../utils/opticSelection';
 import { chooseDefaultStack } from '../utils/stackChoices';
@@ -136,12 +137,6 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
     const defaultOptic = useMemo(() => chooseDefaultOptic(allFiles, selectedCamera), [allFiles, selectedCamera]);
     const selectedOptic = chosenOptic ?? defaultOptic;
 
-    const filteredFiles = useMemo(() => {
-        const opticFiles = filterFilesByOptic(filterFilesByCamera(allFiles, selectedCamera), selectedOptic);
-        if (!fileFilterText) return opticFiles;
-        return opticFiles.filter(f => matchesQuery({ ...f, status: frameReview.statuses.get(f.path)?.filterText }, fileFilterText));
-    }, [allFiles, fileFilterText, selectedCamera, selectedOptic, frameReview.statuses]);
-
     // The stack in use: the chosen one, or else the newest stack of the default configuration (the
     // newest stack overall when that configuration has none). A choice that is no longer listed (the
     // stack was remade or removed) falls back to that default.
@@ -149,6 +144,19 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
         () => stacks.find(stack => stack.stacked_image === chosenStackPath) ?? chooseDefaultStack(stacks),
         [chosenStackPath, stacks],
     );
+
+    // Each picture's status as the screen shows it: the stack in use judges the pictures of its own
+    // camera, optic and filter. The File Browser and the frame status timeline both show these.
+    const statuses = useMemo(
+        () => buildFrameStatusLookup(frameReview.report, currentStack?.stacked_image),
+        [frameReview.report, currentStack?.stacked_image],
+    );
+
+    const filteredFiles = useMemo(() => {
+        const opticFiles = filterFilesByOptic(filterFilesByCamera(allFiles, selectedCamera), selectedOptic);
+        if (!fileFilterText) return opticFiles;
+        return opticFiles.filter(f => matchesQuery({ ...f, status: statuses.get(f.path)?.filterText }, fileFilterText));
+    }, [allFiles, fileFilterText, selectedCamera, selectedOptic, statuses]);
 
     // The frames the stacker moved into `_excluded`. They are not part of the target's frames, so
     // they stay out of every stack and delete; the File Browser shows them so none disappears.
@@ -290,7 +298,7 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
         currentStack,
         setChosenStackPath,
         totalExposure,
-        frameStatuses: frameReview.statuses,
+        frameStatuses: statuses,
         frameReport: frameReview.report,
         setAsideFiles,
         putBackFrame,

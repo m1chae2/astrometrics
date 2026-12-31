@@ -495,6 +495,19 @@ class PlanService:
         """
         return _night_moon(self.wayfinder.planner.schedules.get(observing_night_id(time.time())))
 
+    def tonight_start(self) -> datetime | None:
+        """Give the telescope's noon with which the present night began.
+
+        A picture taken from then on is from tonight, on every screen
+        (`night_starts_utc` of the schedule).
+
+        Returns
+        -------
+        noon : `datetime` or `None`
+            `None` when the site is not known.
+        """
+        return night_start(self.wayfinder.planner.schedules.get(observing_night_id(time.time())))
+
     def night_times(self) -> dict[str, datetime]:
         """Give the Sun's times of the night that the plan shows.
 
@@ -736,7 +749,7 @@ class PlanService:
         timing_at: str | None = None,
         framing: Framing | None = None,
         notes: str | None = None,
-        status: Literal["planned", "dismissed", "suggested"] | None = None,
+        status: Literal["planned", "dismissed", "suggested", "complete"] | None = None,
         delete: bool = False,
         expected_revision: int | None = None,
     ) -> Observation:
@@ -762,7 +775,8 @@ class PlanService:
             The new free text.
         status : `str`, optional
             ``"planned"`` accepts a suggestion, ``"dismissed"`` hides it
-            until its evidence changes, and ``"suggested"`` brings it back.
+            until its evidence changes, ``"suggested"`` brings it back, and
+            ``"complete"`` marks one of a night finished.
         delete : `bool`, optional
             Remove the observation. It stands alone.
         expected_revision : `int`, optional

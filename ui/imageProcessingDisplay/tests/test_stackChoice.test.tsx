@@ -70,8 +70,8 @@ vi.mock('../../common/components/AddTargetModal', () => ({ AddTargetModal: () =>
 vi.mock('../../common/components/FitsHeaderModal', () => ({ FitsHeaderModal: () => null }));
 vi.mock('../components/StackingGainSection', () => ({ StackingGainSection: () => <div /> }));
 vi.mock('../components/StackSummaryPanel', () => ({
-    StackSummaryPanel: (props: { stackPath?: string | null }) => (
-        <div data-testid="stack-summary">{props.stackPath}</div>
+    StackSummaryPanel: (props: { stackPath?: string | null; children?: React.ReactNode }) => (
+        <div><dl>{props.children}</dl><span data-testid="stack-summary">{props.stackPath}</span></div>
     ),
 }));
 vi.mock('../imageDetailsManager/ImageDetailsManager', () => ({
@@ -214,15 +214,14 @@ describe('StackedImagePanel stack chooser', () => {
         expect(onChoose).toHaveBeenCalledWith(ZWO_L);
     });
 
-    it('shows a spectrum as the Spectral Stack and an image as the Final Stack', () => {
+    it('shows the file of a spectrum and of an image in the same row', () => {
         const { rerender } = render(<StackedImagePanel stack={ZWO_STACKS[0]} targetId="M 27" onView={() => {}}
             stacks={ALL_STACKS} onChooseStack={() => {}} />);
-        expect(screen.getByText('Final Stack:')).toBeTruthy();
-        expect(screen.queryByText('Spectral Stack:')).toBeNull();
+        const fileOf = () => screen.getByText('File').nextElementSibling?.textContent ?? '';
+        expect(fileOf()).toContain(ZWO_STACKS[0].stacked_image.split('/').pop());
         rerender(<StackedImagePanel stack={ZWO_STACKS[2]} targetId="M 27" onView={() => {}}
             stacks={ALL_STACKS} onChooseStack={() => {}} />);
-        expect(screen.getByText('Spectral Stack:')).toBeTruthy();
-        expect(screen.queryByText('Final Stack:')).toBeNull();
+        expect(fileOf()).toContain(ZWO_STACKS[2].stacked_image.split('/').pop());
     });
 });
 

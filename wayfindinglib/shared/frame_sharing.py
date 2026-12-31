@@ -270,8 +270,10 @@ def share_frames(
                     item
                     for item in same_setup
                     if item.created_at <= moment
-                    # A skipped observation takes nothing taken after the skip.
+                    # A skipped observation takes nothing taken after the skip,
+                    # and a finished one nothing taken after that.
                     and (item.skipped_at is None or moment <= item.skipped_at)
+                    and (item.finished_at is None or moment <= item.finished_at)
                     and needed_row(item, frame) is not None
                 ),
                 None,

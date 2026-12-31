@@ -22,6 +22,7 @@ from astrometricslib.exceptions import HardwareError
 from backend.services.infrastructure.astrometrics_service import AstrometricsService
 from backend.services.observatory import telescope_service
 from backend.services.observatory.device_loss_watch import DeviceLossWatch
+from backend.services.observatory.guiding_judgment import GuideArrival
 from backend.services.observatory.guiding_loss_watch import GuidingLossWatch
 from backend.services.observatory.telescope_service import TelescopeService
 
@@ -540,6 +541,7 @@ class _GuidedNight:
             get_status=lambda: {"history": list(self.history), "state": "guiding" if self.guiding else None}
         )
         self.service._guiding_watch = GuidingLossWatch(clock=lambda: self.now)
+        self.service._guide_arrival = GuideArrival(clock=lambda: self.now)
         self.service._device_watch = DeviceLossWatch(self.service._camera_role, clock=lambda: self.now)
 
     def run(self, seconds: float) -> list[tuple[str, str, str]]:

@@ -9,9 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from wayfindinglib.data_access.delegation_policy_reader import DelegationPolicyValidationError
+from wayfindinglib.data_access.delegation_policy_reader import (
+    DelegationPolicyValidationError,
+    get_delegation_policy,
+)
 from wayfindinglib.drivers.butler import DiskButler
-from wayfindinglib.models.policy.delegation import DelegationState, ObservatoryCapability
+from wayfindinglib.models.policy.delegation import DelegationPolicy, DelegationState, ObservatoryCapability
 from wayfindinglib.observatory.control.capability_promotion import (
     apply_promotion_decision,
     set_all_capabilities,
@@ -36,8 +39,23 @@ def isolated_butler(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> DiskButl
     return DiskButler(app_config=config)
 
 
+def _turn_commands_off(butler: DiskButler) -> None:
+    """Record that Allow Telescope Commands is off; a new library has it on."""
+    butler.put(DelegationPolicy(id="default"), "delegation_policy", {"id": "default"})
+
+
+def test_commands_turned_off_stay_off(isolated_butler: DiskButler) -> None:
+    """The choice is recorded, so the default of a new library is not used."""
+    set_all_capabilities(isolated_butler, DelegationState.DELEGATED)
+
+    policy = get_delegation_policy(isolated_butler)
+
+    assert not any(policy.is_authoritative(capability) for capability in ObservatoryCapability)
+
+
 def test_apply_promotion_decision_persists_valid_transition(isolated_butler: DiskButler) -> None:
     """Verify a valid promotion is written to the butler and returned."""
+    _turn_commands_off(isolated_butler)
     policy = apply_promotion_decision(
         isolated_butler,
         ObservatoryCapability.PLATE_SOLVE_ALIGNMENT,
@@ -99,6 +117,7 @@ def test_set_all_capabilities_to_authoritative_rejects_corrections_not_shadowed(
     condition holds from an all-DELEGATED starting policy, so only
     OBSERVATORY_SAFETY and MOUNT_CONTROL succeed.
     """
+    _turn_commands_off(isolated_butler)
     outcome = set_all_capabilities(isolated_butler, DelegationState.AUTHORITATIVE)
 
     assert outcome.applied == {
@@ -117,6 +136,7 @@ def test_set_all_capabilities_to_authoritative_succeeds_once_corrections_are_sha
     isolated_butler: DiskButler,
 ) -> None:
     """Verify controller mode fully succeeds once every precondition is met."""
+    _turn_commands_off(isolated_butler)
     for capability in (
         ObservatoryCapability.PLATE_SOLVE_ALIGNMENT,
         ObservatoryCapability.AUTOGUIDING,
@@ -137,6 +157,7 @@ def test_set_all_capabilities_to_authoritative_succeeds_once_corrections_are_sha
 
 def test_set_all_capabilities_never_writes_a_rejected_capability(isolated_butler: DiskButler) -> None:
     """Verify a rejected capability's prior recorded state is unchanged."""
+    _turn_commands_off(isolated_butler)
     set_all_capabilities(isolated_butler, DelegationState.AUTHORITATIVE)
 
     reloaded = isolated_butler.get("delegation_policy", {"id": "default"})

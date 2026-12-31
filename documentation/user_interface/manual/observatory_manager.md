@@ -8,7 +8,7 @@ The Observatory Manager shows how the telescope equipment is doing and controls 
 
 The wide left column has three rows: Telescope Control and Camera, then Guiding Trends and Alignment and Guiding, then the Calibration Library. The narrow right column holds the Performance, Devices and Mount panels.
 
-Controls are grayed out when the app may not use them, for example in [Safe Mode](../../observatory/planning_control_review.md#telescope-command-permission) or while another program runs the telescope. The Why unavailable? button in the panel title gives the reason. While a session of the Observation Manager runs or is paused, only Park, STOP, Refocus and the CONNECT button of a disconnected device work.
+Controls are grayed out when the app may not use them, for example while another program runs the telescope. The Why unavailable? button in the panel title gives the reason. While a session of the Observation Manager runs or is paused, only Park, STOP, Refocus and the CONNECT button of a disconnected device work.
 
 ## Past night view
 
@@ -51,7 +51,7 @@ The limits keep the telescope away from places it must not point at. An empty al
 | Meridian flip after transit | When the mount swings the telescope to its other side, after the target crosses that line. It is set in Ekos and only shown here |
 
 :::{warning}
-Whatever the limits say, the app never points the telescope lower than 2 degrees above the horizon. In Safe Mode the app sends no commands, not even a stop.
+Whatever the limits say, the app never points the telescope lower than 2 degrees above the horizon.
 :::
 
 ## Camera
@@ -63,7 +63,7 @@ Whatever the limits say, the app never points the telescope lower than 2 degrees
 | Focus | In and Out move the focuser by the chosen number of steps. Refocus lets the telescope find the best focus by itself. During a session it waits for the current frame, and then the session goes on |
 | Temperature graph | The temperatures of the camera and the focuser since the app was opened |
 
-Warm Up is not available yet.
+Warm Up, in the panel title, warms the camera slowly over some minutes and then switches its cooler off. Setting a temperature or switching the cooler stops it. If you close the app meanwhile, it finishes the next time the app finds the camera connected, unless the camera's settings were changed in between.
 
 ## Guiding panels
 
@@ -110,7 +110,7 @@ This panel says how well the equipment did tonight, or in the night you picked. 
 | Guiding error | The error of both directions together. High means more than one pixel of the main camera on the sky |
 | Guiding frames lost | The share of guide frames with no usable star. High means more than is usual for your equipment |
 | Tracking drift | How fast the target moved while it was tracked |
-| Polar alignment error | How far the mount's axis is from the pole of the sky |
+| Polar alignment error | How far the mount's axis is from the pole of the sky, as Ekos's Polar Alignment Assistant last measured it that night. It is empty for a night without that measurement |
 | Temperature change since focus | The largest change after the telescope was focused. A large change spoils the focus |
 | Time not imaging | The time between the first and last frame that did not go into a frame that was kept |
 
@@ -119,6 +119,8 @@ This panel says how well the equipment did tonight, or in the night you picked. 
 The Devices panel lists each piece of equipment as Connected, Disconnected or Fault. Fault means that the device reports a problem with one of its settings. Click a device to see its settings. Click it again to close them.
 
 The app warns you when a connected device drops out, for example with a loose cable, while a session, an exposure or guiding is running. A guide camera that stops the guiding this way alerts you like lost guiding, on the phone too. To get it back, click CONNECT in the device's settings; once the guide camera and the mount are both connected, PHD2 reconnects by itself.
+
+The app also passes on what PHD2 warns about, such as that it cannot correct RA (the mount's axis that follows the sky) or that it needs a new calibration. These warnings make no sound.
 
 ## Mount
 

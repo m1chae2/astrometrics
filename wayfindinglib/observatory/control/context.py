@@ -31,6 +31,7 @@ from wayfindinglib.data_access.delegation_policy_reader import get_delegation_po
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.session.correction_config import CorrectionConfig
+from wayfindinglib.observatory.control.camera_warm_up import CameraWarmUp
 from wayfindinglib.observatory.control.capture_runs import CaptureRuns
 from wayfindinglib.observatory.control.external_alignment import ExternalRecorder, store_external_records
 from wayfindinglib.observatory.control.live_guiding import LiveGuidingMonitor
@@ -164,6 +165,8 @@ class ControlContext:
         self.safety_monitor = SafetyMonitor()
         self.live_guiding = LiveGuidingMonitor()
         self.capture_runs = CaptureRuns()
+        self.camera_warm_up = CameraWarmUp()
+        """The warm-up of the camera this app has going, if any."""
         self.night_session = SessionMemory()
         logs = getattr(config, "get_logs_db_path", None)
         if logs is not None:
@@ -787,6 +790,8 @@ class ControlContext:
         run of a schedule. Safe to call more than once.
         """
         self.capture_runs.request_stop()
+        # The driver's ramp goes on by itself; only the following of it ends.
+        self.camera_warm_up.close()
         self.external_recorder.close()
         with self._guiding_driver_lock:
             guiding_driver = self._guiding_driver

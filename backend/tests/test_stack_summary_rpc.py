@@ -96,10 +96,18 @@ def make_service() -> StackReviewService:
         target.stacks.extend([image, other, spectral])
         return target
 
+    noticed = {"stacking.gate_stack_sharpness": 1.3, "stacking.notice_stack_turned": 180.0}
+    checks = [
+        SimpleNamespace(name=name, value=value, reason="", outcome="failed")
+        for name, value in noticed.items()
+    ]
     library = SimpleNamespace(
         targets=SimpleNamespace(get=get),
         equipment=SimpleNamespace(query=list),
-        jobs=SimpleNamespace(get={"job-stack-7": SimpleNamespace(output_metrics=JOB_RESULT)}.get),
+        jobs=SimpleNamespace(
+            get={"job-stack-7": SimpleNamespace(output_metrics=JOB_RESULT)}.get, get_checks=lambda job: checks
+        ),
+        quality=SimpleNamespace(records=SimpleNamespace(query=lambda **_: SimpleNamespace(items=[]))),
     )
     return StackReviewService(library, wait_seconds=0.1)
 
@@ -127,6 +135,8 @@ def test_the_reply_is_the_chosen_stacks_summary_as_plain_json() -> None:
     assert plain["skipped_reasons"][0] == {"file": "0.fits", "reason": "trailed"}
     assert len(plain["skipped_reasons"]) == 10
     assert plain["frames_set_aside_before_stacking"] == 3
+    # The turn to north is a routine step, so it is no warning.
+    assert plain["warnings"] == ["Stars wide"]
     assert "flagged" not in plain
     assert "flag_reasons" not in plain
     assert serialize_rpc_result(other)["frames_stacked"] == 12

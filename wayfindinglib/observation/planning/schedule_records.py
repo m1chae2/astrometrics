@@ -373,6 +373,7 @@ def _never_ran(observation: StoredObservation) -> bool:
     return (
         not observation.runs
         and observation.skipped_at is None
+        and observation.finished_at is None
         and not any((observation.telescope_rows or {}).values())
     )
 
@@ -398,6 +399,7 @@ def _take_out(records: PlanRecords, left_out: Iterable[StoredObservation]) -> No
         observation.placed_by_app = False
         observation.schedule_id, observation.night, observation.runs = None, None, []
         observation.skipped_at, observation.telescope_rows, observation.telescope_send = None, None, None
+        observation.finished_at = None
         observation.revision += 1
     # A target has one suggestion. The one that comes back takes the place of
     # any made while it was planned.

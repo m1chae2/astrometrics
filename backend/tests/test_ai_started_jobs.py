@@ -123,15 +123,19 @@ def test_a_frame_list_and_a_frame_choice_are_refused_together(tmp_path: Path) ->
     assert job_service.get_recent_jobs() == []
 
 
-def test_a_mixed_frame_list_is_refused_and_starts_no_job(tmp_path: Path) -> None:
-    """A refused mix of imaging and spectral frames makes no job."""
+def test_a_mixed_frame_list_of_two_cameras_is_refused_and_starts_no_job(tmp_path: Path) -> None:
+    """Spectra cannot follow another camera's Luminance, so no job starts.
+
+    Imaging and spectral frames of one camera are stacked in two jobs
+    instead (`test_luminance_first`).
+    """
     service, _processing, job_service = _stacking_service(tmp_path)
     frames = [
         FrameRecord(path="/lights/a.fits", capture=FrameCapture(filter="Luminance", camera="Cam")),
-        FrameRecord(path="/lights/b.fits", capture=FrameCapture(filter="SPEC", camera="Cam")),
+        FrameRecord(path="/lights/b.fits", capture=FrameCapture(filter="SPEC", camera="Other")),
     ]
     service._target_service.get_targets.return_value = Target(id="M 57", frames=frames)
-    with pytest.raises(InvalidArgumentError, match="mix imaging and spectral"):
+    with pytest.raises(InvalidArgumentError, match="different cameras or optics"):
         service.stack_target("M 57", image_files=["/lights/a.fits", "/lights/b.fits"])
     assert job_service.get_recent_jobs() == []
 

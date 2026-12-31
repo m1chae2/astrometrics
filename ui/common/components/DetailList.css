@@ -1,0 +1,19 @@
+/* Labels with values: one column of labels and one of values, with no lines between the rows. */
+.detail-list {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+    font-size: var(--compact-font-size);
+    font-weight: normal;
+}
+
+.detail-list dt {
+    color: var(--text-muted);
+}
+
+.detail-list dd {
+    min-width: 0;
+    margin: 0;
+}

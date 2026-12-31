@@ -570,11 +570,10 @@ def test_a_given_driver_is_used_and_the_others_stay_default() -> None:
 
 
 def test_the_public_stacking_driver_is_the_built_in_one() -> None:
-    """`drivers.get_stacking_driver` gives Siril, which opens and stops."""
+    """`drivers.get_stacking_driver` gives Siril, which can be stopped."""
     from astrometricslib._internal.drivers.siril.stacking.stacking_driver import SirilStackingDriver
     from astrometricslib.drivers import get_stacking_driver
 
     engine = get_stacking_driver()
     assert isinstance(engine, SirilStackingDriver)
-    assert callable(engine.open_in_viewer)
     assert callable(engine.stop_running_programs)

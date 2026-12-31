@@ -176,7 +176,7 @@ export const TargetDetails: React.FC<TargetDetailsProps> = ({
         <div className="target-details__tree-row">
           <span className="tree-branch">└─</span>
           <span className="tree-label">Exposure Time:</span>
-          <span className="tree-value">{expTime || '0s'}</span>
+          <span className="tree-value">{expTime || '0 s'}</span>
         </div>
 
         {averageValue && (

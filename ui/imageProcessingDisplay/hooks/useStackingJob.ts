@@ -3,7 +3,7 @@
  * @description Hook for managing image stacking jobs and frame summaries.
  */
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { processTarget, cancelProcessing, fetchJobs, openSiril } from '../../common/services/imaging/processingService';
+import { processTarget, cancelProcessing, fetchJobs } from '../../common/services/imaging/processingService';
 import {
     ProcessStatus,
     ProcessingJob
@@ -31,6 +31,7 @@ export interface StackingJobResult {
     isProcessing: boolean;
     /** Why the last stacking job failed (its own message), or `null`. */
     processingError: string | null;
+    /** Stacks frames. */
     startProcessing: (imageFiles?: string[]) => Promise<void>;
     cancelProcessingJob: () => Promise<void>;
     clearLogs: () => void;
@@ -43,7 +44,6 @@ export interface StackingJobResult {
     setActiveJobId: (jobId: string | null) => void;
     /** Jobs of any type for the selected target that are running right now (from the app-wide active-jobs feed). */
     targetActiveJobs: ProcessingJob[];
-    openSiril: () => Promise<void>;
 }
 
 /**
@@ -64,8 +64,10 @@ export function useStackingJob(
     const { activeJobs } = useAstrometrics();
     const [isProcessing, setIsProcessing] = useState<boolean>(false);
     const [processingError, setProcessingError] = useState<string | null>(null);
-    /** The job this hook started and is watching to its end. */
+    /** The job this hook started and is watching to its end: the last one, when it started two. */
     const [watchedJobId, setWatchedJobId] = useState<string | null>(null);
+    /** The Luminance job, when the spectra have a job of their own after it. */
+    const [leadJobId, setLeadJobId] = useState<string | null>(null);
     const [activeJobId, setActiveJobId] = useState<string | null>(null);
     const [jobHistory, setJobHistory] = useState<ProcessingJob[]>([]);
     const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
@@ -104,6 +106,7 @@ export function useStackingJob(
         setIsProcessing(false);
         setProcessingError(null);
         setWatchedJobId(null);
+        setLeadJobId(null);
         previousActiveJobIds.current = '';
         followedStartedJobIds.current = new Set();
         historyLoadedForTarget.current = null;
@@ -164,7 +167,10 @@ export function useStackingJob(
         // in-flight analysis job must not also flip stacking's isProcessing
         // (which would start a second, redundant poller against the same
         // job's log).
-        const activeJob = activeJobs.find((j) => j.target_id === selectedTarget && j.job_type === 'stacking');
+        // Of two stacking jobs in order (Luminance, then spectra) the older one is at work.
+        const activeJob = activeJobs
+            .filter((j) => j.target_id === selectedTarget && j.job_type === 'stacking')
+            .sort((first, second) => String(first.created_at).localeCompare(String(second.created_at)))[0];
         setIsProcessing(!!activeJob);
 
         if (activeJob) {
@@ -210,6 +216,11 @@ export function useStackingJob(
             if (job.target_id !== selectedTarget || job.job_type !== 'stacking') return;
             // The same work has succeeded, so an older failure no longer counts.
             if (job.status === 'completed') setProcessingError(null);
+            // What the backend says the user must know, such as a Luminance that was not solved.
+            const warning = job.output_metrics?.user_warning;
+            if (job.status === 'completed' && typeof warning === 'string') {
+                emitToast(warning, 'warning', 'stackingJob');
+            }
             // Only the restacked target's kept reads are read again.
             invalidate('frames', [selectedTarget]);
             void announceFinishedStack(job);
@@ -225,6 +236,14 @@ export function useStackingJob(
         setIsProcessing(false);
     });
 
+    // The Luminance job that runs before the spectra: only its failure is shown here.
+    useJobEndWatcher(leadJobId, (job) => {
+        setLeadJobId(null);
+        if (job.status === 'failed') {
+            setProcessingError(job.message || 'The stacking job failed.');
+        }
+    });
+
     const startProcessing = async (imageFiles?: string[]) => {
         if (!selectedTarget) return;
         setLogLines([]);
@@ -237,7 +256,8 @@ export function useStackingJob(
             const result = await processTarget(selectedTarget, imageFiles);
             if (result && result.job_id) {
                 setActiveJobId(result.job_id);
-                setWatchedJobId(result.job_id);
+                setWatchedJobId(result.spectra_job_id ?? result.job_id);
+                setLeadJobId(result.spectra_job_id ? result.job_id : null);
             }
         } catch (err) {
             setIsProcessing(false);
@@ -276,10 +296,6 @@ export function useStackingJob(
         },
         activeJobId,
         setActiveJobId,
-        targetActiveJobs,
-        openSiril: async () => {
-            if (!selectedTarget) return;
-            await openSiril(selectedTarget);
-        }
+        targetActiveJobs
     };
 }

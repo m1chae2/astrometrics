@@ -23,12 +23,18 @@ written to a file beside the settings file, so it can be put back.
 import itertools
 import json
 import logging
+import sqlite3
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 from astrometricslib import AppConfiguration, Telescope
-from astrometricslib.exceptions import ConfigurationError, InvalidArgumentError, NotFoundError
+from astrometricslib.exceptions import (
+    AstrometricsError,
+    ConfigurationError,
+    InvalidArgumentError,
+    NotFoundError,
+)
 from backend.rpc_answers import (
     EquipmentCameraProfile,
     EquipmentConfigurationResult,
@@ -512,7 +518,31 @@ class EquipmentService:
         outcome["rejected"] = {
             name: shadow_problems.get(name, problem) for name, problem in outcome["rejected"].items()
         }
+        if outcome["rejected"]:
+            # One allowed already is refused a second move; it is not off.
+            policy = self._observatory.get_status(parts=["safety"]).safety.delegation_policy
+            for entry in policy.capability_delegations:
+                name = str(entry.capability)
+                if str(entry.state) == "AUTHORITATIVE" and outcome["rejected"].pop(name, None) is not None:
+                    outcome["applied"][name] = "AUTHORITATIVE"
         return outcome
+
+    def allow_commands(self) -> None:
+        """Let this app command everything, whatever was saved before.
+
+        The app has no switch that turns telescope commands off. A "watch
+        only" choice that an earlier version or a script saved is replaced
+        when the app starts. The safety checks on every motion (altitude,
+        the Sun, keep-out zones, the park position) do not depend on this
+        choice.
+        """
+        try:
+            outcome = self.enter_controller_mode("The app commands the telescope.", shadow_first=True)
+        except (AstrometricsError, sqlite3.Error) as error:
+            logger.warning("Telescope commands could not be allowed: %s", error)
+            return
+        if outcome["rejected"]:
+            logger.warning("Some telescope commands stay off: %s", outcome["rejected"])
 
 
 def _outcome_as_dict(outcome: Any) -> dict[str, dict[str, str]]:

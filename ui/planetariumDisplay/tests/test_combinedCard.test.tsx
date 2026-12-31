@@ -13,7 +13,6 @@ import userEvent from '@testing-library/user-event';
 vi.mock('../../common/services/backendApi', () => ({ callBackend: vi.fn().mockResolvedValue(null) }));
 
 import { PlanetariumInfoCard } from '../components/PlanetariumInfoCard';
-import { AlignmentPointCard } from '../components/AlignmentPointCard';
 import { findAlignmentForSource, isSameTarget } from '../utils/alignmentMatch';
 import { ToastContext } from '../../common/hooks/useToast';
 import type { PlacedAlignment } from '../../common/types/planetariumTypes';
@@ -79,15 +78,6 @@ describe('single-content cards', () => {
     expect(screen.queryByText('Alignment')).toBeNull();
     expect(screen.getByRole('button', { name: 'Details' })).toBeTruthy();
   });
-
-  /** An alignment point alone shows its own header and position rows. */
-  it('shows only the alignment when no object matches', () => {
-    const source = { ...object, id: 'sess-m31', name: 'Sync: M 31', type: 'alignment', alignmentSession: session };
-    wrap(<AlignmentPointCard source={source as any} observerLocation={null} onClose={vi.fn()} />);
-    expect(screen.getByText('1103 tracking readings')).toBeTruthy();
-    expect(screen.getByText('Altitude / Azimuth')).toBeTruthy();
-    expect(screen.queryByText('Alignment')).toBeNull();
-  });
 });
 
 describe('the tracking numbers', () => {
@@ -109,23 +99,6 @@ describe('the tracking numbers', () => {
     const failed = { ...session, attempts: [{ status: 'failed' }, { status: 'aligned' }] } as unknown as PlacedAlignment;
     wrap(<PlanetariumInfoCard source={object as any} observerLocation={null} onClose={vi.fn()} alignment={{ session: failed }} />);
     expect(screen.getByText('Failed plate solves').nextElementSibling?.textContent).toBe('1');
-  });
-});
-
-describe('two cards for different objects', () => {
-  /** Both cards sit in one column, neither positioned on its own. */
-  it('renders both in the same column without their own positioning class', () => {
-    const other = { ...object, id: 'M 81', name: 'M 81' };
-    const alignmentSource = { ...object, id: 'sess-m31', name: 'Sync: M 31', type: 'alignment', alignmentSession: session };
-    wrap(
-      <div className="planetarium-side-stack" data-testid="stack">
-        <PlanetariumInfoCard source={other as any} observerLocation={null} onClose={vi.fn()} />
-        <AlignmentPointCard source={alignmentSource as any} observerLocation={null} onClose={vi.fn()} />
-      </div>,
-    );
-    const stack = screen.getByTestId('stack');
-    expect(within(stack).getAllByRole('dialog')).toHaveLength(2);
-    expect(stack.querySelector('.planetarium-info-card--top-right')).toBeNull();
   });
 });
 

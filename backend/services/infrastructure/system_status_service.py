@@ -38,7 +38,8 @@ class SystemAlert(BaseModel):
     id: str
     """New each time the alert is raised, so it is announced once."""
     kind: str
-    """What happened: ``guiding_lost``, ``wrong_filter`` or ``device_lost``."""
+    """What happened: ``guiding_lost``, ``wrong_filter``, ``device_lost``,
+    ``guider_warning`` or ``telescope_warning``."""
     message: str
     since: str
     """When the trouble began, as an ISO 8601 time in UTC."""

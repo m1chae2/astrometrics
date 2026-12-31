@@ -8,6 +8,7 @@ offset 10).
 
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -23,8 +24,10 @@ from astrometricslib.foundation.config import get_configuration
 from astrometricslib.models.quality.gate_result import GateResult, GateStatus
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics
 from astrometricslib.models.target import FrameCapture, FrameRecord
+from astrometricslib.pipelines.stacking import stage
 from astrometricslib.pipelines.stacking.calibration_measurement_run import measure_calibration_frames
 from astrometricslib.pipelines.stacking.post_processing.record_quality import GATE_LIMIT_SOURCES
+from astrometricslib.pipelines.stacking.pre_processing import stack_calibration_health
 from astrometricslib.pipelines.stacking.pre_processing.assess_input_quality import (
     calibration_gates,
     record_input_counts,
@@ -94,8 +97,6 @@ def _library(tmp_path: Path, *, dark_count: int = 12, leak: bool = False, measur
     fixture : `tuple`
         The library, the store, the dark paths and the bias paths.
     """
-    from types import SimpleNamespace
-
     library = CalibrationLibrary(
         app_config=SimpleNamespace(get_library_file_path=lambda name: str(tmp_path / "library" / name))
     )
@@ -250,6 +251,43 @@ def test_lights_with_no_dark_at_their_exposure_fail_the_missing_dark_gate(tmp_pa
     assert gate.status is GateStatus.FAILED
     assert gate.measured_value == pytest.approx(3.0)
     assert "50 s" in gate.detail
+
+
+def test_a_dark_no_frame_of_the_stack_could_use_is_not_judged(tmp_path: Path) -> None:
+    """A dark staged only for frames that were left out says nothing."""
+    library, store, darks, biases = _library(tmp_path, leak=True)
+    gates = _gates(_assess(library, store, darks, biases, _lights(exposure="50.0")))
+    assert gates["dark_light_leak"].status is GateStatus.NOT_CHECKED
+    assert gates[DARK_MISSING_GATE_NAME].measured_value == pytest.approx(3.0)
+
+
+def test_only_the_frames_in_the_stack_are_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stage hands the calibration check the frames that were combined."""
+    frames = _lights()
+    given: list[list[str]] = []
+
+    def assess(diagnostics: dict, target_frames: list, *_: object) -> StackCalibrationHealth:
+        """Note which frames were given.
+
+        Returns
+        -------
+        health : `StackCalibrationHealth`
+            With no gate.
+        """
+        given.append([frame.path for frame in target_frames])
+        return StackCalibrationHealth()
+
+    monkeypatch.setattr(stack_calibration_health, "assess_stack_calibration", assess)
+    run = SimpleNamespace(
+        quality_recording=None,
+        target=SimpleNamespace(id="M 81"),
+        target_frames=frames,
+        diagnostics={"combined_frame_paths": [frames[0].path]},
+    )
+
+    stage._judge_calibration_frames(run)
+
+    assert given == [[frames[0].path]]
 
 
 def test_a_stack_with_no_dark_at_all_fails_the_missing_dark_gate(tmp_path: Path) -> None:

@@ -580,7 +580,7 @@ private fun NightDialog(question: NightQuestion, plan: NightPlan, night: Desktop
             },
             onDismiss = onClose,
         )
-        NightQuestion.STOP -> StopDialog(night, canPark = plan.can.park, onClose)
+        NightQuestion.STOP -> StopDialog(night, canPark = plan.can.park, canTakeDarks = plan.can.takeDarks, onClose)
     }
 }
 
@@ -596,9 +596,9 @@ private fun MoveDialog(move: CardMove, plan: NightPlan, words: Words, answer: (B
     )
 }
 
-/** The two ways to stop, one below the other, as neither is the obvious one. */
+/** The ways to stop, one below the other, as none is the obvious one. */
 @Composable
-private fun StopDialog(night: DesktopNight, canPark: Boolean, onClose: () -> Unit) {
+private fun StopDialog(night: DesktopNight, canPark: Boolean, canTakeDarks: Boolean, onClose: () -> Unit) {
     AppDialog(
         title = stringResource(R.string.stop_question),
         onDismiss = onClose,
@@ -613,6 +613,12 @@ private fun StopDialog(night: DesktopNight, canPark: Boolean, onClose: () -> Uni
                 StopChoice(R.string.stop_and_park) {
                     onClose()
                     night.stop(park = true)
+                }
+            }
+            if (canTakeDarks) {
+                StopChoice(R.string.stop_and_take_darks) {
+                    onClose()
+                    night.takeDarks()
                 }
             }
         }

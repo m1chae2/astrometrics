@@ -21,8 +21,7 @@ from astrometricslib import FilterType, PlannedExposures, Stack, Target
 from wayfindinglib.shared.frame_observations import FrameObservation
 
 CHECK_CALIBRATION_TEXT = "Check the flats and darks."
-"""The advice for a stack that more time barely helps because most of its noise
-stays."""
+"""The advice for a stack past its target because most of its noise stays."""
 
 
 @dataclass(frozen=True)

@@ -584,10 +584,6 @@ astrometricslib/pipelines/stacking/pre_processing/blink_pair.py,EDGE_MARGIN_PX,D
 astrometricslib/pipelines/stacking/pre_processing/blink_pair.py,REFERENCE_MINIMUM_FLUX_FRACTION,"Display choice of a reference star, picked by eye; does not act on data"
 astrometricslib/pipelines/stacking/pre_processing/blink_pair.py,REFERENCE_STAR_COUNT,Number of candidate stars offered to the caller for a display; not a detection limit
 astrometricslib/pipelines/stacking/pre_processing/calibration_assessment.py,MAXIMUM_FRAMES_OF_CONCERN,"Sampling, numerics, plumbing or math constant."
-astrometricslib/pipelines/stacking/pre_processing/frame_set_aside.py,EARLIER_COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN,Limit made for star values of definition version 1; kept so old results keep their warnings
-astrometricslib/pipelines/stacking/pre_processing/frame_set_aside.py,EARLIER_ELONGATION_RISE_ABOVE_MEDIAN,Limit made for star values of definition version 1; kept so old results keep their warnings
-astrometricslib/pipelines/stacking/pre_processing/frame_set_aside.py,EARLIER_STRETCHED_STAR_WARNING_ELONGATION,Limit made for star values of definition version 1; kept so old results keep their warnings
-astrometricslib/pipelines/stacking/pre_processing/frame_set_aside.py,EARLIER_TRAILED_ELONGATION_LIMIT,Limit made for star values of definition version 1; kept so old results keep their warnings
 astrometricslib/pipelines/stacking/pre_processing/frame_set_aside.py,MEASUREMENT_THREADS,software plumbing
 astrometricslib/pipelines/stacking/pre_processing/frame_set_aside.py,WARN_SET_ASIDE_FRACTION,Share of a session set aside above which a warning is added; it blocks nothing (STK-03)
 astrometricslib/pipelines/stacking/pre_processing/set_aside_listing.py,_SNAPSHOT_CACHE_SIZE,"Memory cap of the set-aside folder cache; speed only, the listing is the same"
@@ -647,6 +643,7 @@ wayfindinglib/observation/execution/ekos_guide.py,_CALIBRATION_ERROR,"a number o
 wayfindinglib/observation/execution/ekos_guide.py,_POLL_SECONDS,time between two looks; no effect on a result
 wayfindinglib/observation/execution/ekos_guide.py,_BEGIN_SECONDS,how long to wait for an answer; affects only failure handling
 wayfindinglib/observation/execution/ekos_guide.py,_GUIDING_SECONDS,how long to wait for an answer; affects only failure handling
+wayfindinglib/observation/execution/guider_equipment.py,CONNECT_WAIT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observation/planning/night_window.py,SUNSET_ALTITUDE_DEG,"the definition of sunrise and sunset, a physical angle"
 wayfindinglib/observation/planning/start_time.py,SET_START_RESERVE_S,Small reserve before a set start; design choice
 wayfindinglib/shared/calibration_matching.py,_UNKNOWN_FLAT_EXPOSURE_S,"Placeholder in a suggested row, which the user sets"
@@ -830,6 +827,7 @@ wayfindinglib/drivers/phd2/phd2_client.py,_READ_CHUNK_BYTES,software plumbing
 wayfindinglib/drivers/phd2/phd2_client.py,_RECONNECT_COOLDOWN_SECONDS,Reconnect backoff; failure plumbing
 wayfindinglib/drivers/phd2/phd2_client.py,_SESSION_EVENT_LIMIT,Event buffer size
 wayfindinglib/drivers/phd2/phd2_client.py,_SOCKET_TIMEOUT_SECONDS,Socket poll timeout
+wayfindinglib/drivers/phd2/phd2_events.py,WARNING_KEPT_SECONDS,how long a warning of PHD2 stays shown after it was last sent; no effect on a result
 wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.__init__.history_limit,Length of the kept history; plumbing
 wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.close.timeout_seconds,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.stop.timeout_seconds,Timeout or wait; affects only failure handling
@@ -961,6 +959,8 @@ wayfindinglib/drivers/phd2/phd2_events.py,FAILED_SETTLE_KEPT_SECONDS,Time a stat
 wayfindinglib/observation/planning/target_rise.py,first_time_within.ceiling_deg,Straight up: no upper limit unless the telescope sets one
 wayfindinglib/models/session/night_session.py,EKOS_TIMED_FIRST_S,"A limit inside Ekos (MIN_RUN_SECS of its scheduler), not ours to tune"
 wayfindinglib/drivers/ekos/plan_files.py,_LONGEST_WAIT_S,Safety timeout of a wait script; only reached when something went wrong
+wayfindinglib/drivers/ekos/dawn_files.py,LAST_PICTURE_S,"how long the end at dawn waits for the picture under way; a safety limit, not tuning"
+wayfindinglib/drivers/ekos/dawn_files.py,_GUIDER_STOP_S,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observation/execution/ekos_capture.py,capture.count,Number of pictures the caller asks for
 wayfindinglib/observation/execution/ekos_capture.py,capture.delay_s,No pause unless the caller asks for one
 wayfindinglib/observation/execution/ekos_capture.py,_CONNECTED,Numeric code of an Ekos D-Bus value
@@ -985,6 +985,7 @@ wayfindinglib/observatory/control/park_watch.py,_LONGEST_PARK_SECONDS,"Network r
 wayfindinglib/observatory/control/park_watch.py,_TRIES,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observatory/control/external_alignment.py,LATE_SYNC_SECONDS,Recognizes a sync that the INDI session records late
 wayfindinglib/observatory/performance/nights/stored_results.py,NIGHT_RESULTS_VERSION,version number of the method behind stored results; no effect on a result
+wayfindinglib/observatory/performance/nights/ekos_log_ingestion.py,_POLAR_ALIGNED_ARCSEC,the limit of the word aligned for a polar error; no measurement depends on it
 astrometricslib/_internal/drivers/siril/stacking/partial_stacks.py,_BASE_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/siril/stacking/partial_stacks.py,_TIMEOUT_SECONDS_PER_FRAME,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/pipelines/stacking/noise_curve.py,_ERROR_DRAWS,Number of random draws for an error estimate; does not move the result
@@ -1016,4 +1017,16 @@ wayfindinglib/observation/execution/ekos_auto_connect.py,_DEVICE_FAILED_SECONDS,
 wayfindinglib/observation/execution/ekos_auto_connect.py,_DEVICE_POLL_SECONDS,Polling interval of a wait; plumbing
 wayfindinglib/observation/execution/ekos_auto_connect.py,_TELESCOPE_BIT,Bit of INDI's DRIVER_INTERFACE value; a fixed code
 wayfindinglib/observation/execution/ekos_auto_connect.py,_CAMERA_BIT,Bit of INDI's DRIVER_INTERFACE value; a fixed code
-wayfindinglib/observation/execution/ekos_auto_connect.py,_GUIDER_CONNECT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observatory/control/camera_warm_up.py,WARM_UP_RATE_C_PER_MINUTE,"Owner's decision of 2026-12-30 (issue #350); how the camera is treated, changes no result"
+wayfindinglib/observatory/control/camera_warm_up.py,WARM_UP_TARGET_C,"Owner's decision of 2026-12-30 (issue #350); how the camera is treated, changes no result"
+wayfindinglib/observatory/control/camera_warm_up.py,_STEP_SECONDS,"Time between two steps of a warm-up, the same as INDI's own ramp"
+wayfindinglib/observatory/control/camera_warm_up.py,_POLL_SECONDS,Time between two looks
+wayfindinglib/observatory/control/camera_warm_up.py,_ANSWER_SECONDS,Time the camera gets to show a new setting
+wayfindinglib/observatory/control/camera_warm_up.py,_REACHED_WITHIN_C,Physical: how close a sensor reading counts as at its set temperature
+wayfindinglib/observatory/control/camera_warm_up.py,_OFF_PATH_C,Physical: a temperature change that shows another program set a temperature
+wayfindinglib/observatory/control/camera_warm_up.py,_RISE_C,INDI's own ramp threshold
+wayfindinglib/observatory/control/camera_warm_up.py,_IDLE_POWER_PERCENT,Physical: a cooler at this power does nothing
+wayfindinglib/observatory/control/camera_warm_up.py,_STALLED_SECONDS,Time limit of a warm-up that no longer rises
+wayfindinglib/observatory/control/camera_warm_up.py,_LONGEST_WARM_UP_SECONDS,Time limit; affects only failure handling
+wayfindinglib/observatory/control/camera_warm_up.py,_LONGEST_HAND_BACK_SECONDS,Time limit; affects only failure handling
+wayfindinglib/observatory/control/camera_warm_up.py,_SAME_SLOPE,Comparison tolerance of two settings

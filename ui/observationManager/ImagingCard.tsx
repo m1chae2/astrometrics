@@ -26,7 +26,10 @@ import {
 import { ExposureRows } from './ExposureRows';
 import { ObservationFrames } from './ObservationFrames';
 import { LIVE_PROBLEM_WORDS } from '../common/utils/frameStatus';
+import { formatTotalTime } from '../common/utils/totalTime';
 import './queueProgress.css';
+
+export { formatTotalTime };
 
 interface Props extends React.HTMLAttributes<HTMLDivElement> {
     observation: Observation;
@@ -45,6 +48,10 @@ interface Props extends React.HTMLAttributes<HTMLDivElement> {
     /** Tonight's observations, for the words of a card that runs into another one. */
     queue?: Observation[];
     onRemove: (id: string) => void;
+    /** Marks a target that has pictures finished, dropping the ones left. Without it the card has no ✕. */
+    onFinish?: (id: string) => void;
+    /** Whether the target being taken may be ended now. */
+    canEndCurrent?: boolean;
     /** Shows the observation in the editor. */
     onEdit: () => void;
     /** Moves the card one place (Alt + Left or Right arrow). Omit while the order is locked. */
@@ -74,19 +81,6 @@ export function liveText(session: ObservingSession): string {
     if (exposure) parts.push(`${exposure.frames_taken} of ${exposure.frames_planned} pictures`);
     if (typeof remainingS === 'number') parts.push(`${formatTimeLeft(remainingS)} left`);
     return parts.join(' · ');
-}
-
-/**
- * Writes a run time in seconds as a short phrase: "3 min", or "1 h 20 min" from one hour on.
- * @param seconds Total run time in seconds.
- * @return The short phrase.
- */
-export function formatTotalTime(seconds: number): string {
-    const minutes = Math.max(1, Math.round((seconds || 0) / 60));
-    if (minutes < 60) return `${minutes} min`;
-    const hours = Math.floor(minutes / 60);
-    const rest = minutes % 60;
-    return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
 /**
@@ -310,7 +304,7 @@ export const DarksCard: React.FC<DarksProps> = ({
  * @return The card element.
  */
 export const ImagingCard: React.FC<Props> = ({
-    observation, isSelected = false, isLocked = false, hasFailedRemoval = false, isAdding = false, mark = null, flipAt = null, onRemove, onEdit, onMove, onEditRow, editingIndex = null,
+    observation, isSelected = false, isLocked = false, hasFailedRemoval = false, isAdding = false, mark = null, flipAt = null, onRemove, onFinish, canEndCurrent = false, onEdit, onMove, onEditRow, editingIndex = null,
     live = null, isCurrent, queue, ...divProps
 }) => {
     const [showConfirm, setShowConfirm] = useState(false);
@@ -332,13 +326,20 @@ export const ImagingCard: React.FC<Props> = ({
     }
     if (isEmpty) timeText = '';
 
+    // A target with pictures is not taken out of tonight: its ✕ finishes it.
+    const isFixed = observation.is_plan_fixed;
+    const canFinish = isFixed && !!onFinish && observation.status !== 'complete';
+
     const handleRemoveClick = (e: React.MouseEvent) => {
         e.stopPropagation();
-        setShowConfirm(true);
+        // Only ending pictures that are being taken asks first.
+        if (canFinish && !isImagingNow) onFinish?.(observation.id);
+        else setShowConfirm(true);
     };
 
     const confirmRemove = () => {
-        onRemove(observation.id);
+        if (isFixed) onFinish?.(observation.id);
+        else onRemove(observation.id);
         setShowConfirm(false);
     };
 
@@ -347,7 +348,6 @@ export const ImagingCard: React.FC<Props> = ({
         if (!showConfirm) onEdit();
     };
 
-    const isFixed = observation.is_plan_fixed;
     const { captured, requested } = pictureCounts(observation);
     // One chip: why it was left behind, else what the run does now, else what the backend says of it.
     const step = live?.controls_locked ? live.step_label : null;
@@ -427,16 +427,16 @@ export const ImagingCard: React.FC<Props> = ({
                 )}
                 controls={(
                     <>
-                        {!isFixed && (
+                        {(!isFixed || canFinish) && (
                             <>
                                 <Button
                                     variant="ghost"
                                     size={hasFailedRemoval ? 'small' : 'square'}
                                     fit
                                     className="card-remove-btn"
-                                    disabled={isLocked}
+                                    disabled={isLocked && !(canFinish && isImagingNow && canEndCurrent)}
                                     onClick={handleRemoveClick}
-                                    aria-label={`Remove ${observation.target_id}`}
+                                    aria-label={`${canFinish ? 'Finish' : 'Remove'} ${observation.target_id}`}
                                 >
                                     {hasFailedRemoval ? 'Try again' : <span aria-hidden="true">✕</span>}
                                 </Button>
@@ -447,9 +447,11 @@ export const ImagingCard: React.FC<Props> = ({
             >
                 <ConfirmDialog
                     open={showConfirm}
-                    title="Remove from Tonight"
-                    message={`Take ${observation.target_id} out of tonight's schedule? It goes back to Observations.`}
-                    confirmLabel="Remove"
+                    title={isFixed ? 'Finish for Tonight' : 'Remove from Tonight'}
+                    message={isFixed
+                        ? `Stop taking ${observation.target_id}? It is marked finished with the pictures it has.`
+                        : `Take ${observation.target_id} out of tonight's schedule? It goes back to Observations.`}
+                    confirmLabel={isFixed ? 'Finish' : 'Remove'}
                     onConfirm={confirmRemove}
                     onCancel={() => setShowConfirm(false)}
                 />

@@ -25,6 +25,7 @@ from wayfindinglib.api.test.capture_night_helpers import (
     record_good_history,
 )
 from wayfindinglib.api.test.guiding_night_helpers import FIRST_NIGHT, record_guiding_night
+from wayfindinglib.drivers.control_record_store import POLAR_FROM_EKOS_ASSISTANT
 from wayfindinglib.models.equipment_and_site.equipment_limits import EquipmentLimits
 from wayfindinglib.models.equipment_and_site.performance_envelope import PerformanceEnvelope
 from wayfindinglib.models.session.ekos_session import EkosAutofocusRun, EkosSessionContext
@@ -101,6 +102,7 @@ def test_a_night_joins_guiding_solves_and_captures(observatory: Observatory, lib
         "timestamp": FIRST_NIGHT,
         "status": "aligned",
         "total_error_arcsec": 90.0,
+        "source": POLAR_FROM_EKOS_ASSISTANT,
     })
 
     result = observatory.performance.get(night)

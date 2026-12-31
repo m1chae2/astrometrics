@@ -60,6 +60,7 @@ SERVICE_COMMANDS: dict[str, dict[str, Any]] = {
     "telescope:focus_move": {"steps": 10},
     "telescope:refocus": {},
     "telescope:set_filter": {"filter": "L"},
+    "telescope:warm_camera": {},
     "guiding:start": {},
     "telescope:slew_coordinates": {"ra": 1.0, "dec": 20.0},
     "telescope:slew_target": {"target_id": "M 81"},
@@ -71,6 +72,7 @@ SERVICE_COMMANDS: dict[str, dict[str, Any]] = {
     "sequencer:pause": {},
     "sequencer:skip": {},
     "sequencer:stop": {"park": True},
+    "sequencer:take_darks": {},
     # A script's call through `app.wayfinder` reaches the same library command.
     "library:call": {"library": "wayfinder", "path": "observatory.mount.park"},
 }
@@ -131,8 +133,6 @@ READ_ONLY_METHODS = frozenset({
     # and stores nothing.
     "processing:check_stack",
     "processing:stacking_gain",
-    # Reads frames as a background job and keeps one file of the app's own.
-    "processing:measure_stacking_gain",
     "quality:set_aside_frames",
     "quality:choose_blink_pair",
     "performance:get",
@@ -186,6 +186,9 @@ READ_ONLY_METHODS = frozenset({
 no device."""
 
 LOCAL_WRITE_METHODS = frozenset({
+    # Changes the stored plan. While a session runs it first skips the target,
+    # which the library refuses in monitor mode.
+    "sequencer:finish",
     "analysis:analyze_image",
     "analysis:cancel",
     "analysis:identify_stack",
@@ -224,7 +227,6 @@ LOCAL_WRITE_METHODS = frozenset({
     "processing:cancel",
     "processing:remake_preview",
     "quality:measure_stack",
-    "processing:siril_open",
     "processing:stack",
     "system:frontend_log",
     "system:save",

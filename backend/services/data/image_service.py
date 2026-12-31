@@ -15,16 +15,24 @@ import logging
 import math
 import os
 import threading
+import time
 from collections import OrderedDict
-from collections.abc import Callable
-from datetime import UTC, datetime
+from collections.abc import Callable, Mapping
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as time_of_day
 from typing import Any
 
 from astropy.io import fits
 from pydantic import BaseModel, ConfigDict, Field
 
+from astrometricslib.arguments import observing_night_id
 from astrometricslib.drivers import resolve_mounted_path
-from astrometricslib.exceptions import InvalidArgumentError, NotFoundError, ProcessingError
+from astrometricslib.exceptions import (
+    AstrometricsError,
+    InvalidArgumentError,
+    NotFoundError,
+    ProcessingError,
+)
 from backend.rpc_answers import FoundStarsAnswer, MappedPosition, StarProfileAnswer
 from backend.services.data.delete_answer import DeleteAnswer, delete_answer
 from backend.services.data.image_paths import (
@@ -167,6 +175,9 @@ class ViewerImage(BaseModel):
         The automatic stretch the picture was drawn with (``black_point``,
         ``white_point``, ``midtones``), or `None` when it was drawn without
         one.
+    tonight_until : `datetime.datetime` or `None`
+        For the last picture (``images:last``): when its observing night ends,
+        so a screen stops showing it then. `None` for every other picture.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -178,6 +189,7 @@ class ViewerImage(BaseModel):
     headers: list[dict[str, str]] = Field(default_factory=list)
     path: str | None
     stretch_parameters: dict[str, float] | None = Field(default=None)
+    tonight_until: datetime | None = Field(default=None)
 
 
 class TargetPicture(BaseModel):
@@ -222,6 +234,28 @@ class TargetPicture(BaseModel):
     is_default_configuration: bool = Field(default=False)
     modified_time: float
     made_time: float
+
+
+def _taken_at(header: Mapping[str, Any]) -> datetime | None:
+    """Say when a picture's exposure ended, from its FITS header.
+
+    Parameters
+    ----------
+    header : `~collections.abc.Mapping`
+        The header. ``DATE-OBS`` is when the exposure began, in UTC.
+
+    Returns
+    -------
+    taken : `datetime.datetime` or `None`
+        `None` when the header gives no time.
+    """
+    began = str(header.get("DATE-OBS", "")).strip().removesuffix("Z")
+    try:
+        taken = datetime.fromisoformat(began)
+        exposure = float(header.get("EXPTIME", header.get("EXPOSURE", 0.0)))
+    except TypeError, ValueError:
+        return None
+    return taken.replace(tzinfo=taken.tzinfo or UTC) + timedelta(seconds=exposure)
 
 
 def _viewer_payload(picture: Any | None, image_id: str) -> dict[str, Any] | None:
@@ -279,10 +313,16 @@ class ImageService:
     target_service : `TargetService`
         The service whose `Astrometrics` handle is shared, so frames are
         found with the same settings as the rest of the app.
+    night_start : `~collections.abc.Callable`, optional
+        Gives the telescope's noon with which the present observing night
+        began, or `None` when the site is not known. Then this computer's
+        noon is used.
     """
 
-    def __init__(self, target_service: Any) -> None:
+    def __init__(self, target_service: Any, night_start: Callable[[], datetime | None] | None = None) -> None:
         self.target_service = target_service
+        # Gives the telescope's noon with which tonight began.
+        self._night_start = night_start
         # The detection lists by real path, each with the file's modified
         # time and size when it was measured, newest last.
         self._detection_cache: OrderedDict[str, tuple[float, int, dict[str, Any]]] = OrderedDict()
@@ -662,8 +702,60 @@ class ImageService:
         frames = [frame for frame in every if os.path.normpath(frame.path) in wanted]
         return delete_answer(frames_api.delete(frames, token=token))
 
+    def _tonight_start(self) -> datetime:
+        """Say when the present observing night began.
+
+        Returns
+        -------
+        start : `datetime.datetime`
+            The telescope's noon, else this computer's.
+        """
+        start = None
+        if self._night_start is not None:
+            try:
+                start = self._night_start()
+            except AstrometricsError as error:
+                logger.debug("The telescope's night is not known: %s", error)
+        if start is None:
+            night = date.fromisoformat(observing_night_id(time.time()))
+            start = datetime.combine(night, time_of_day(12)).astimezone()
+        return start
+
+    def _newest_of_tonight(self, night_start: datetime) -> str | None:
+        """Find the newest picture, if it is from tonight.
+
+        The screens show no picture of an earlier night, and nothing about
+        one. The phone app uses the same rule.
+
+        Parameters
+        ----------
+        night_start : `datetime.datetime`
+            When the present night began.
+
+        Returns
+        -------
+        path : `str` or `None`
+            `None` when there is no picture, when its exposure ended before
+            the night began, and when its time cannot be read.
+        """
+        path = newest_capture_path(self._astrometrics.config)
+        for _attempt in range(2):
+            if path is None:
+                return None
+            try:
+                taken = _taken_at(fits.getheader(path, memmap=False))
+            except FileNotFoundError:
+                # A download moved it into its place; it is found there.
+                path = newest_capture_path(self._astrometrics.config)
+                continue
+            except OSError, ValueError:
+                # The camera may still be writing the file.
+                return None
+            return path if taken is not None and taken >= night_start else None
+        return None
+
     def get_last_image(self, stretch: bool = True) -> ViewerImage | None:
-        """Find the most recently created FITS file and draw it.
+        """Draw tonight's most recently created FITS file.
 
         Parameters
         ----------
@@ -673,10 +765,11 @@ class ImageService:
         Returns
         -------
         result : `dict` or `None`
-            The picture as a data URL, or `None` if no FITS file exists or
-            the newest one cannot be drawn.
+            The picture as a data URL, or `None` if the newest FITS file is
+            not from tonight, there is none, or it cannot be drawn.
         """
-        path = newest_capture_path(self._astrometrics.config)
+        night_start = self._tonight_start()
+        path = self._newest_of_tonight(night_start)
         for _attempt in range(2):
             if path is None:
                 return None
@@ -697,7 +790,10 @@ class ImageService:
             return None
         # The panel names the picture after the folder the frame is in.
         folder = os.path.basename(os.path.dirname(path))
-        return _viewer_payload(picture, folder)
+        payload = _viewer_payload(picture, folder)
+        if payload is not None:
+            payload["tonight_until"] = night_start + timedelta(hours=24)
+        return payload
 
     def get_last_image_quality(self) -> ImageQuality | None:
         """Say how good the newest picture is, the one `get_last_image` draws.
@@ -705,9 +801,9 @@ class ImageService:
         Returns
         -------
         quality : `ImageQuality` or `None`
-            `None` if no FITS file exists.
+            `None` if there is no picture from tonight.
         """
-        path = newest_capture_path(self._astrometrics.config)
+        path = self._newest_of_tonight(self._tonight_start())
         return None if path is None else image_quality(self._astrometrics, path)
 
     def convert_fits(self, path: str, maxdim: int = 2000, stretch: bool = True) -> ViewerImage:

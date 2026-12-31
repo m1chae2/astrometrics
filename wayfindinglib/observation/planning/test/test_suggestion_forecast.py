@@ -1,8 +1,8 @@
 """Purpose: Tests for the forecast behind the suggestions.
 
 Description: Builds a made-up science library (targets with measured frames and
-stacks) and checks what is suggested: the exposures and the reason under the
-rule for when more time is worth it, the gain of one clock hour, the sky of the
+stacks) and checks what is suggested: the exposures up to the target and the
+reason that states them, the gain of one clock hour, the sky of the
 night, and the targets that are left out (enough time, stars, other setups, no
 stack, not clear that night).
 """
@@ -29,6 +29,7 @@ from wayfindinglib.observation.planning.suggestion_forecast import (
     NightSky,
     SuggestionForecast,
     Verdict,
+    _reason,
     why_never_suggested,
 )
 from wayfindinglib.shared.frame_observations import (
@@ -191,7 +192,7 @@ def _only(library: FakeLibrary) -> Target:
     return library.targets.query().items[0]
 
 
-def test_the_exposures_are_what_is_still_worth_it(context: PlanningContext) -> None:
+def test_the_exposures_reach_the_target(context: PlanningContext) -> None:
     """The row copies the stack's camera values, and the reason matches it."""
     library = _stacked(NGC_7331, 20)
     outlook = _forecast(context, library).judge(_only(library))
@@ -207,22 +208,22 @@ def test_the_exposures_are_what_is_still_worth_it(context: PlanningContext) -> N
     )
     assert (row.gain, row.offset, row.binning) == (100, 10, 1)
     assert suggestion.reason == (
-        "One more hour makes faint stars 44% clearer. About 1 h 39 min more is worth it. It has 20 min now."
+        "1 h 39 min more reaches the target of 1 h 59 min. One more hour makes faint stars 44% clearer."
     )
     assert (suggestion.use, suggestion.confidence) == ("imaging", "partly_measured")
     assert outlook.configuration_id == SETUP.id
 
 
 def test_one_suggestion_asks_for_at_most_three_hours(context: PlanningContext) -> None:
-    """With no known floor, more than one night's worth is still worth it."""
+    """With no known floor, the target is more than one night away."""
     library = _stacked(NGC_7331, 10, None)
     outlook = _forecast(context, library).judge(_only(library))
 
     assert outlook.exposures.count == 180
     assert outlook.suggestion.confidence == "estimate"
     assert outlook.suggestion.reason == (
-        "At best, one more hour makes faint stars 165% clearer. About 9 h 36 min more is then worth it, "
-        "3 h of it in one night. It has 10 min now."
+        "9 h 36 min more reaches the target of 9 h 46 min, 3 h of it in one night. "
+        "At best, one more hour makes faint stars 165% clearer."
     )
 
 
@@ -242,8 +243,16 @@ def test_a_short_clear_time_cuts_the_row_and_the_reason_says_so(
     row = outlook.exposures
     assert row.count < 99
     assert forecast.clock_time([row]) <= span.end - span.start
-    assert f"{row.count} min of it in one night." in outlook.suggestion.reason or (
-        f"1 h {row.count - 60} min of it in one night." in outlook.suggestion.reason
+    asked = f"{row.count} min" if row.count < 60 else f"1 h {row.count - 60} min"
+    assert f", {asked} of it in one night. " in outlook.suggestion.reason
+
+
+def test_the_time_now_and_the_time_to_add_make_the_target_shown() -> None:
+    """Each is rounded to minutes first: 11 min and 170 min are 3 h 1 min."""
+    reason = _reason(1.11, subject="faint stars", at_best=False, more_s=10170.0, asked_s=10170.0, now_s=630.0)
+
+    assert reason == (
+        "2 h 50 min more reaches the target of 3 h 1 min. One more hour makes faint stars 111% clearer."
     )
 
 
@@ -330,18 +339,17 @@ def test_a_stack_whose_noise_mostly_stays_is_enough(context: PlanningContext) ->
 
     assert outlook.verdict == Verdict.ENOUGH
     assert outlook.cause == (
-        "More time barely helps now: one more hour makes faint stars only 3% clearer. "
-        "Check the flats and darks."
+        "10 min now, past the target. One more hour makes faint stars 3% clearer. Check the flats and darks."
     )
 
 
 def test_a_stack_with_a_lot_of_exposure_is_enough_too(context: PlanningContext) -> None:
-    """Twenty hours in: an hour is under 5 %, and the calibration is fine."""
+    """Twenty hours in: the target is passed, and the calibration is fine."""
     library = _stacked(NGC_7331, 1200)
     outlook = _forecast(context, library).judge(_only(library))
 
     assert outlook.verdict == Verdict.ENOUGH
-    assert outlook.cause == "More time barely helps now: one more hour makes faint stars only 2% clearer."
+    assert outlook.cause == "20 h now, past the target. One more hour makes faint stars 2% clearer."
 
 
 def test_only_the_setup_in_use_counts(context: PlanningContext) -> None:

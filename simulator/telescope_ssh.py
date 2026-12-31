@@ -32,6 +32,7 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
+from simulator.clock_fault import CLOCK_BIN_VARIABLE
 from simulator.errors import SimulationUnavailableError
 
 __all__ = [
@@ -167,7 +168,14 @@ def _new_key(path: Path) -> None:
     )
 
 
-def write_server(root: Path, home: Path, port: int, forwarded_port: int, bus_address: str) -> Path:
+def write_server(
+    root: Path,
+    home: Path,
+    port: int,
+    forwarded_port: int,
+    bus_address: str,
+    clock_bin: Path | None = None,
+) -> Path:
     """Make new keys and write the server's settings.
 
     Parameters
@@ -182,6 +190,9 @@ def write_server(root: Path, home: Path, port: int, forwarded_port: int, bus_add
         The one port a client may reach through the server (PHD2's).
     bus_address : `str`
         The address of the desktop bus that KStars is on.
+    clock_bin : `pathlib.Path`, optional
+        The folder of the ``date`` of a wrong clock
+        (`simulator.clock_fault`).
 
     Returns
     -------
@@ -195,6 +206,9 @@ def write_server(root: Path, home: Path, port: int, forwarded_port: int, bus_add
     _new_key(folder / "login_key")
     shutil.copyfile(folder / "login_key.pub", folder / "authorized_keys")
     user = _user_name()
+    variables = [f"HOME={home}", f"DBUS_SESSION_BUS_ADDRESS={bus_address}"]
+    if clock_bin is not None:
+        variables.append(f"{CLOCK_BIN_VARIABLE}={clock_bin}")
     settings = folder / "sshd_config"
     settings.write_text(
         "\n".join([
@@ -214,7 +228,7 @@ def write_server(root: Path, home: Path, port: int, forwarded_port: int, bus_add
             "PidFile none",
             "LogLevel ERROR",
             f"ForceCommand {shlex.quote(str(LOGIN_SCRIPT))}",
-            f"SetEnv {_quoted(f'HOME={home}')} {_quoted(f'DBUS_SESSION_BUS_ADDRESS={bus_address}')}",
+            "SetEnv " + " ".join(_quoted(variable) for variable in variables),
             "PermitUserEnvironment no",
             "PermitUserRC no",
             "PermitTTY no",

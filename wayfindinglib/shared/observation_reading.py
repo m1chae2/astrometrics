@@ -240,6 +240,22 @@ def _sent_at(send_id: str) -> datetime | None:
         return None
 
 
+def _is_still_taken(observation: StoredObservation) -> bool:
+    """Say whether pictures of an observation may still be taken.
+
+    Parameters
+    ----------
+    observation : `StoredObservation`
+        The observation.
+
+    Returns
+    -------
+    is_still_taken : `bool`
+        `False` once you skipped its target or marked it finished.
+    """
+    return observation.skipped_at is None and observation.finished_at is None
+
+
 def _is_done(observation: StoredObservation, share: Sequence[FrameRecord]) -> bool:
     """Say whether every planned exposure is there and was kept.
 
@@ -464,7 +480,29 @@ class ObservationReader:
     def missing(self, observation: StoredObservation) -> dict[int, int]:
         """Say how many frames of each row are still to be taken.
 
-        It is what the card shows and what a start sends.
+        It is what a start sends. Of an observation marked finished, only dark
+        frames are left.
+
+        Parameters
+        ----------
+        observation : `StoredObservation`
+            The observation.
+
+        Returns
+        -------
+        missing : `dict` [`int`, `int`]
+            By the row's place in the plan.
+        """
+        missing = self._not_taken(observation)
+        if observation.finished_at is None:
+            return missing
+        rows = observation.plan.exposures
+        return {place: count for place, count in missing.items() if rows[place].frame_type == FrameType.DARK}
+
+    def _not_taken(self, observation: StoredObservation) -> dict[int, int]:
+        """Say how many planned frames of each row were not taken.
+
+        It is what the card counts from.
 
         Parameters
         ----------
@@ -508,7 +546,7 @@ class ObservationReader:
                 if item.state == "planned"
                 and item.night == observation.night
                 and item.target_id == observation.target_id
-                and (item.skipped_at is None or item.id == observation.id)
+                and (_is_still_taken(item) or item.id == observation.id)
             ),
             key=lambda item: (order.index(item.id) if item.id in order else -1, item.created_at),
         )
@@ -594,6 +632,8 @@ class ObservationReader:
             return {"planned"}
         if any(run_is_live(run) for run in observation.runs):
             return {"running"}
+        if observation.finished_at is not None:
+            return {"complete"}
         if observation.night < current_night(self._now - timedelta(seconds=IMAGING_NOW_WINDOW_SECONDS)):
             return {"complete", "incomplete"}
         return {"planned", "running", "complete", "incomplete"}
@@ -669,6 +709,8 @@ class ObservationReader:
         share = self.share_of(observation)
         if any(run_is_live(run) for run in observation.runs):
             return "running", "The app is taking it now."
+        if observation.finished_at is not None:
+            return "complete", ""
         if _is_done(observation, share):
             return "complete", "Every planned exposure was taken."
         if self._has_all_darks(observation):
@@ -1056,14 +1098,16 @@ class ObservationReader:
         share = self.share_of(observation)
         captured = _captured(observation, share)
         status, reason = self._status(observation, captured)
-        missing = self.missing(observation)
+        missing = self._not_taken(observation)
         remaining = remaining_time(observation, missing, self._overheads, self._now)
         telescope = self._telescope
         counted = observation.telescope_rows is not None or (
             telescope is not None and observation.night == telescope.night
         )
         has_all_darks = self._has_all_darks(observation)
-        is_full = has_all_darks or (not missing and counted and not _is_done(observation, share))
+        is_full = has_all_darks or (
+            observation.finished_at is None and not missing and counted and not _is_done(observation, share)
+        )
         if is_full and observation.plan.exposures:
             # Status and counts come from the same reading: every row is full,
             # though the library does not hold the pictures yet, or files darks
@@ -1079,7 +1123,7 @@ class ObservationReader:
                 for row in observation.plan.exposures
             ]
             remaining = RemainingTime(time_s=0.0, exposures=rows)
-        if remaining is not None and observation.skipped_at is not None:
+        if remaining is not None and not _is_still_taken(observation):
             # What was not taken is still counted, but takes no time tonight.
             rows = [row.model_copy(update={"time_s": 0.0}) for row in remaining.exposures]
             remaining = remaining.model_copy(update={"time_s": 0.0, "exposures": rows})

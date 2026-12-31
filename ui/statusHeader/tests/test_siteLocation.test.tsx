@@ -55,9 +55,6 @@ describe('ObservatoryForm location', () => {
         <ObservatoryForm
             configData={at({ latitude: '10.5', longitude: '-20.25', elevation: '30' })}
             handleConfigChange={vi.fn()}
-            controllerModeEnabled={false}
-            isChangingControlMode={false}
-            onSetControlMode={vi.fn()}
         />
     );
 

@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 __all__ = ["FRAME_STATES", "FrameStatus", "FrameStatusReport"]
 
-FRAME_STATES = ("included", "flagged", "not_stacked", "set_aside")
+FRAME_STATES = ("included", "not_stacked", "set_aside")
 """The states a frame can be in."""
 
 
@@ -28,9 +28,7 @@ class FrameStatus(BaseModel):
         ``clouded``, ``trailed``, ``out_of_focus`` or ``off_field``. `None`
         when none is recorded.
     reason : `str`
-        The stacker's own words for a set-aside frame, or why a flagged
-        frame is flagged (its elongation, the warning level and the set-aside
-        threshold); empty otherwise.
+        The stacker's own words for a set-aside frame; empty otherwise.
     date : `str`
         When the frame was taken, as ``YYYY-MM-DD HH:MM:SS``, or empty when
         it is not known.
@@ -41,8 +39,8 @@ class FrameStatus(BaseModel):
     exposure_s : `float` or `None`
         The exposure in seconds, or `None` when it is not known.
     elongation : `float` or `None`
-        For a flagged frame, the elongation of its stars (long axis over
-        short axis); `None` otherwise.
+        The stored elongation of the frame's stars (long axis over short
+        axis), or `None` when none is stored and for a set-aside frame.
     original_path : `str` or `None`
         Where a set-aside frame was before it was moved.
     restorable : `bool`

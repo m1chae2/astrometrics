@@ -20,7 +20,6 @@ vi.mock('../components/CelestialSkyMap', () => ({
 }));
 vi.mock('../components/FramingPanel', () => ({ FramingPanel: () => null }));
 vi.mock('../components/PlanetariumInfoCard', () => ({ PlanetariumInfoCard: () => null }));
-vi.mock('../components/AlignmentPointCard', () => ({ AlignmentPointCard: () => null }));
 vi.mock('../components/PlanetariumToolbar', () => ({ PlanetariumToolbar: () => null }));
 vi.mock('../components/PlanetariumContextMenu', () => ({ PlanetariumContextMenu: () => null }));
 vi.mock('../components/PlanetariumDateTimeModal', () => ({ PlanetariumDateTimeModal: () => null }));
@@ -46,7 +45,7 @@ vi.mock('../../common/hooks/useEquipmentConfiguration', () => ({ useEquipmentCon
 vi.mock('../hooks/useAlignmentSessionData', () => ({
   useAlignmentSessionData: () => ({
     availableSessions: [], selectedSessionId: null, setSelectedSessionId: vi.fn(),
-    activeAlignmentTargets: [], activePolarAlignment: null,
+    activeAlignmentTargets: [],
   }),
 }));
 vi.mock('../hooks/useStackPictures', () => ({

@@ -51,7 +51,8 @@ internal fun sessionJson(changes: String): String = changed(
         SessionState(
             state = "idle", targetId = null, targetName = null, step = null, stepIsHeld = false, exposure = null,
             remainingS = null, nextTargetName = null, message = null, failed = false, stepLabel = null, since = "",
-            can = WireActions(start = false, pause = false, skip = false, stop = false, park = false),
+            refused = false,
+            can = WireActions(start = false, pause = false, skip = false, stop = false, park = false, takeDarks = false),
             startNeedsDaylight = false, startNeedsSolarFilter = false, startNearSun = emptyList(), controlsLocked = false,
             nightExposureS = null, nightLeftS = null, nightSetupS = null, nightEndsAt = null, alignedTargets = emptyList(),
         ),
@@ -119,7 +120,7 @@ internal fun nightEvent(kind: String, state: String, start: Int, end: Int, id: S
 /** A telescope that is connected and does nothing. */
 private val idleTelescope = TelescopeStatus(
     ra = "00h 00m 00s", dec = "+00° 00′ 00″", altitude = "0.0", azimuth = "0.0",
-    trackingStatus = "Idle", connectionStatus = "Connected", parked = false,
+    trackingStatus = "Idle", connectionStatus = "Connected",
 )
 
 /** A report of the desktop. */
@@ -195,4 +196,7 @@ internal fun targetPicture(path: String) = TargetPicture(
 
 /** A drawn picture whose bytes are these, in Base64. */
 internal fun viewerImage(data: String, headers: List<Map<String, String>> = emptyList(), id: String = "M 45") =
-    ViewerImage(id, 0.0, 1.0, "data:image/png;base64,$data", headers, path = null, stretchParameters = null)
+    ViewerImage(
+        id, 0.0, 1.0, "data:image/png;base64,$data", headers, path = null, stretchParameters = null,
+        tonightUntil = null,
+    )

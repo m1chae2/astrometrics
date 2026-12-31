@@ -285,10 +285,10 @@ def test_the_stacking_stage_stores_the_action_for_moved_frames(
     assert actions["kept.fits"] is None
 
 
-def test_get_statuses_list_the_targets_frames_with_the_flags(
+def test_get_statuses_list_the_targets_frames_with_their_elongations(
     frames: TargetFrames, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The status call reads stored elongations and flags a stretched frame."""
+    """A stretched frame is included, and gives its stored elongation."""
     target = Target(
         id="M 1",
         frames=[
@@ -311,11 +311,11 @@ def test_get_statuses_list_the_targets_frames_with_the_flags(
     report = frames.get_statuses(target)
 
     assert [(status.name, status.state) for status in report.frames] == [
-        ("a.fits", "flagged"),
+        ("a.fits", "included"),
         ("b.fits", "not_stacked"),
     ]
-    assert report.frames[0].elongation == pytest.approx(1.6)
-    assert "too small for the set-aside check" in report.frames[0].reason
+    assert [status.elongation for status in report.frames] == [pytest.approx(1.6), pytest.approx(1.7)]
+    assert report.frames[0].reason == ""
 
 
 def test_get_statuses_find_the_stack_time_themselves(

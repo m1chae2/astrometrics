@@ -331,45 +331,28 @@ STRETCHED_STAR_WARNING_ELONGATION = TunedParameter(
 
 It is a warning level and sets nothing aside. The first value is for a camera
 that sees one color, the second for a color camera, whose stars read more
-stretched. They were set on 2026-12-22 so that Siril's numbers flag about as
+stretched. They were set on 2026-12-22 so that Siril's numbers mark about as
 many frames as the library's own fits did at 1.2, the point where a star is
 plainly oval to the eye (design estimate, WAY-D07). Two
-rules read it: the wayfinder's trailed-stars rule, and the frame-status rule
-(`frame_status.build_frame_statuses`), which flags a stacked frame whose
-stars are at least this stretched. It sits below the set-aside threshold
-(`set_aside_elongation_limit`, at least `TRAILED_ELONGATION_LIMIT`), so the
-two bound a warning band.
-"""
-
-EARLIER_STRETCHED_STAR_WARNING_ELONGATION = 1.2
-EARLIER_TRAILED_ELONGATION_LIMIT = 1.32
-EARLIER_ELONGATION_RISE_ABOVE_MEDIAN = 0.12
-EARLIER_COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN = 0.22
-"""The limits that belong to an elongation of definition version 1.
-
-Version 1 came from the library's own star fits. A frame that was never
-measured again keeps that value, and it is judged by the limits it was measured
-for. No stack is made on such values: stacking measures every frame anew.
+rules read it: the wayfinder's trailed-stars rule, and the stack's
+"stretched stars" check (`stretched_stars_gate`). It sits below the set-aside
+threshold (`set_aside_elongation_limit`, at least `TRAILED_ELONGATION_LIMIT`).
 """
 
 
-def stretched_star_warning(colour_camera: bool, *, earlier: bool = False) -> float:
+def stretched_star_warning(colour_camera: bool) -> float:
     """Give the elongation from which a frame's stars count as stretched.
 
     Parameters
     ----------
     colour_camera : `bool`
         Whether a color camera took the frame.
-    earlier : `bool`, optional
-        Whether the frame's elongation is of definition version 1.
 
     Returns
     -------
     warning : `float`
         The warning level.
     """
-    if earlier:
-        return EARLIER_STRETCHED_STAR_WARNING_ELONGATION
     one_color, color = resolve(STRETCHED_STAR_WARNING_ELONGATION).value
     return float(color if colour_camera else one_color)
 
@@ -1113,9 +1096,7 @@ def session_unevenness_limit(unevenness: Sequence[float | None]) -> float | None
     )
 
 
-def set_aside_elongation_limit(
-    elongations: Sequence[float], colour_camera: bool, *, earlier: bool = False
-) -> float | None:
+def set_aside_elongation_limit(elongations: Sequence[float], colour_camera: bool) -> float | None:
     """Find the star elongation above which a frame of a batch is set aside.
 
     Parameters
@@ -1125,9 +1106,6 @@ def set_aside_elongation_limit(
     colour_camera : `bool`
         Whether the batch was taken with a colour camera, which gets the
         wider `COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN`.
-    earlier : `bool`, optional
-        Whether the elongations are of definition version 1, which has limits
-        of its own.
 
     Returns
     -------
@@ -1138,13 +1116,6 @@ def set_aside_elongation_limit(
     """
     if not elongations:
         return None
-    if earlier:
-        rise = (
-            EARLIER_COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN
-            if colour_camera
-            else EARLIER_ELONGATION_RISE_ABOVE_MEDIAN
-        )
-        return max(EARLIER_TRAILED_ELONGATION_LIMIT, statistics.median(elongations) + rise)
     rise_parameter = (
         COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN if colour_camera else ELONGATION_RISE_ABOVE_MEDIAN
     )

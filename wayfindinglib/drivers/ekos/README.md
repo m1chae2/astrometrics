@@ -19,7 +19,7 @@ A *dither* is a small move of the telescope between pictures. Whether Ekos dithe
 ## What is read
 
 1. **The analyze log.** It records where the mount pointed, the temperature, each finished or cancelled exposure, each autofocus run and the changes of the guider. The star size and shape are kept only when Ekos measured them. The right ascension and hour angle are left out, because Ekos writes them in mixed units.
-2. **The KStars text log.** It records the dithers. A *dither* is a small deliberate move between exposures, which spreads the camera's flaws across the stack. The reader notes the size of each dither, whether it worked and how long the guider took to settle.
+2. **The KStars text log.** It records the dithers. A *dither* is a small deliberate move between exposures, which spreads the camera's flaws across the stack. The reader notes the size of each dither, whether it worked and how long the guider took to settle. It also records what the Polar Alignment Assistant measured.
 3. **The guide log.** Ekos writes it in the format of PHD2, so the PHD2 driver reads it, not this folder.
 
 Local times are changed to universal time. A damaged line is skipped, and the rest of the file is still read.
@@ -30,9 +30,10 @@ Local times are changed to universal time. A damaged line is skipped, and the re
 | --- | --- |
 | `plan_files.py` | Writes the schedule and exposure files of a night; a job that a set start can break off gets a copy that finishes it |
 | `dark_files.py` | Writes the files that hold a night open for its dark frames |
+| `dawn_files.py` | Writes the script that stops and parks a night when the dark ends |
 | `dbus_client.py` | Calls Ekos on this computer, or on the telescope computer over SSH |
 | `analyze_log_parser.py` | Reads the analyze log of a session |
-| `kstars_log_parser.py` | Reads the dithers from a KStars text log |
+| `kstars_log_parser.py` | Reads the dithers and the polar alignment results from a KStars text log |
 
 ## Related pages
 

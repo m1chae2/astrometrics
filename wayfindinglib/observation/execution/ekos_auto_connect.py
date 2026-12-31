@@ -35,7 +35,7 @@ from astrometricslib.exceptions import AstrometricsError, ConflictError, Externa
 from wayfindinglib.data_access.ekos_start_record import EkosStartRecord, read_record, write_record
 from wayfindinglib.drivers.ekos.dbus_client import Call, DBusTransport
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
-from wayfindinglib.observation.execution import ekos_session
+from wayfindinglib.observation.execution import ekos_session, guider_equipment
 from wayfindinglib.observation.execution.night_darks import held_darks
 from wayfindinglib.observation.execution.night_reading import (
     CONNECTED,
@@ -45,7 +45,6 @@ from wayfindinglib.observation.execution.night_reading import (
     NightReading,
     is_open,
     look,
-    reach_guider,
     read_property,
     transport_for,
 )
@@ -83,10 +82,6 @@ may still show how an older try ended."""
 
 _DEVICE_POLL_SECONDS = 0.25
 """The pause between two looks at a device that is connecting."""
-
-_GUIDER_CONNECT_SECONDS = 15.0
-"""The longest wait for PHD2 to connect its equipment after a Connect. Someone
-waits for that button, so it is far shorter than PHD2's own limit."""
 
 _GUIDER_REFUSED = (
     "The {part} is connected, but PHD2 did not connect to it. Check PHD2 on the telescope computer."
@@ -385,41 +380,6 @@ def _connect_devices(
     _log_park_state(transport)
 
 
-def _guider_is_connected(context: ControlContext, *, connect: bool, timeout_s: float | None = None) -> bool:
-    """Say whether PHD2 has its camera and mount, and connect them if asked.
-
-    PHD2 starts no exposure when it connects them.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the guider.
-    connect : `bool`
-        Whether to connect them when they are not.
-    timeout_s : `float`, optional
-        The longest wait for PHD2 to connect them; its usual limit when
-        omitted.
-
-    Returns
-    -------
-    is_connected : `bool`
-        `True` also when the telescope does not guide with PHD2.
-    """
-    guider = reach_guider(context)
-    if guider is None:
-        return True
-    with guider:
-        if guider.get_connected():
-            return True
-        if not connect:
-            return False
-        if timeout_s is None:
-            guider.set_connected(True)
-        else:
-            guider.set_connected(True, timeout_seconds=timeout_s)
-        return True
-
-
 def _connect_guider(
     context: ControlContext,
     transport: DBusTransport,
@@ -444,7 +404,7 @@ def _connect_guider(
         on_connecting()
     try:
         # Asked also after the last try, so that a connect by hand is seen.
-        connected = _guider_is_connected(context, connect=due)
+        connected = guider_equipment.is_connected(context, connect=due)
     except (AstrometricsError, OSError) as error:
         # Said once for each try: the looks in between would fill the log.
         level = logging.INFO if due else logging.DEBUG
@@ -581,21 +541,6 @@ def _has_connected(context: ControlContext, device_name: str) -> bool:
         time.sleep(_DEVICE_POLL_SECONDS)
 
 
-def _has_its_equipment(context: ControlContext) -> bool:
-    """Ask PHD2 once more whether its camera and mount are connected.
-
-    Returns
-    -------
-    has_its_equipment : `bool`
-        `False` also when it does not answer.
-    """
-    try:
-        return _guider_is_connected(context, connect=False)
-    except (AstrometricsError, OSError) as error:
-        logger.debug("PHD2 did not say whether it has its equipment: %s", error)
-        return False
-
-
 def _reconnect_guider(context: ControlContext, device_name: str) -> None:
     """Have PHD2 connect its equipment again, once what it lost is back.
 
@@ -618,7 +563,7 @@ def _reconnect_guider(context: ControlContext, device_name: str) -> None:
     if part is None or not _has_connected(context, device_name):
         return
     try:
-        if _guider_is_connected(context, connect=False):
+        if guider_equipment.is_connected(context, connect=False):
             return
     except (AstrometricsError, OSError) as error:
         logger.debug("PHD2 could not be reached after the %s connected: %s", part, error)
@@ -626,9 +571,9 @@ def _reconnect_guider(context: ControlContext, device_name: str) -> None:
     if not _guider_devices_are_connected(context):
         return
     try:
-        _guider_is_connected(context, connect=True, timeout_s=_GUIDER_CONNECT_SECONDS)
+        guider_equipment.is_connected(context, connect=True, timeout_s=guider_equipment.CONNECT_WAIT_SECONDS)
     except (AstrometricsError, OSError) as error:
-        if not _has_its_equipment(context):
+        if not guider_equipment.has_equipment(context):
             logger.info("PHD2 did not connect its equipment: %s", error)
             refusal = _GUIDER_REFUSED.format(part=part)
             raise HardwareError(refusal, details={"setting_taken": True}) from error

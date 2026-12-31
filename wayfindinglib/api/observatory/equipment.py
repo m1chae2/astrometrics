@@ -49,6 +49,10 @@ class EquipmentControl(ControlChild):
         Ekos, in monitor mode, while a night runs or is being started, or
         when you pressed Start in Ekos yourself.
 
+        It also finishes a camera warm-up that was cut off when the app
+        closed: once the camera is connected, its ramp setting is put back,
+        and its cooler goes off if it stands at the warm-up's target.
+
         Owner:
             wayfindinglib.observation.execution.ekos_auto_connect.connect_after_start
 
@@ -67,8 +71,9 @@ class EquipmentControl(ControlChild):
         and ``gave_up``. Raises `ExternalServiceError` when the telescope
         computer cannot be reached.
         """
-        from wayfindinglib.observation.execution import ekos_auto_connect
+        from wayfindinglib.observation.execution import ekos_auto_connect, ekos_warm_up
 
+        ekos_warm_up.finish_left_over(self._context)
         ekos_auto_connect.connect_after_start(self._context, on_connecting=on_connecting)
 
     def get_settings(self, configuration: ObservatoryConfiguration | None = None) -> EquipmentSettings:

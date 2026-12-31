@@ -99,6 +99,11 @@ class StoredObservation(BaseModel):
         default=None,
         description="When the user ended this target for good tonight. No later run takes it.",
     )
+    finished_at: datetime | None = Field(
+        default=None,
+        description="When the user marked it finished with the pictures it has. No run takes another "
+        "picture of it; its darks are still taken.",
+    )
     telescope_rows: dict[int, int] | None = Field(
         default=None,
         description="By a row's place in the plan, the frames the telescope's count stands for: those "

@@ -34,7 +34,7 @@ function answerAll() {
       case 'plan:list_observations': return [];
       case 'processing:stack_summary': return null;
       case 'processing:stacking_gain':
-        return { target_id: 'M 31', stack_path: '/s/M31_stack.fits', sentence: 'One more hour makes faint stars 9% clearer.' };
+        return { target_id: 'M 31', stack_path: '/s/M31_stack.fits', reason: 'This stack has no chart.' };
       case 'target:get_files':
         return {
           files: [], total_exposure: 10,

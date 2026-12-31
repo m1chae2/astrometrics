@@ -43,8 +43,7 @@ beforeEach(() => {
 });
 
 describe('which frames open Blink', () => {
-    it('opens for flagged and set-aside frames only', () => {
-        expect(opensBlink('flagged')).toBe(true);
+    it('opens for set-aside frames only', () => {
         expect(opensBlink('set-aside')).toBe(true);
         expect(opensBlink('included')).toBe(false);
         expect(opensBlink('not-stacked')).toBe(false);

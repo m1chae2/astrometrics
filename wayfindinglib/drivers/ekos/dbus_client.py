@@ -144,6 +144,10 @@ class DBusTransport(Protocol):
         """Write text files on that computer, making their folders."""
         ...
 
+    def run_detached(self, script: str, *arguments: str) -> None:
+        """Start a script there that goes on after the connection ends."""
+        ...
+
     def read_file(self, path: str) -> str:
         """Read a text file on that computer."""
         ...
@@ -268,6 +272,28 @@ class SshTransport:
                 code, _ = self._batch([command])[0]
                 if code != 0:
                     raise HardwareError("The night's plan could not be saved on the telescope computer.")
+
+    def run_detached(self, script: str, *arguments: str) -> None:
+        """Start a shell script that goes on after the connection ends.
+
+        Parameters
+        ----------
+        script : `str`
+            The script.
+        *arguments : `str`
+            What it is given.
+
+        Raises
+        ------
+        HardwareError
+            If it cannot be started.
+        """
+        run = shlex.join(["setsid", "nohup", "sh", script, *arguments])
+        # A shell of its own, so that the ``&`` belongs to this command alone.
+        start = f"sh -c {shlex.quote(f'{run} >/dev/null 2>&1 </dev/null &')}"
+        code, _ = self._batch([start])[0]
+        if code != 0:
+            raise HardwareError("The telescope computer did not start the script that ends the night.")
 
     def read_file(self, path: str) -> str:
         """Read a file.

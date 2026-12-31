@@ -53,7 +53,7 @@ describe('Frames of the shown stack', () => {
   it('lists the frames of the newest stack, matching its exposure time', async () => {
     render(<TargetDetailsManager selectedTarget="NGC 2403" />);
     expect(await screen.findByText('20 × 300″')).toBeTruthy();
-    expect(await screen.findByText('1.7h')).toBeTruthy();
+    expect(await screen.findByText('1 h 40 min')).toBeTruthy();
     expect(screen.queryByText('35 × 300″')).toBeNull();
     expect(screen.queryByText('14 × 60″')).toBeNull();
     expect(summaryMock).toHaveBeenCalledWith('NGC 2403', '/stacks/new.fits');

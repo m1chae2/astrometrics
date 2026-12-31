@@ -252,7 +252,7 @@ def test_it_connects_once_after_the_telescope_is_switched_on(scene: Scene) -> No
     """Ekos is started, PHD2 gets its devices, and later looks send nothing."""
     scene.look()
 
-    assert scene.ekos.commands() == ["Ekos.start", "KStars.setOption", "KStars.setOption"]
+    assert scene.ekos.commands() == ["Ekos.start"] + ["KStars.setOption"] * 3
     assert scene.ekos.indi_status == 2
     assert scene.phd2.asked == ["get_connected", "set_connected(True)"]
     assert scene.connecting == 2

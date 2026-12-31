@@ -22,6 +22,8 @@ NAME = "SaveFailedAlignImages"
 SET = f"set {NAME}=true"
 STOP_NAME = "StopEkosAfterShutdown"
 STOP_SET = f"set {STOP_NAME}=false"
+ROTATOR_NAME = "AstrometryUseRotator"
+ROTATOR_SET = f"set {ROTATOR_NAME}=false"
 
 
 @pytest.mark.parametrize("indi_status", [0, 2])
@@ -34,6 +36,20 @@ def test_a_start_keeps_ekos_open_after_the_night(rig: Rig, indi_status: int) -> 
     assert rig.ekos.log.count(STOP_SET) == 1
     assert rig.ekos.log.index(STOP_SET) < rig.ekos.log.index("Scheduler.start")
     assert rig.ekos.standing[STOP_NAME] is False
+
+
+@pytest.mark.parametrize("indi_status", [0, 2])
+def test_a_start_asks_for_no_camera_angle(rig: Rig, indi_status: int) -> None:
+    """Else Ekos waits after each alignment for the camera to be turned."""
+    rig.ekos.indi_status = indi_status
+
+    rig.observatory.start(rig.tonight())
+    rig.observatory.stop()
+
+    assert rig.ekos.log.count(ROTATOR_SET) == 1
+    assert rig.ekos.log.index(ROTATOR_SET) < rig.ekos.log.index("Scheduler.start")
+    # Nothing is put back.
+    assert rig.ekos.standing[ROTATOR_NAME] is False
 
 
 @pytest.mark.parametrize("indi_status", [0, 2])

@@ -550,7 +550,9 @@ def _darks_held_for(
     if not is_attended:
         return None
     jobs_send = plan_files.send_of(sequence_of(night.jobs[0])) if night.jobs else ""
-    if jobs_send == held.send_id and not ended:
+    # Darks the night itself holds wait behind no closing, also beside jobs
+    # that were not finished, as after the end at dawn.
+    if jobs_send == held.send_id and not ended and not held.here:
         folder = PurePosixPath(darks_folder(context))
         transport.write_files({str(folder / dark_files.GO_ON_NAME): held.send_id})
         return None

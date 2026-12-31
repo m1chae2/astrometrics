@@ -262,7 +262,8 @@ CLASSIFICATION_RULES = (
     # Hardware.
     _rule(
         r"^observatory_(mount_(slew|sync|park|unpark|set_tracking|move|set_slew_rate|run_.+)"
-        r"|imaging_(capture|stop|set_filter|move_focuser|refocus)|guiding_(pulse|capture|start|stop|run_.+)"
+        r"|imaging_(capture|stop|set_filter|move_focuser|refocus|warm_camera)"
+        r"|guiding_(pulse|capture|start|stop|run_.+)"
         r"|safety_(open|close)_enclosure|equipment_(connect|connect_after_start|set_device_property))$",
         "actuate",
         "high",

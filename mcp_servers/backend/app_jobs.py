@@ -83,10 +83,11 @@ def _with_hint(reply: Any, hint: str) -> Any:
         "Stack a target's frames in the app, as its Stack button does. The app runs it as a stacking job: "
         "it shows in the job list with its progress and log, and the person can cancel it there. Choose "
         "kind (imaging or spectral, never mixed), and optionally a filter, a file range, a time range, a "
-        "camera and a focal length, or give the exact frames. A choice that matches no frame, or frames "
-        "from two cameras or optics, is refused before a job starts. It sets bad frames aside (never "
-        "deletes them), keeps one previous stack, saves the target, then makes the stack's picture. Read "
-        "the result with jobs_get. Needs the app's backend to be running."
+        "camera and a focal length, or give the exact frames. Exact frames of both kinds start two jobs: "
+        "the Luminance, then the spectra, which it solves and measures (spectra_job_id). A choice that "
+        "matches no frame, or frames from two cameras or optics, is refused before a job starts. It sets "
+        "bad frames aside (never deletes them), keeps one previous stack, saves the target, then makes "
+        "the stack's picture. Read the result with jobs_get. Needs the app's backend to be running."
     ),
     {
         "type": "object",

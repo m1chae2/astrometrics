@@ -4,6 +4,8 @@ This folder holds the parts that every screen is built from: buttons, text field
 
 Terms are defined in the [glossary](../../../documentation/Glossary.md). This document also defines each term the first time it appears.
 
+The look of the whole app, such as colors, words and dates, is in the [style guide](../../STYLE_GUIDE.md).
+
 ## Rules
 
 - **Use the shared control.** Outside this folder, do not write a raw button, input, select or text area.
@@ -47,6 +49,8 @@ A button that was clicked turns white until what it asked for is done. `Button` 
 | --- | --- |
 | `GenericDisplayLayout`, `SectionPanel`, `CollapsibleColumn`, `ControlLayoutComponents` | The columns and panels of a display |
 | `Card`, `FormRow`, `Toolbar`, `ListActions`, `Popover`, `useAnchoredMenu` | Smaller layout parts and menus |
+| `DetailList` | Labels with values, each label at the left of its value |
+| `WarningList` | The names of what is wrong with a result |
 | `Skeleton`, `EmptyState`, `ProgressBar`, `ErrorBoundary`, `PanelErrorBoundary` | The loading, empty, progress and failed states |
 | `BaseModal`, `ConfirmDialog`, `AddTargetModal`, `FitsHeaderModal`, `IngestFramesModal` | Dialogs |
 | `ToastProvider`, `CurrentTargetAnnouncer` | Short messages on screen and for screen readers |

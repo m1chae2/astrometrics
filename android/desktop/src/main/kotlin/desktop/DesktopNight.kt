@@ -251,6 +251,9 @@ interface DesktopNight {
     /** Stops taking pictures now, and parks the telescope if [park] is true. */
     fun stop(park: Boolean)
 
+    /** Stops, parks and holds the night's missing darks, which Resume then takes. */
+    fun takeDarks()
+
     /** Takes the observations in this order. One that is not named keeps its place behind them. */
     fun reorder(ids: List<String>)
 }

@@ -80,7 +80,7 @@ from simulator.frame_source import FrameSource
 from simulator.goto_scatter import GotoScatter, GotoScatterSettings
 from simulator.guide_log_replay import ReplayItem, load_replay_items, render_line, replay
 from simulator.mount_driver import POLLING_MS, REAL_MOUNT, connection_settings
-from simulator.mount_pointing import MountPointing
+from simulator.mount_pointing import SMALLEST_STEP_COUNT, MountPointing
 from simulator.trouble import Trouble
 
 #: The devices of the INDI simulators besides the mount.
@@ -93,9 +93,6 @@ FOCUS_SIMULATION_PROPERTY = "SIM_FOCUSING"
 #: INDI's telescope simulator, the mount when the real one's driver
 #: (`simulator.mount_driver`) is not used.
 MOUNT = "Telescope Simulator"
-#: The real mount counts its steps from the middle of 24 bits. A smaller count
-#: than this is not a real one.
-SMALLEST_STEP_COUNT = 1_000_000.0
 #: The site used when the world's settings give none: latitude and longitude
 #: in degrees (east positive) and elevation in meters. A made-up example
 #: site.
@@ -437,7 +434,7 @@ class ExposureDriver:
         mount (`simulator.mount_driver`). Default: INDI's telescope simulator
         does.
     trouble : `~simulator.trouble.Trouble`, optional
-        The faults of the real telescope that are on. Default: none.
+        How the mount misbehaves. Default: as the real one does (its play).
     """
 
     def __init__(

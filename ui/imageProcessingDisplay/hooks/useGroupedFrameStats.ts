@@ -1,7 +1,7 @@
 /**
  * @file useGroupedFrameStats.ts
  * @description Reads the selected target's light frames grouped by gain, filter and exposure, for the
- * stacking panel and the calibration line. Both use this hook, so they share one kept answer. The answer
+ * stacking job. Every user of this hook shares one kept answer. The answer
  * is kept for each target (see `targetReadQueryPolicy.ts`), so showing the display again or going back to
  * a target already opened does not ask the backend again. New frames or a restack of this target mark the
  * kept answer old, and it is read again; other targets keep theirs. Requests that run at the same time

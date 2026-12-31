@@ -36,7 +36,6 @@ export interface UseImageProcessingResult {
     activeJobId: string | null;
     onSelectJob: (job: ProcessingJob) => void;
     targetActiveJobs: ProcessingJob[];
-    openSiril: () => Promise<void>;
 }
 
 /**
@@ -78,7 +77,6 @@ export function useImageProcessing(
         loadingHistory: stacking.loadingHistory,
         activeJobId: stacking.activeJobId,
         onSelectJob: stacking.onSelectJob,
-        targetActiveJobs: stacking.targetActiveJobs,
-        openSiril: stacking.openSiril
+        targetActiveJobs: stacking.targetActiveJobs
     };
 }

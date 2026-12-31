@@ -65,7 +65,7 @@ from wayfindinglib.shared.frame_sharing import normalize_filter
 
 if TYPE_CHECKING:
     from astrometricslib import StellarObject, Target
-    from wayfindinglib.drivers.interfaces.camera_driver import CameraPicture
+    from wayfindinglib.drivers.interfaces.camera_driver import CameraCooling, CameraPicture
     from wayfindinglib.models.equipment_and_site.enclosure import EnclosureState
     from wayfindinglib.models.policy.safety import SafetyAssessment, SensorReadings
     from wayfindinglib.observatory.control.context import ControlContext
@@ -213,7 +213,6 @@ def mount_status(context: ControlContext) -> MountControlStatus:
         connection_status=mount.connection_status,
         target_name=mount.target_name,
         pier_side=mount.pier_side,
-        parked=mount.parked,
         track_mode=mount.track_mode,
     )
 
@@ -1086,6 +1085,109 @@ def stop_capture(context: ControlContext) -> None:
     stop_own_capture(context)
 
 
+def check_camera_cooling_command(context: ControlContext) -> None:
+    """Refuse a command of a camera's cooling while the app only watches.
+
+    The cooling belongs to no capability, like the cooler settings of
+    `set_device_property`: any capability that is `AUTHORITATIVE` allows it.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the delegation policy.
+
+    Notes
+    -----
+    Raises `PermissionDeniedError` in monitor mode.
+    """
+    _require_not_monitor_mode(context)
+
+
+def camera_cooling(context: ControlContext, device: str | None = None) -> CameraCooling | None:
+    """Read the cooling of the cooled camera. A read.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the camera driver.
+    device : `str`, optional
+        The camera. `None` picks the main cooled camera.
+
+    Returns
+    -------
+    cooling : `CameraCooling` or `None`
+        `None` when there is no cooled camera.
+    """
+    return _run_sync(context.camera_driver.read_cooling(device))
+
+
+def set_camera_temperature(context: ControlContext, device: str, temperature_c: float) -> None:
+    """Set the temperature a camera's cooler holds.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the camera driver and the policy.
+    device : `str`
+        The camera.
+    temperature_c : `float`
+        In degrees Celsius.
+
+    Notes
+    -----
+    Raises `PermissionDeniedError` in monitor mode and `HardwareError` if the
+    camera does not take it.
+    """
+    check_camera_cooling_command(context)
+    _require_accepted(
+        _run_sync(context.camera_driver.set_temperature(device, temperature_c)), "set temperature"
+    )
+
+
+def set_camera_ramp_slope(context: ControlContext, device: str, slope_c_per_min: float) -> None:
+    """Set how fast a camera's driver may change its temperature.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the camera driver and the policy.
+    device : `str`
+        The camera.
+    slope_c_per_min : `float`
+        Degrees Celsius per minute; 0 is as fast as possible.
+
+    Notes
+    -----
+    Raises `PermissionDeniedError` in monitor mode and `HardwareError` if the
+    camera does not take it.
+    """
+    check_camera_cooling_command(context)
+    _require_accepted(
+        _run_sync(context.camera_driver.set_ramp_slope(device, slope_c_per_min)), "temperature ramp"
+    )
+
+
+def set_camera_cooler(context: ControlContext, device: str, on: bool) -> None:
+    """Switch a camera's cooler on or off.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the camera driver and the policy.
+    device : `str`
+        The camera.
+    on : `bool`
+        `True` to switch it on.
+
+    Notes
+    -----
+    Raises `PermissionDeniedError` in monitor mode and `HardwareError` if the
+    camera does not take it.
+    """
+    check_camera_cooling_command(context)
+    _require_accepted(_run_sync(context.camera_driver.set_cooler(device, on)), "cooler")
+
+
 def guide_expose(context: ControlContext, exposure_s: float, gain: float | None = None) -> Any:
     """Take one exposure with the guide camera.
 
@@ -1380,5 +1482,7 @@ def set_device_property(
         raise ConfigurationError(
             "The active mount does not use INDI, so it has no INDI properties.", report="status"
         )
+    # A new temperature or a cooler switch ends a warm-up before it is sent.
+    context.camera_warm_up.before_device_write(context, device_name, property_name, value, element)
     if not diagnostics.set_property(device_name, property_name, value, element):
         raise NotFoundError(f"No element {element!r} of {property_name!r} on INDI device {device_name!r}.")

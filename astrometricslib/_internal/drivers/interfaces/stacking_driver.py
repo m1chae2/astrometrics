@@ -24,8 +24,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from typing import Any
 
-from astrometricslib.foundation.errors import ProcessingError
-
 PUT_BACK_NOTES_KEY = "put_back_notes"
 """The key in a run's diagnostics that lists what a check found on frames a
 person put back, or what was changed so that they are used."""
@@ -153,24 +151,6 @@ class StackingDriver(ABC):
         version : `str` or `None`
             The version, or `None` when it cannot be found.
         """
-
-    def open_in_viewer(self, file_path: str) -> None:
-        """Open a file in the program's own window, so a person can inspect it.
-
-        A driver for a program with no window keeps this default, which
-        refuses.
-
-        Parameters
-        ----------
-        file_path : `str`
-            The FITS file to show. An empty string opens the program alone.
-
-        Raises
-        ------
-        ProcessingError
-            If the program has no window to open.
-        """
-        raise ProcessingError(f"{self.name} has no window to open {file_path!r} in.")
 
     def stop_running_programs(self) -> None:
         """Stop every program of this kind that is still running.

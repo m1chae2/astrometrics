@@ -47,7 +47,7 @@ export const PLAN_QUERY_KEY_PREFIX = ['plan'] as const;
 export const qualityQueryKeys = {
     /**
      * The key of a `target:get_frame_statuses` call. It sits with the quality keys
-     * because a frame is "flagged" from its stored star numbers. It names only the target:
+     * because a status goes with the stored measurements of the frames. It names only the target:
      * `invalidateTargetReads` (in `targetReadQueryKeys.ts`) marks it old when that target's data changes.
      * @param targetId The target whose frames are listed.
      * @return The key, with `target_id` so a measurement of that target refreshes it.

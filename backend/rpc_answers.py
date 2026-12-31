@@ -314,7 +314,6 @@ class TelescopeStatus(TypedDict):
     humidity: NotRequired[str | None]
     tracking_status: str
     connection_status: str
-    parked: NotRequired[bool | None]
     track_mode: NotRequired[str | None]
     pier_side: NotRequired[str | None]
     target_name: NotRequired[str | None]
@@ -544,6 +543,9 @@ class StackingStart(TypedDict):
     job_id: str
     expected_output: str
     log_file: str
+    spectra_job_id: NotRequired[str]
+    """The job of the spectra, when the Luminance is stacked first in
+    ``job_id``."""
 
 
 class CancelProcessingResult(TypedDict):

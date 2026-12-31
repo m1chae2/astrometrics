@@ -139,9 +139,8 @@ class Drivers:
 def get_stacking_driver() -> StackingDriver:
     """Give the built-in stacking program's driver (Siril).
 
-    The backend uses it for the two things a desktop app does with the
-    stacking program that are not a pipeline run: open a stack in Siril's
-    window (``open_in_viewer(path)``) and stop every Siril this program
+    The backend uses it for the one thing a desktop app does with the
+    stacking program that is not a pipeline run: stop every Siril this program
     started when the app stops (``stop_running_programs()``).
 
     Returns

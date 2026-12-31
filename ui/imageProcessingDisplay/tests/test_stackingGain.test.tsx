@@ -1,210 +1,148 @@
 /**
  * @file test_stackingGain.test.tsx
- * @description Tests of "Do more frames help?": the sentence and chart of a stack, a stack with a reason
- * or with nothing to show, the Measure button's job from start to end, cancel and failure, and what the
- * chart draws.
+ * @description Tests of "Signal and exposure": the chart of a stack under its heading, a stack with a reason
+ * or with nothing to show, and what the chart draws: the curve, the level line of the most possible, the two
+ * marks and where their names go.
  */
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StackingGainSection } from '../components/StackingGainSection';
 import { buildGainLayout, buildGainTraces } from '../components/StackingGainPlot';
-import { announceJobEnded } from '../../common/services/imaging/followJob';
 import type { StackingGain, StackingGainChart } from '../../common/types/backendTypes';
 
 const callBackendMock = vi.fn();
-// A plain function throws the failure, because vitest 5 fails a test whose mock returns a rejected promise.
-const failure = { error: null as Error | null };
 vi.mock('../../common/services/backendApi', () => ({
-    callBackend: async (method: string, ...args: unknown[]) => {
-        if (method === 'processing:measure_stacking_gain' && failure.error) throw failure.error;
-        return callBackendMock(method, ...args);
-    },
+    callBackend: (...args: unknown[]) => callBackendMock(...args),
 }));
 vi.mock('../../common/components/plotting/BasePlot', () => ({
-    BasePlot: (props: { data: Array<{ name?: string }> }) => (
-        <div data-testid="base-plot">{props.data.map((trace) => trace.name).join('|')}</div>
+    BasePlot: (props: { layout: { annotations: { text: string }[] } }) => (
+        <div data-testid="base-plot">{props.layout.annotations.map((note) => note.text).join('|')}</div>
     ),
 }));
 
-const PATH = '/stacks/M31_stack.fits';
+const PATH = '/stacks/M1_stack.fits';
 
-/** A chart with every line: today at 94 frames, worth it at 146. */
+/** A chart with a limit: today at 16 frames, the target at 22. */
 const chart: StackingGainChart = {
-    x_label: 'Frames stacked (120 s each)',
-    y_label: 'Signal/noise (today = 1)',
-    x_max: 235,
-    ideal_label: 'Ideal: all noise averages away',
-    forecast_label: 'Forecast',
-    measured_label: 'Measured',
-    now_label: 'Now',
-    worth_it_label: 'Worth it',
-    now: { frames: 94, signal_to_noise: 1 },
-    worth_it: { frames: 146, signal_to_noise: 1.14 },
-    ideal: [{ frames: 0, signal_to_noise: 0 }, { frames: 235, signal_to_noise: 1.98 }],
-    forecast: [{ frames: 94, signal_to_noise: 1 }, { frames: 235, signal_to_noise: 1.27 }],
-    measured: [{ frames: 47, signal_to_noise: 0.76 }, { frames: 94, signal_to_noise: 1, error: 0.03 }],
+    x_label: 'Frames stacked (300 s each)',
+    y_label: 'Share of the most possible',
+    y_suffix: '%',
+    x_max: 40,
+    most_possible: 100,
+    most_possible_label: 'Most possible',
+    curve_label: '',
+    now_label: 'Now 83%',
+    exposure_target_label: 'Target 86%',
+    now: { frames: 16, signal_to_noise: 82.5 },
+    exposure_target: { frames: 22, signal_to_noise: 85.9 },
+    forecast: [{ frames: 1, signal_to_noise: 40 }, { frames: 16, signal_to_noise: 82.5 }, { frames: 40, signal_to_noise: 92 }],
 };
 
-/** An answer of the backend. */
-const answer = (changes: Partial<StackingGain> = {}): StackingGain => ({
-    target_id: 'M 31',
-    stack_path: PATH,
-    sentence: 'One more hour makes faint stars 9% clearer. About 1.5 h more is worth it.',
-    chart: { ...chart, measured: [] },
-    can_measure: true,
-    running_job_id: null,
-    notes: [],
-    ...changes,
-});
+/** A chart with no limit: the axis counts in today's stack. */
+const open: StackingGainChart = {
+    ...chart,
+    y_label: 'Signal/noise (today = 1)',
+    y_suffix: '',
+    x_max: 136,
+    most_possible: null,
+    most_possible_label: '',
+    curve_label: 'At best',
+    now_label: 'Now',
+    exposure_target_label: 'Target',
+    now: { frames: 6, signal_to_noise: 1 },
+    exposure_target: { frames: 118, signal_to_noise: 4.4 },
+    forecast: [{ frames: 1, signal_to_noise: 0.4 }, { frames: 6, signal_to_noise: 1 }, { frames: 136, signal_to_noise: 4.8 }],
+};
 
-/** A job's record, as the job history read gives it. */
-const jobRecord = (status: string, message: string | null = null) => ({
-    id: 'j1', target_id: 'M 31', job_type: 'diagnostics', status, message, progress_done: 0, progress_total: 100,
-});
-
-/** Answers the gain read with `gains` in turn, the last one again and again, and the job read as running. */
-function answerWith(...gains: StackingGain[]) {
-    let read = 0;
-    callBackendMock.mockImplementation(async (method: string) => {
-        if (method === 'processing:stacking_gain') return gains[Math.min(read++, gains.length - 1)];
-        if (method === 'processing:measure_stacking_gain') return { status: 'running', job_id: 'j1', result: null };
-        if (method === 'jobs:query') return { detail: 'full', job: jobRecord('running') };
-        return { status: 'cancelled', message: null };
-    });
-}
+/** Where a name is written: the end of it that lies on its mark's line. */
+const side = (layout: Record<string, any>, text: string): string =>
+    layout.annotations.find((note: { text: string }) => note.text === text).xanchor;
 
 /** Renders the block in a fresh client. */
 const renderSection = (stackPath: string = PATH) => render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <StackingGainSection targetId="M 31" stackPath={stackPath} />
+        <StackingGainSection targetId="M 1" stackPath={stackPath} />
     </QueryClientProvider>
 );
 
-/** How many times a method was called. */
-const count = (method: string) => callBackendMock.mock.calls.filter((call) => call[0] === method).length;
-
-beforeEach(() => {
-    callBackendMock.mockReset();
-    failure.error = null;
+/** An answer of the backend. */
+const answer = (changes: Partial<StackingGain> = {}): StackingGain => ({
+    target_id: 'M 1', stack_path: PATH, reason: '', chart, ...changes,
 });
 
-describe('StackingGainSection', () => {
-    it('shows the sentence above the chart of the stack on screen', async () => {
-        answerWith(answer());
-        renderSection();
-        expect(await screen.findByText(/About 1.5 h more is worth it/)).toBeInTheDocument();
-        expect(screen.getByTestId('base-plot')).toBeInTheDocument();
-        expect(callBackendMock).toHaveBeenCalledWith(
-            'processing:stacking_gain', { target_id: 'M 31', stack_path: PATH }, { silent: true });
-        expect(screen.getByRole('button', { name: 'Measure' })).toBeInTheDocument();
-    });
+beforeEach(() => callBackendMock.mockReset());
 
-    it('says below the chart when the measurement shows less than the forecast', async () => {
-        const less = 'The measurement shows less gain from more frames than the forecast.';
-        answerWith(answer({ chart, can_measure: false, measured_sentence: less }));
+describe('StackingGainSection', () => {
+    it('shows only its heading and the chart of the stack on screen', async () => {
+        callBackendMock.mockResolvedValue(answer());
         renderSection();
-        expect(await screen.findByText(less)).toBeInTheDocument();
-        expect(screen.getByTestId('base-plot').compareDocumentPosition(screen.getByText(less)))
-            .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(await screen.findByTestId('base-plot')).toBeInTheDocument();
+        expect(screen.getByText('Signal and exposure')).toBeInTheDocument();
+        expect(screen.getByTestId('stacking-gain').querySelector('p')).toBeNull();
+        expect(screen.queryByRole('button')).toBeNull();
+        expect(callBackendMock).toHaveBeenCalledWith(
+            'processing:stacking_gain', { target_id: 'M 1', stack_path: PATH }, { silent: true });
     });
 
     it('gives the reason in one sentence when there is no chart', async () => {
-        answerWith(answer({ sentence: 'The exposure time of this stack is not known.', chart: null, can_measure: false }));
+        callBackendMock.mockResolvedValue(answer({ reason: 'The exposure time of this stack is not known.', chart: null }));
         renderSection();
         expect(await screen.findByText('The exposure time of this stack is not known.')).toBeInTheDocument();
         expect(screen.queryByTestId('base-plot')).toBeNull();
-        expect(screen.queryByRole('button')).toBeNull();
     });
 
     it('shows nothing for a color or spectral stack, or with no image stack', async () => {
-        answerWith(answer({ sentence: '', chart: null, can_measure: false }));
+        callBackendMock.mockResolvedValue(answer({ chart: null }));
         const { container } = renderSection();
-        await waitFor(() => expect(count('processing:stacking_gain')).toBe(1));
+        await waitFor(() => expect(callBackendMock).toHaveBeenCalledTimes(1));
         expect(container).toBeEmptyDOMElement();
         expect(renderSection('').container).toBeEmptyDOMElement();
-        expect(count('processing:stacking_gain')).toBe(1);
-    });
-
-    it('follows the measurement to its end and then reads the curve', async () => {
-        answerWith(answer(), answer({ running_job_id: 'j1', can_measure: false }), answer({ chart, can_measure: false }));
-        renderSection();
-        fireEvent.click(await screen.findByRole('button', { name: 'Measure' }));
-        expect(await screen.findByRole('button', { name: 'Measuring…' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-        expect(callBackendMock).toHaveBeenCalledWith(
-            'processing:measure_stacking_gain', { target_id: 'M 31', stack_path: PATH }, { silent: true });
-
-        act(() => announceJobEnded(jobRecord('completed') as never));
-
-        await waitFor(() => expect(screen.queryByRole('button', { name: 'Measuring…' })).toBeNull());
-        expect(await screen.findByTestId('base-plot')).toHaveTextContent('Measured');
-        expect(screen.queryByRole('button', { name: 'Measure' })).toBeNull();
-        expect(screen.queryByRole('alert')).toBeNull();
-    });
-
-    it('cancels only the measurement of this job', async () => {
-        answerWith(answer({ running_job_id: 'j1', can_measure: false }));
-        renderSection();
-        fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
-        await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
-            'processing:cancel', { target_id: 'M 31', job_id: 'j1' }));
-    });
-
-    it('says why a measurement failed', async () => {
-        answerWith(answer({ running_job_id: 'j1', can_measure: false }), answer());
-        renderSection();
-        await screen.findByRole('button', { name: 'Cancel' });
-        act(() => announceJobEnded(jobRecord('failed', 'Too little to measure in this field.') as never));
-        expect((await screen.findByRole('alert')).textContent).toContain('Too little to measure in this field.');
-    });
-
-    it('says why a measurement could not start', async () => {
-        answerWith(answer());
-        failure.error = new Error('This stack cannot be measured.');
-        renderSection();
-        fireEvent.click(await screen.findByRole('button', { name: 'Measure' }));
-        expect((await screen.findByRole('alert')).textContent).toContain('This stack cannot be measured.');
+        expect(callBackendMock).toHaveBeenCalledTimes(1);
     });
 });
 
 describe('the chart', () => {
-    it('draws the ideal, forecast and measured lines and the two marks', () => {
+    it('draws one curve, the level of the most possible and the two marks, with no legend', () => {
         const traces = buildGainTraces(chart);
-        expect(traces.map((trace) => trace.name)).toEqual(
-            ['Ideal: all noise averages away', 'Forecast', 'Measured', 'Now', 'Worth it']);
-        // The ideal line is named on the chart, so the legend holds only the other two lines.
-        expect(traces.filter((trace) => trace.showlegend !== false).map((trace) => trace.name))
-            .toEqual(['Forecast', 'Measured']);
-        expect(traces[2].error_y?.array).toEqual([0, 0.03]);
+        expect(traces.map((trace) => trace.name)).toEqual([undefined, 'Now 83%', 'Target 86%']);
         const layout = buildGainLayout(chart);
-        expect(layout.annotations.map((note: { text: string }) => note.text))
-            .toEqual(['Ideal: all noise averages away', 'Now', 'Worth it']);
+        expect(layout.showlegend).toBe(false);
         expect(layout.hovermode).toBe(false);
+        expect(layout.yaxis.ticksuffix).toBe('%');
+        expect(layout.yaxis.range[1]).toBeCloseTo(114);
+        expect(layout.shapes[0]).toMatchObject({ xref: 'paper', y0: 100, y1: 100 });
+        expect(layout.annotations.map((note: { text: string }) => note.text))
+            .toEqual(['Most possible', 'Now 83%', 'Target 86%']);
     });
 
-    it('writes "Worth it" left of its line near the right edge, so it is not cut off', () => {
-        const near = buildGainLayout({ ...chart, worth_it: { frames: 220, signal_to_noise: 1.2 } });
-        const far = buildGainLayout(chart);
-        const side = (layout: Record<string, any>) =>
-            layout.annotations.find((note: { text: string }) => note.text === 'Worth it').xanchor;
-        expect([side(near), side(far)]).toEqual(['right', 'left']);
+    it('draws no level line without a limit, and says "At best" on the curve', () => {
+        const layout = buildGainLayout(open);
+        expect(layout.shapes).toHaveLength(2);
+        expect(layout.yaxis.range[1]).toBeCloseTo(4.8 * 1.06);
+        expect(layout.annotations.map((note: { text: string }) => note.text)).toEqual(['At best', 'Now', 'Target']);
     });
 
-    it('writes the two names away from each other when the point is already passed', () => {
-        const side = (layout: Record<string, any>, text: string) =>
-            layout.annotations.find((note: { text: string }) => note.text === text).xanchor;
-        const passed = buildGainLayout({ ...chart, worth_it: { frames: 70, signal_to_noise: 0.9 } });
-        expect([side(passed, 'Worth it'), side(passed, 'Now')]).toEqual(['right', 'left']);
-        // Near the left edge "Worth it" is written to the right of its line, so it is not cut off.
-        const early = buildGainLayout({ ...chart, worth_it: { frames: 20, signal_to_noise: 0.5 } });
-        expect(side(early, 'Worth it')).toBe('left');
+    it('writes the two names away from each other, however close the marks are', () => {
+        const equal = buildGainLayout({ ...chart, exposure_target: { frames: 16, signal_to_noise: 82.5 } });
+        expect([side(equal, 'Now 83%'), side(equal, 'Target 86%')]).toEqual(['right', 'left']);
+        const passed = buildGainLayout({ ...chart, exposure_target: { frames: 13, signal_to_noise: 80 } });
+        expect([side(passed, 'Now 83%'), side(passed, 'Target 86%')]).toEqual(['left', 'right']);
     });
 
-    it('leaves out the marks and lines the backend did not send', () => {
-        const bare = { ...chart, worth_it: null, ideal: [], measured: [] };
-        expect(buildGainTraces(bare).map((trace) => trace.name)).toEqual(['Forecast', 'Now']);
-        expect(buildGainLayout(bare).shapes).toHaveLength(1);
+    it('turns a name away from an edge it would be cut off at', () => {
+        // Today is near the left edge and the target near the right one.
+        const far = buildGainLayout(open);
+        expect([side(far, 'Now'), side(far, 'Target')]).toEqual(['left', 'right']);
+        // A passed target near the left edge is written to the right of its line.
+        const early = buildGainLayout({ ...chart, exposure_target: { frames: 4, signal_to_noise: 60 } });
+        expect(side(early, 'Target 86%')).toBe('left');
+    });
+
+    it('leaves out the target mark when there is none', () => {
+        const bare = { ...chart, exposure_target: null };
+        expect(buildGainTraces(bare)).toHaveLength(2);
+        expect(buildGainLayout(bare).shapes).toHaveLength(2);
     });
 });

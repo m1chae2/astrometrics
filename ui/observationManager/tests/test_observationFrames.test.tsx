@@ -14,7 +14,7 @@ const backend = vi.hoisted(() => ({ files: [] as Record<string, unknown>[] }));
 vi.mock('../../common/services/backendApi', () => ({
     callBackend: (method: string) => Promise.resolve(method === 'target:get_files'
         ? { files: backend.files }
-        : { frames: [{ path: '/2', name: 'b_002.fits', state: 'flagged' }], stacked_at: null }),
+        : { frames: [{ path: '/2', name: 'b_002.fits', state: 'left_out' }], stacked_at: null }),
 }));
 
 /** Writes a time of the night as the file list does: local, in whole seconds. */
@@ -49,7 +49,7 @@ describe('ObservationFrames', () => {
         ];
         show();
         await waitFor(() => expect(names()).toEqual(['b_002.fits', 'b_001.fits']));
-        expect(await screen.findByText('Flagged')).toBeInTheDocument();
+        expect(await screen.findByText('Left out')).toBeInTheDocument();
         await userEvent.click(screen.getByRole('columnheader', { name: /Filename/ }));
         expect(names()).toEqual(['b_001.fits', 'b_002.fits']);
     });

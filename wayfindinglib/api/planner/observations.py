@@ -196,6 +196,12 @@ class PlannerObservations:
             plan of a suggestion accepts it. ``notes``. ``status``:
             ``"planned"`` accepts a suggestion, ``"dismissed"`` hides it
             until its evidence changes, and ``"suggested"`` brings it back.
+            ``"complete"`` marks an observation on a night's schedule finished
+            with the pictures it has: no run takes another picture of it, and
+            its darks are still taken. It is the one change allowed while a
+            session runs; a night the telescope already holds is not changed
+            by it (`~wayfindinglib.Observatory.skip` ends the target being
+            taken).
 
         Returns
         -------

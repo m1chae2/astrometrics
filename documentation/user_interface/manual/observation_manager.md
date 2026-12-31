@@ -13,7 +13,7 @@ The Observation Manager plans a night of imaging, starts it and shows how it goe
 
 ## 1. Plan the targets
 
-The Observations tab lists the targets the app picked first, then your own. A *suggestion* is a target whose image would gain from more time, with the exposures to take. It asks for the time until one more hour would make faint stars less than 5% clearer, at most 3 hours and what fits in the night. It has the chip Suggested, and keeps it after you accept or change it.
+The Observations tab lists the targets the app picked first, then your own. A *suggestion* is a target whose image would gain from more time, with the exposures to take. It asks for the time to the exposure target, where one more hour would make faint stars less than 5% clearer, at most 3 hours and what fits in the night. It has the chip Suggested, and keeps it after you accept or change it.
 
 1. Look for a target in the list. Each row says when tonight the target can be observed, such as All night, Until 8:04 PM or Not tonight, and how long its exposures take. The arrow shows the exposures.
 2. For a target that is not listed, click Add Target and type its name. Pick it from the list, or choose the entry marked New to look it up and add it. If the name cannot be found, the box asks for its sky coordinates, RA and Dec.
@@ -73,14 +73,18 @@ Without a weather sensor, the app does not know the weather, so watch the sky yo
 :::
 
 1. Open KStars on the telescope computer. The app hands the plan to Ekos, the part of KStars that runs the telescope.
-2. Click Start. If KStars is not open, nothing starts and a message says so. If the Sun is up, the app asks first.
+2. Click Start. If KStars is not open, nothing starts and a message says so. If the Sun is up, the app asks first. Start also connects PHD2, the guiding program, to the guide camera and the mount if it is not. If there is nothing left to take, a message says why.
 3. Follow the highlighted card. Its chip says what the telescope is doing, such as Slewing (moving to the target), Aligning, Starting guiding or Taking pictures. The card also counts the frames and shows the time left. The title bar says when the night will be done.
 
 The telescope computer works through the schedule by itself, so it keeps going if the connection drops. While a session runs or is paused, tonight's plan cannot change.
 
-**Pause, skip or end.** Use Pause, Next target, Stop and Park in the title bar ([Buttons](#buttons)). After Stop, the telescope keeps following the sky. Click Park when you want it at rest.
+When full darkness ends, the telescope stops and parks by itself, also with this computer switched off. A picture that ends within a minute may still finish. What was not taken stays planned, and darks then wait for you. A session you start by day runs on.
 
-**Check the frames.** Last Image shows the newest frame. Image Quality judges it, and a value in yellow is off. A card also counts frames with a problem and names it, such as 2 clouded, 1 stretched. Click the count to open the pictures, with those first. Until a stack judges a picture, its Status column says Clouded, Stretched, Out of focus or Drifting.
+A session never asks you to turn the camera. Astrometrics turns off the Ekos setting Automatic and Manual Rotator Control, which would otherwise stop the session after each alignment.
+
+**Pause, skip or end.** Use Pause, Next target, Stop and Park in the title bar ([Buttons](#buttons)). After Stop, the telescope keeps following the sky. Click Park when you want it at rest. While darks of tonight are missing, the question after Stop also offers Stop and Take Darks: the telescope parks and waits for you to take them, as in the next step. A target that has pictures can be finished with the ✕ on its card. It takes no more pictures, and its darks are still taken.
+
+**Check the frames.** Last Image shows the newest frame of tonight, and nothing before the first one. Image Quality judges it, and a value in yellow is off. A card also counts frames with a problem and names it, such as 2 clouded, 1 stretched. Click the count to open the pictures, with those first. Until a stack judges a picture, its Status column says Clouded, Stretched, Out of focus or Drifting.
 
 **Check the weather.** The Weather panel shows the clouds from sunset to sunrise. Dark blue is a clear hour, gray is a cloudy one, and a hatched part has no forecast. A thin red line marks the present time, and an outline marks the time of the selected target. Below it, a bar shows when the Moon is up. If moonlight is likely to spoil the selected target, the text gives its distance from the Moon.
 
@@ -138,9 +142,10 @@ A card shows one chip at a time, the most important one. A row in the list can s
 | Pause | Holds the session after the current frame. It works only while frames are taken |
 | Next target | Ends the current target for tonight, after you confirm. After the last target, the telescope parks |
 | Stop | Ends the session and the current frame at once, after you confirm. The telescope keeps following the sky. Frames not yet taken stay planned |
+| Stop and Take Darks | In the question after Stop, while darks are missing. Parks the telescope and holds the darks for you |
 | Park | Ends the session and parks the telescope, its rest position, without asking. If parking is not safe, the telescope stops where it is |
 | Add Darks | Plans dark frames for tonight, with or without a target |
-| ✕ on a card | Moves the target back to Observations, after you confirm |
+| ✕ on a card | Moves a target without pictures back to Observations, after you confirm. Finishes a target that has pictures, and asks first only while it is being taken. During a session, only that target can be finished |
 | ✕ on the Darks card | Takes all dark frames out of tonight, after you confirm |
 | ✕ on a row | Deletes your plan, after you confirm. On a suggestion, it hides the suggestion until the stack of the target changes |
 | Test Image | Takes one frame of the selected target with the values in the Image Planner |

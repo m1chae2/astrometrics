@@ -161,7 +161,7 @@ describe('Camera panel', () => {
         expect(await screen.findByText('1234')).toBeTruthy();
         expect(screen.queryByTestId('command-gate')).toBeNull();
         expect((screen.getByRole('button', { name: 'Refocus' }) as HTMLButtonElement).disabled).toBe(false);
-        // Not built yet, so it is off even while commands are allowed.
+        // No cooled camera here, so there is nothing to warm.
         expect((screen.getByRole('button', { name: 'Warm Up' }) as HTMLButtonElement).disabled).toBe(true);
     });
 

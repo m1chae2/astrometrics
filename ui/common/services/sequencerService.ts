@@ -60,6 +60,21 @@ export async function skipImagingTarget(targetId?: string | null): Promise<void>
 }
 
 /**
+ * Ends the session, parks and holds tonight's missing darks, which Resume takes.
+ */
+export async function takeSessionDarks(): Promise<void> {
+    await callBackend('sequencer:take_darks', {});
+}
+
+/**
+ * Marks an observation of tonight finished. The one being taken is ended first.
+ * @param observationId The observation.
+ */
+export async function finishObservation(observationId: string): Promise<void> {
+    await callBackend('sequencer:finish', { observation_id: observationId });
+}
+
+/**
  * Ends the session now. What was not taken stays planned.
  * @param park Whether to stop guiding and park the telescope too.
  */

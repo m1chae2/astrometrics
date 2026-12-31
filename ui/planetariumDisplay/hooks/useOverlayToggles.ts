@@ -24,7 +24,6 @@ export const DEFAULT_OVERLAY_TOGGLES = {
   showMyStars: true,
   showConstellations: true,
   showTelescope: true,
-  showSyncMarkers: false,
 } as const;
 
 /**
@@ -55,9 +54,6 @@ export interface OverlayToggles {
   /** Show telescope pointing crosshair overlay. */
   showTelescope: boolean;
   setShowTelescope: (value: boolean) => void;
-  /** Mark where the chosen night pointed the telescope. Off until chosen. */
-  showSyncMarkers: boolean;
-  setShowSyncMarkers: (value: boolean) => void;
 }
 
 /**
@@ -79,7 +75,6 @@ export const useOverlayToggles = (): OverlayToggles => {
   const [showMyStars, setShowMyStars] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showMyStars);
   const [showConstellations, setShowConstellations] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showConstellations);
   const [showTelescope, setShowTelescope] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showTelescope);
-  const [showSyncMarkers, setShowSyncMarkers] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showSyncMarkers);
 
   return {
     showStars, setShowStars,
@@ -90,6 +85,5 @@ export const useOverlayToggles = (): OverlayToggles => {
     showMyStars, setShowMyStars,
     showConstellations, setShowConstellations,
     showTelescope, setShowTelescope,
-    showSyncMarkers, setShowSyncMarkers,
   };
 };

@@ -156,6 +156,11 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "simulator/test/test_launch.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # runs the launcher and a fake backend in list form
 "simulator/steps.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form start of the fit process, always through the supervisor
 "simulator/mount_driver.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "suspicious-xml-etree-import", "suspicious-xml-element-tree-usage"] # list-form call of `ldd` on the installed INDI driver, read only; the XML is what the simulated drivers saved in the simulator's own folder
+"simulator/mount_extras.py" = ["suspicious-xml-etree-import", "suspicious-xml-element-tree-usage"] # reads what the world's own INDI server sends its driver on standard input
+"simulator/test/test_mount_play_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form indi_setprop calls on 127.0.0.1 only
+"simulator/test/test_mount_extras.py" = ["suspicious-xml-etree-import", "suspicious-xml-element-tree-usage"] # reads what the driver under test just wrote
+"simulator/camera_cooler.py" = ["suspicious-xml-etree-import", "suspicious-xml-element-tree-usage"] # reads what the world's own INDI server sends its driver on standard input
+"simulator/test/test_camera_cooler.py" = ["suspicious-xml-etree-import", "suspicious-xml-element-tree-usage", "subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # reads what the driver under test wrote; starts indiserver with simulators in list form
 "simulator/telescope_ssh.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form call of ssh-keygen for the world's own keys
 "simulator/test/test_telescope_ssh.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "print"] # starts the world's ssh server and a private D-Bus in list form, on 127.0.0.1 only; with `-s` it reports the time of a reading
 "simulator/test/telescope_support.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # starts the world's ssh server and a private D-Bus in list form, on 127.0.0.1 only
@@ -235,14 +240,15 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "wayfindinglib/drivers/indi/test/test_enclosure_controller.py" = ["invalid-function-name"] # fake enclosure device/client mocks PyIndi's camelCase interface
 "wayfindinglib/drivers/test/test_indi_reconnect.py" = ["invalid-function-name"] # fake client overrides PyIndi's camelCase interface
 "wayfindinglib/drivers/test/test_indi_property_state.py" = ["invalid-function-name"] # fake properties mock the same PyIndi camelCase interface
+"wayfindinglib/drivers/indi/test/test_camera_cooling.py" = ["invalid-function-name"] # fake INDI session mocks PyIndi's camelCase isServerConnected
 "wayfindinglib/drivers/indi/test/test_switch_controller.py" = ["invalid-function-name"] # fake powerbox device/client mocks PyIndi's camelCase interface
 "wayfindinglib/drivers/indi/test/test_weather_controller.py" = ["invalid-function-name"] # fake powerbox device mocks PyIndi's camelCase getNumber
 
-# Layer rules from .claude/CLAUDE.md section 2 ("Architecture & Unidirectional Layering Rules"),
+# Layer rules from .claude/CLAUDE.md ("Who may use whom") and .claude/rules/libraries.md,
 # checked by `lint-imports`. `ignore_imports` lists the violations that exist today.
 # An entry goes when its code is fixed; the list ends empty.
 
-# Existing violations of the error, logging, and import rules (.claude/CLAUDE.md sections 1
+# Existing violations of the error, logging, and import rules (.claude/CLAUDE.md, sections 1
 # and 2). An entry goes when its code is fixed. Do not add to it.
 ".claude/hooks/guard_destructive.py" = ["print"]
 "astrometricslib/utilities/test/test_parallel_batch.py" = ["print"]

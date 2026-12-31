@@ -14,22 +14,22 @@ This tutorial turns the frames of one target into a single stacked image. A stac
 ## Steps
 
 1. **Target selection.** Choose the target in Image Processing. See [Window](../user_interface/manual/window.md) and [Image Processing](../user_interface/manual/image_processing.md). The File Browser under the viewer lists every frame of the target, with Date, Camera, Filter and Exp (s).
-2. **Frame check.** The app subtracts the dark frames and other calibration frames found in the library, so no separate calibration step exists. On the Data tab of the Frame Analysis panel, read the Calibration chip. Complete means that every group of frames has matching darks, flats and bias. Frames missing means that some do not, and the list below the chip names them. Add any missing frames with the Download Frames dialog before continuing.
+2. **Frame check.** The app subtracts the dark frames and other calibration frames found in the library, so no separate calibration step exists. Before stacking, choose Check Frames in the arrow menu of Stack Frames. It names the darks, flats and bias each exposure group would use. Add any missing frames with the Download Frames dialog before continuing.
 3. **Frame selection.** Leave every box in the File Browser unticked to stack all frames, or tick boxes to stack a chosen set. Right-click a frame with a satellite streak or cosmic ray hits to mark it as an outlier. If the Stack Frames button reads Stacking requires matching cameras, tick the frames of one camera. If it reads Pick one optic to stack, choose one in the Optic picker above the File Browser.
 4. **Stacking.** Click Stack Frames in the Image Controls panel, then click the Analysis tab. Wait until the status box reads Processing Successful. Stacking aligns the frames so each star falls on the same pixel, then combines them. Real stars add up, while random noise averages out and satellite and cosmic ray defects are rejected.
-5. **Stack viewing.** On the Data tab, click View in the Final Stack row. If the image is dark and the button above the viewer reads Linear, click it to switch to the stretched view. A stretch brightens faint detail.
-6. **Stack summary.** Read the summary below the stack's row on the Data tab. It lists the frames used out of those submitted, the frames set aside before stacking with the reason for each, and any warnings. Examples of warnings are wider stars, many rejected pixels and calibration frames that do not match. Further down, Do more frames help? says how much clearer another hour would make faint stars.
+5. **Stack viewing.** On the Data tab of the Frame Analysis panel, click View in the File row. If the image is dark and the button above the viewer reads Linear, click it to switch to the stretched view. A stretch brightens faint detail.
+6. **Stack details.** Read the block on the Data tab. It gives the total exposure and the day of the stack, then a table of the exposure groups: the frames used of each and the darks, flats and bias that fit it. Warnings names what is wrong with the result, such as wide or stretched stars. Further down, Signal and exposure charts how clear faint stars are now and at the exposure target.
 7. **Repeat and preview.** Post Process Target, in the arrow menu of Stack Frames, remakes the image of an existing stack with the current settings. Check Frames, in the same menu, previews which frames stacking would use or set aside without changing anything.
 
 ## Result
 
-The FITS Viewer shows the stack. FITS is the standard file format for astronomy images. Compared with a single frame, the sky background is smoother and fainter stars are visible. The Total Exposure line gives the combined exposure time. A stack with no warnings and few set-aside frames is ready for the next tutorial, [Identifying stars](identifying_stars.md).
+The FITS Viewer shows the stack. FITS is the standard file format for astronomy images. Compared with a single frame, the sky background is smoother and fainter stars are visible. Exposure on the Data tab is the combined exposure time. A stack with no warnings and few set-aside frames is ready for the next tutorial, [Identifying stars](identifying_stars.md).
 
 ## Summary
 
 - A stack combines many frames, so faint detail stands out and noise fades.
 - The app subtracts the matching dark frames, so the library must hold them.
-- The stack summary lists the frames used, the frames set aside and any warnings.
+- The stack details give the exposure, the frames used and the calibration of each group, and any warnings. The File Browser shows the frames set aside.
 
 ## Sections
 

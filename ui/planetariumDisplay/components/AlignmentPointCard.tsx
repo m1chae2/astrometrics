@@ -1,6 +1,6 @@
 /**
  * @module AlignmentPointCard
- * @fileoverview Alignment content for a session point: a section for the object card, or a card of its own.
+ * @fileoverview The alignment section of the object card: how one night tracked that target.
  *
  * Displays:
  * 1. Session summary (time tracked, tracking error, tracking readings, initial slew error, drift)
@@ -10,11 +10,9 @@
  */
 
 import React, { useMemo } from 'react';
-import { PlanetariumSource, ObserverLocation } from '../../common/types/planetariumTypes';
 import { safeParse, formatRA, formatDec } from '../utils/coordinateUtils';
 import { formatDuration } from '../utils/durationFormat';
 import { computeChartMaxBound, computeRingStep } from '../utils/chartScale';
-import { Button } from '../../common/components/Button';
 import { AlignmentAttempt } from '../../common/types/backendTypes';
 import type { PlacedAlignment } from '../../common/types/planetariumTypes';
 
@@ -37,15 +35,6 @@ interface SectionProps {
   heading: boolean;
 }
 
-interface Props {
-  /** The selected alignment source object. */
-  source: PlanetariumSource;
-  /** Observer geographic position for contextual calculations. */
-  observerLocation: ObserverLocation | null;
-  /** Callback to close the card and deselect. */
-  onClose: () => void;
-}
-
 /** Error-magnitude threshold classes matching planetarium-info-card__badge semantics. */
 function errorClassFor(totalError: number): string {
   return totalError <= 30 ? 'planetarium-alignment-chart__value--good'
@@ -54,10 +43,9 @@ function errorClassFor(totalError: number): string {
 }
 
 /**
- * The alignment content of a session point: dispersion target, drift chart and rows.
+ * The alignment content of a session: dispersion target, drift chart and rows.
  *
- * Shown on its own in AlignmentPointCard, or below the object's info in PlanetariumInfoCard
- * when the picked object is the session's target.
+ * Shown below the object's info in PlanetariumInfoCard when the picked object is the session's target.
  *
  * @param {SectionProps} props Component props.
  * @returns {React.ReactElement} The section.
@@ -396,73 +384,5 @@ export const AlignmentSection: React.FC<SectionProps> = ({
         </table>
       </div>
     </>
-  );
-};
-
-/**
- * Floating card for a session alignment point with no matching picked object.
- *
- * It sits in the same column as the object card (`.planetarium-side-stack`), not on its own.
- *
- * @param {Props} props Component props.
- * @returns {React.ReactElement | null} The card, or null when the point has no session.
- */
-export const AlignmentPointCard: React.FC<Props> = ({ source, onClose }) => {
-  const session = source.alignmentSession;
-  if (!session) return null;
-  const attempt = source.alignmentAttempt;
-  const isMultiFrame = session.frame_count > 1;
-  const totalError = isMultiFrame
-    ? session.rms_total_arcsec
-    : (attempt?.pointing_error_arcsec ?? Math.hypot(attempt?.delta_ra_arcsec ?? 0, attempt?.delta_dec_arcsec ?? 0));
-  const statusBadge =
-    totalError > 120.0
-      ? 'planetarium-info-card__badge planetarium-info-card__badge--red'
-      : totalError > 30.0
-      ? 'planetarium-info-card__badge planetarium-info-card__badge--yellow'
-      : 'planetarium-info-card__badge planetarium-info-card__badge--green';
-  const titleText = source.name.replace(/^Sync:\s*/, '');
-
-  return (
-    <div
-      className="planetarium-info-card planetarium-info-card--alignment"
-      role="dialog"
-      aria-label={`Alignment sync info for ${titleText}`}
-    >
-      <div className="planetarium-info-card__header">
-        <div className="planetarium-info-card__avatar-container">
-          <div className="planetarium-info-card__avatar planetarium-info-card__avatar--alignment">
-            <div className="planetarium-info-card__star-dot planetarium-info-card__star-dot--alignment" />
-          </div>
-          <div className="planetarium-info-card__title-group">
-            <h3 className="planetarium-info-card__title planetarium-info-card__title--compact">{titleText}</h3>
-            <div className="planetarium-info-card__subtitle">
-              <span>{isMultiFrame ? `${session.frame_count} tracking readings` : 'Plate Solve Sync'}</span>
-              <span className="planetarium-info-card__divider">&bull;</span>
-              <span className={statusBadge}>{totalError <= 30 ? 'ALIGNED' : 'TRACKING'}</span>
-            </div>
-          </div>
-        </div>
-        <Button
-          variant="ghost"
-          size="square"
-          className="planetarium-info-card__close"
-          onClick={onClose}
-          aria-label="Close panel"
-        >
-          &times;
-        </Button>
-      </div>
-      <AlignmentSection
-        session={session}
-        attempt={attempt}
-        ra={source.ra}
-        dec={source.dec}
-        altitude={source.altitude}
-        azimuth={source.azimuth}
-        showPosition
-        heading={false}
-      />
-    </div>
   );
 };

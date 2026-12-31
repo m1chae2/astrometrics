@@ -1,8 +1,8 @@
 """Pick a typical frame and a reference star to blink a bad frame against.
 
-A person who opens a flagged or set-aside frame wants to see what is wrong with
-it. This module finds what the viewer needs to flip between that frame and a
-normal one at the same star:
+A person who opens a set-aside frame, or any frame they doubt, wants to see
+what is wrong with it. This module finds what the viewer needs to flip between
+that frame and a normal one at the same star:
 
 - The reference star is a bright star, away from its neighbors and below the
   saturation level, near the frame center. It comes from the same star finder
@@ -316,7 +316,7 @@ def choose_blink_pair(
     target_id : `str`
         The target's id, for the stored measurements.
     path : `str`
-        The frame being examined (flagged or set aside).
+        The frame being examined.
     frames : `Sequence` [`FrameRecord`]
         The target's frames that are in the stack.
     clicked : `FrameRecord`, optional

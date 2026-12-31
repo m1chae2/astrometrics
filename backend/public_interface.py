@@ -167,6 +167,7 @@ RPC_METHODS: tuple[str, ...] = (
     "telescope:sync",
     "telescope:is_syncing",
     "telescope:unpark",
+    "telescope:warm_camera",
     "telescope:indi_devices",
     "telescope:indi_properties",
     "telescope:set_indi_property",
@@ -210,7 +211,6 @@ RPC_METHODS: tuple[str, ...] = (
     "ingestion:reindex",
     # Stacking and the job list
     "processing:stack",
-    "processing:siril_open",
     "processing:cancel",
     "processing:status",
     # A target's current stack in one short answer (a read).
@@ -225,12 +225,9 @@ RPC_METHODS: tuple[str, ...] = (
     # why, and the darks, flats and bias each exposure group would use (a read;
     # a background job, because it reads every frame).
     "processing:check_stack",
-    # Whether more frames still help one stack (`target_id`, `stack_path`):
-    # one sentence and a chart, or why there is none (a read). And the job that
-    # measures the curve from the stack's frames; `processing:cancel` with its
-    # job id cancels it.
+    # The signal and exposure chart of one stack (`target_id`, `stack_path`),
+    # or why there is none (a read).
     "processing:stacking_gain",
-    "processing:measure_stacking_gain",
     # The frames the stacker set aside for a target, with the reason (a read).
     "quality:set_aside_frames",
     # A typical frame and a reference star for the viewer's Blink button
@@ -368,6 +365,8 @@ RPC_METHODS: tuple[str, ...] = (
     "sequencer:skip",
     "sequencer:stop",
     "sequencer:status",
+    "sequencer:take_darks",
+    "sequencer:finish",
 )
 
 

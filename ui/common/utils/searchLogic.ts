@@ -7,7 +7,7 @@
 
 /**
  * A file the search can look at. `status` is the File Browser's Status text for the frame, such as
- * "set-aside cloud" or "flagged", so a search can say `status:set-aside`.
+ * "set-aside cloud" or "included", so a search can say `status:set-aside`.
  */
 export interface SearchableFile {
     name?: string;

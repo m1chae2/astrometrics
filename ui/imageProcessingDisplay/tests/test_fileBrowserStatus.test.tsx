@@ -19,7 +19,7 @@ const report: FrameStatusReport = {
     stacked_at: 100,
     frames: [
         { path: '/lib/a.fits', name: 'a.fits', state: 'included' },
-        { path: '/lib/b.fits', name: 'b.fits', state: 'flagged', elongation: 1.25, reason: 'Stacked, but its stars are stretched: elongation 1.25, warning level 1.20, set-aside threshold 1.32.' },
+        { path: '/lib/b.fits', name: 'b.fits', state: 'included', elongation: 1.25 },
         { path: '/lib/c.fits', name: 'c.fits', state: 'not_stacked' },
         { path: '/lib/_excluded/d.fits', name: 'd.fits', state: 'set_aside', kind: 'clouded', reason: '203 stars against a typical 3348', restorable: true },
     ],
@@ -49,10 +49,9 @@ function renderBrowser(overrides: Partial<React.ComponentProps<typeof FileBrowse
 }
 
 describe('File Browser Status column', () => {
-    it('shows a chip for each status, ', () => {
+    it('shows a chip for each status', () => {
         renderBrowser();
-        expect(screen.getAllByText('Included')).toHaveLength(1);
-        expect(screen.getByText('Flagged')).toBeTruthy();
+        expect(screen.getAllByText('Included')).toHaveLength(2);
         expect(screen.getByText('Not stacked yet')).toBeTruthy();
         expect(screen.getByText('Set aside: cloud')).toBeTruthy();
     });
@@ -76,17 +75,17 @@ describe('File Browser Status column', () => {
         expect(onSelectFile).toHaveBeenCalledWith('/lib/_excluded/d.fits');
     });
 
-    it('filters with status:set-aside and status:flagged', () => {
+    it('filters with status:set-aside', () => {
         renderBrowser({ searchTerm: 'status:set-aside' });
         expect(screen.getByText('d.fits')).toBeTruthy();
         expect(screen.queryByText('a.fits')).toBeNull();
     });
 
-    it('filters with status:flagged', () => {
-        renderBrowser({ searchTerm: 'status:flagged' });
+    it('filters with status:included', () => {
+        renderBrowser({ searchTerm: 'status:included' });
         expect(screen.getByText('b.fits')).toBeTruthy();
         expect(screen.queryByText('d.fits')).toBeNull();
-        expect(screen.queryByText('a.fits')).toBeNull();
+        expect(screen.queryByText('c.fits')).toBeNull();
     });
 });
 

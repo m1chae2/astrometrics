@@ -212,19 +212,6 @@ def test_the_concrete_drivers_implement_their_interfaces() -> None:
     assert issubclass(AstroquerySimbadDriver, SimbadDriver)
 
 
-def test_open_in_viewer_launches_siril_with_the_session_command(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The Siril driver opens the file with the session's Siril command."""
-    launches: list[tuple[str, str]] = []
-    monkeypatch.setattr(
-        "astrometricslib._internal.drivers.siril.core.session.launch_siril_gui",
-        lambda siril_executable, file_path: launches.append((siril_executable, file_path)),
-    )
-
-    SirilStackingDriver(session=FakeSirilDriver()).open_in_viewer("/stacks/M_42_L_Stacked.fits")
-
-    assert launches == [("siril-not-installed", "/stacks/M_42_L_Stacked.fits")]
-
-
 def test_launch_siril_gui_starts_the_program_detached_and_logs_a_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

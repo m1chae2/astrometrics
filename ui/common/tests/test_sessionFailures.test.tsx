@@ -1,6 +1,6 @@
 /**
  * @file test_sessionFailures.test.tsx
- * @description Tests that a failed session and a refused button are told once.
+ * @description Tests that a failed session, a Start that took nothing and a refused button are told once.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emitToast } from '../utils/emitToast';
@@ -27,6 +27,14 @@ describe('sessionFailures', () => {
         forgetSessionFailure();
         tellSessionFailure(SINCE, 'No guiding.');
         expect(emitToast).toHaveBeenCalledTimes(2);
+    });
+
+    it('says that a Start which took nothing could not start', () => {
+        tellSessionFailure(SINCE, 'You skipped everything that was left, so there is nothing to take.', true);
+        expect(vi.mocked(emitToast).mock.calls).toEqual([[
+            'Could not start: You skipped everything that was left, so there is nothing to take.',
+            'error', 'sequencer',
+        ]]);
     });
 
     it('does not tell again what the refused button said', () => {

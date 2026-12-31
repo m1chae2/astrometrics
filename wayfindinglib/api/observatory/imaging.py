@@ -2,11 +2,12 @@
 
 Description: Takes exposures with the main camera (with a filter change
 and dithering between frames), stops the run the app started, turns the
-filter wheel, moves the focuser and has it focus. What they do now is the
-``imaging``
+filter wheel, moves the focuser and has it focus, and warms the camera. What
+they do now is the ``imaging``
 part of `observatory.get_status`. A capture or
 filter change needs `CAPTURE_ORCHESTRATION` to be `AUTHORITATIVE`; a
-focuser move or a refocus needs `AUTOFOCUS`.
+focuser move or a refocus needs `AUTOFOCUS`; a warm-up is refused only in
+monitor mode.
 """
 
 from astrometricslib import FilterType
@@ -166,3 +167,36 @@ class ImagingControl(ControlChild):
         from wayfindinglib.observation.execution import ekos_focus
 
         ekos_focus.refocus(self._context)
+
+    def warm_camera(self) -> None:
+        """Warm the main camera slowly, then switch its cooler off.
+
+        The camera is warmed by 3 degrees Celsius per minute to 15 degrees
+        Celsius, or to the temperature around the telescope when the focuser
+        says that is colder. The camera's own driver does the ramp; its ramp
+        setting is put back afterwards. A camera that is warm enough already
+        just gets its cooler off, and nothing happens when the cooler is off.
+
+        The call returns at once, and the warm-up takes some minutes. It ends
+        early, with the cooler left as it is, when another temperature is set
+        or pictures start to be taken. Switching the cooler or disconnecting
+        the camera ends it too. This process has to stay open for the cooler
+        to be switched off. If it closes first, the driver goes on to the
+        target and holds it. At the camera's next connection,
+        `equipment.connect_after_start` puts the ramp setting back and
+        switches the cooler off, unless someone changed them since.
+
+        Owner:
+            wayfindinglib.observation.execution.ekos_warm_up.warm_camera
+
+        Notes
+        -----
+        Raises `ConflictError` while a session or a capture runs, or with no
+        cooled camera connected, `PermissionDeniedError` in monitor mode,
+        `ExternalServiceError` if the telescope computer does not say what
+        runs on it, `HardwareError` if the camera does not take a command and
+        `StorageError` if the app cannot note what it sets.
+        """
+        from wayfindinglib.observation.execution import ekos_warm_up
+
+        ekos_warm_up.warm_camera(self._context)

@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { useAstrometrics } from '../../../common/context/AstrometricsContext';
 import { useJobEndWatcher } from '../../../common/fitsViewer/hooks/useJobEndWatcher';
 import { getSystemConfig, saveSystemConfig } from '../../../common/services/systemService';
-import { enterMonitoringMode, enterControllerMode } from '../../../common/services/observatoryService';
 import { useToast } from '../../../common/hooks/useToast';
 import { reportError } from '../../../common/utils/reportError';
 import { useBackendFetch } from '../../../common/hooks/useBackendFetch';
@@ -19,15 +18,6 @@ export const useSettingsLogic = (open: boolean, closing: boolean, onClose: () =>
 
     // Form State
     const [secondaryWindowEnabled, setSecondaryWindowEnabled] = useState(false);
-
-    // Monitoring/controller mode: an immediate action, not part of the
-    // deferred config-patch/save flow -- the real backing for the retired
-    // "Safe Mode" config checkbox (Wayfinding_Library_Architecture.md Section 6.7,
-    // bulk delegation modes).
-    // This local flag reflects only the last action taken in this session,
-    // not a persisted status the backend can be queried for yet.
-    const [controllerModeEnabled, setControllerModeEnabled] = useState(false);
-    const [isChangingControlMode, setIsChangingControlMode] = useState(false);
 
     // Config Data: `configData` is the editable working copy shown in every
     // form; `configPatch` mirrors only the fields the user actually changed
@@ -134,37 +124,6 @@ export const useSettingsLogic = (open: boolean, closing: boolean, onClose: () =>
         }
     };
 
-    const handleSetControlMode = async (enterController: boolean) => {
-        if (isChangingControlMode) return;
-        setIsChangingControlMode(true);
-        try {
-            const outcome = enterController
-                ? await enterControllerMode()
-                : await enterMonitoringMode();
-
-            const rejectedCapabilities = Object.keys(outcome.rejected);
-            if (rejectedCapabilities.length > 0) {
-                showToast(
-                    'Astrometrics cannot run everything on the telescope yet. Only some commands were allowed.',
-                    'error'
-                );
-            } else {
-                showToast(
-                    enterController ? 'Telescope commands allowed' : 'Telescope commands turned off',
-                    'success'
-                );
-            }
-            // Reflects the requested mode even on partial rejection: the
-            // capabilities that did succeed already left DELEGATED, so
-            // "monitoring mode" is no longer strictly true either.
-            setControllerModeEnabled(enterController);
-        } catch (err) {
-            reportError(err instanceof Error ? err : new Error(String(err)), 'settings');
-        } finally {
-            setIsChangingControlMode(false);
-        }
-    };
-
     const handleRevertBackend = () => {
         setConfigPatch({});
         getSystemConfig({ timeoutMs: 10000 })
@@ -204,7 +163,6 @@ export const useSettingsLogic = (open: boolean, closing: boolean, onClose: () =>
     return {
         activeConfigTab, setActiveConfigTab,
         secondaryWindowEnabled, handleToggleSecondaryWindow,
-        controllerModeEnabled, isChangingControlMode, handleSetControlMode,
         configData, configPatch, loadingConfig,
         handleConfigChange,
         hasUnsavedChanges: Object.keys(configPatch).length > 0,

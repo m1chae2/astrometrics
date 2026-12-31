@@ -305,6 +305,43 @@ class Observatory:
             self._context, plan, in_daylight=in_daylight, solar_filter_attached=solar_filter_attached
         )
 
+    def take_darks(self, plan: ObservationSchedule) -> ObservationRunResult:
+        """End the night, park, and take only the night's missing darks.
+
+        The night that runs is ended and the mount parked, at any time of day.
+        Targets stay planned as they were. Then the darks wait for you: cover
+        the telescope and `start` the same plan, as after a night of darks
+        alone. The mount stays parked afterward. When darks already wait, or
+        none is missing, nothing is changed.
+
+        Owner:
+            wayfindinglib.observation.execution.ekos_session.take_darks
+
+        Parameters
+        ----------
+        plan : `ObservationSchedule`
+            Tonight's schedule.
+
+        Returns
+        -------
+        result : `ObservationRunResult`
+            The job, the outcome (``"skipped"`` when no dark is missing), and
+            the schedule as it is after the call.
+
+        Notes
+        -----
+        Raises `PermissionDeniedError` in monitor mode, before anything is
+        sent; `ConflictError` if KStars is not open on the telescope computer
+        or pictures are being taken by this app; `InvalidArgumentError` if the
+        plan is for another night; `NotFoundError` if it is not stored;
+        `HardwareError` if the night did not end or the mount did not park;
+        and `ExternalServiceError` if it cannot be told whether a night is
+        running.
+        """
+        from wayfindinglib.observation.execution.ekos_session import take_darks
+
+        return take_darks(self._context, plan)
+
     def pause(self) -> None:
         """Hold the night after what is being taken now.
 

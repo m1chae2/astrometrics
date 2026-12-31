@@ -201,7 +201,7 @@ Each object also says when it is within the altitude limits of the telescope. It
 
 The other part of `wayfinder` is `observatory`: the devices, how they did on past nights, and carrying out a night's schedule.
 
-The library also suggests what to photograph. `suggest` writes at most one suggested observation for each target, with the exposures to take, the reason, and how much of the noise one more hour removes. The exposures are those still worth taking, until one more hour would make faint stars less than 5% clearer, at most 3 hours. The most useful come first with `order_by="gain"`.
+The library also suggests what to photograph. `suggest` writes at most one suggested observation for each target, with the exposures to take, the reason, and how much of the noise one more hour removes. The exposures are those up to the target, where one more hour would make faint stars less than 5% clearer, at most 3 hours. The most useful come first with `order_by="gain"`.
 
 ```python
 suggested = wayfinder.planner.suggest("2026-12-22")

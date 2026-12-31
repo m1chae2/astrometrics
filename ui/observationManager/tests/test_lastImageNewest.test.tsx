@@ -1,7 +1,7 @@
 /**
  * @file test_lastImageNewest.test.tsx
  * @description The Last Image follows the newest picture, leaves the one on screen alone while it is still
- * the newest, and says its target, filter, exposure and age.
+ * the newest, and says its target, filter, exposure and age. With no picture from tonight it shows nothing.
  */
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +17,10 @@ const app = vi.hoisted(() => ({
     handlers: [] as ((action: string) => void)[],
     /** The picture the backend answers with. */
     newest: { path: 'a.fits', image: 'data:,a' },
+    /** True when the backend has no picture from tonight. */
+    isNone: false,
+    /** When the backend says the night of the picture ends. */
+    tonightUntil: '2999-01-01T00:00:00Z',
     reads: 0,
     /** True to keep the next answer back, so the screen can be looked at while a read is under way. */
     isHeld: false,
@@ -45,8 +49,10 @@ vi.mock('../../common/services/imaging/imageService', () => ({
         app.reads += 1;
         const answer = {
             id: 'M_81', image_data: app.newest.image, path: app.newest.path, min: 0, max: 1,
+            tonight_until: app.tonightUntil,
             headers: [{ key: 'OBJECT', value: 'M 81' }, { key: 'EXPTIME', value: '30.0' }],
         };
+        if (app.isNone) return Promise.resolve(null);
         if (!app.isHeld) return Promise.resolve(answer);
         return new Promise((resolve) => { app.release = () => resolve(answer); });
     },
@@ -72,6 +78,8 @@ describe('Last Image', () => {
     beforeEach(() => {
         app.handlers = [];
         app.newest = { path: 'a.fits', image: 'data:,a' };
+        app.isNone = false;
+        app.tonightUntil = '2999-01-01T00:00:00Z';
         app.reads = 0;
         app.isHeld = false;
         app.drawn = [];
@@ -96,6 +104,28 @@ describe('Last Image', () => {
         await send(event);
         expect(onScreen()).toEqual({ imageUrl: 'data:,b', imageBlob: null, loading: false });
         expect(onPicture).toHaveBeenLastCalledWith('b.fits');
+    });
+
+    it('shows nothing without a picture from tonight, and the first one that comes', async () => {
+        app.isNone = true;
+        const onPicture = vi.fn();
+        const { container } = render(<LastImageViewer onPicture={onPicture} />);
+        await act(async () => undefined);
+        expect(app.drawn).toEqual([]);
+        expect(onPicture).toHaveBeenLastCalledWith(null);
+        expect(container.querySelector('.last-image-viewer__container')).toBeEmptyDOMElement();
+        expect(container.querySelector('.last-image-viewer__footer')).toBeNull();
+        app.isNone = false;
+        await send('library:picture_arrived');
+        expect(onScreen()).toEqual({ imageUrl: 'data:,a', imageBlob: null, loading: false });
+    });
+
+    it('takes the picture off when its night is over', async () => {
+        app.tonightUntil = new Date(Date.now() + 500).toISOString();
+        const onPicture = await show();
+        await act(() => new Promise<void>((resolve) => { setTimeout(resolve, 1200); }));
+        expect(screen.queryByText('M 81 · 30 s')).not.toBeInTheDocument();
+        expect(onPicture).toHaveBeenLastCalledWith(null);
     });
 
     it('tells the new place of a moved file without drawing it again', async () => {

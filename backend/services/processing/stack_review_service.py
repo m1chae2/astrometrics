@@ -37,7 +37,6 @@ from astrometricslib.jobs import (
     report_started_jobs,
     run_as_background_job,
 )
-from astrometricslib.reports import StackSummary
 from backend.services.data.stack_kinds import (
     find_stack,
     is_spectrum,
@@ -47,7 +46,10 @@ from backend.services.data.stack_kinds import (
     stack_setup,
 )
 from backend.services.processing.equipment_choice import frames_for_selection, stack_for_equipment
-from backend.services.processing.stack_summary import summarize_stack
+from backend.services.processing.luminance_first import split_by_kind
+from backend.services.processing.stack_groups import group_rows
+from backend.services.processing.stack_summary import StackSummaryAnswer, summarize_stack
+from backend.services.processing.stack_warnings import warnings_of_stack
 from backend.services.subject_resolver import SubjectResolver
 
 logger = logging.getLogger(__name__)
@@ -157,50 +159,13 @@ def _plain(result: Any) -> Any:
     return result.model_dump(mode="json") if hasattr(result, "model_dump") else result
 
 
-def start_review_job(
-    work: Callable[[], Any], wait_seconds: float, *, job_type: str | None = None, target_id: str | None = None
-) -> StackReviewStart:
-    """Run slow work on a stack as a background job.
-
-    Parameters
-    ----------
-    work : `Callable` [[], `Any`]
-        The work, with no arguments.
-    wait_seconds : `float`
-        How long to wait for it before answering with the job id.
-    job_type : `str`, optional
-        Record the work as a job of this type. Left out, the work records its
-        own job.
-    target_id : `str`, optional
-        The target of that job.
-
-    Returns
-    -------
-    reply : `StackReviewStart`
-        The finished result, or the job to follow.
-    """
-    try:
-        outcome = run_as_background_job(
-            work, grace_period_seconds=wait_seconds, job_type=job_type, target_id=target_id
-        )
-    except RunAbandonedError:
-        # The user cancelled the job. This is a status, not an error.
-        logger.info("The job was cancelled.")
-        return StackReviewStart(status="cancelled")
-    if "result" in outcome:
-        return StackReviewStart(
-            status="completed", job_id=outcome["job_id"], result=_plain(outcome["result"])
-        )
-    return StackReviewStart(status="running", job_id=outcome.get("job_id"))
-
-
 class _QuickReads:
     """The quick stack reads of the service."""
 
     _astrometrics: Any
     _subjects: SubjectResolver
 
-    def get_stack_summary(self, target: str, stack_path: str) -> StackSummary:
+    def get_stack_summary(self, target: str, stack_path: str) -> StackSummaryAnswer:
         """Summarize one stack of a target (``processing:stack_summary``).
 
         Parameters
@@ -212,8 +177,9 @@ class _QuickReads:
 
         Returns
         -------
-        summary : `StackSummary`
-            The summary of the stack, from the stack and its job.
+        summary : `StackSummaryAnswer`
+            The summary of the stack, from the stack and its job, with the
+            names of what is wrong with it.
 
         Raises
         ------
@@ -233,7 +199,12 @@ class _QuickReads:
             )
         spectral = is_spectrum(stack, configurations)
         job = self._astrometrics.jobs.get(stack.job_id) if stack.job_id else None
-        return summarize_stack(subject.id, stack, job, spectral=spectral)
+        summary = summarize_stack(subject.id, stack, job, spectral=spectral)
+        return StackSummaryAnswer(
+            **summary.model_dump(),
+            warnings=warnings_of_stack(self._astrometrics, subject, stack, job),
+            group_rows=group_rows(self._astrometrics, subject, stack, summary),
+        )
 
 
 class StackReviewService(_QuickReads):
@@ -265,7 +236,17 @@ class StackReviewService(_QuickReads):
         reply : `StackReviewStart`
             The finished result, or the job to follow.
         """
-        return start_review_job(work, self._wait_seconds)
+        try:
+            outcome = run_as_background_job(work, grace_period_seconds=self._wait_seconds)
+        except RunAbandonedError:
+            # The user cancelled the job. This is a status, not an error.
+            logger.info("The job was cancelled.")
+            return StackReviewStart(status="cancelled")
+        if "result" in outcome:
+            return StackReviewStart(
+                status="completed", job_id=outcome["job_id"], result=_plain(outcome["result"])
+            )
+        return StackReviewStart(status="running", job_id=outcome.get("job_id"))
 
     def start_preview_remake(
         self,
@@ -501,7 +482,12 @@ class StackReviewService(_QuickReads):
                 )
             # The frame-list check reads no frame, so a bad list is refused
             # before a job starts.
-            frames = check_frame_choice(self._frames_from_list(target_id, image_files), target)
+            listed = self._frames_from_list(target_id, image_files)
+            imaging, spectral = split_by_kind(listed)
+            if imaging and spectral:
+                # Stack Frames takes both kinds, but a check looks at one.
+                raise InvalidArgumentError("Select one kind of frames to check.")
+            frames = check_frame_choice(listed, target)
         else:
             frames = frames_for_selection(
                 self._astrometrics,

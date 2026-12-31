@@ -22,8 +22,8 @@ const FRESH_MS = 60_000;
 
 type SortField = 'name' | 'date' | 'camera' | 'filter' | 'exposure_s';
 
-/** Where a picture stands when the problems come first: those first, the flagged ones next. */
-const PROBLEM_RANKS: Partial<Record<FrameStatusKind, number>> = { problem: 0, flagged: 1 };
+/** Where a picture stands when the problems come first: those before the rest. */
+const PROBLEM_RANKS: Partial<Record<FrameStatusKind, number>> = { problem: 0 };
 
 const COLUMNS: { field: SortField; label: string }[] = [
     { field: 'name', label: 'Filename' },
@@ -93,7 +93,7 @@ export const ObservationFrames: React.FC<{
     const files = useMemo(() => filesOfObservation(list?.files ?? [], observation), [list, observation]);
     const sorted = useMemo(() => {
         const sign = sort.isDown ? -1 : 1;
-        const rank = (file: ListedFile): number => PROBLEM_RANKS[statuses.get(file.path)?.kind ?? 'included'] ?? 2;
+        const rank = (file: ListedFile): number => PROBLEM_RANKS[statuses.get(file.path)?.kind ?? 'included'] ?? 1;
         return [...files].sort((first, second) => {
             if (sort.field === null) {
                 return rank(first) - rank(second) || String(second.date).localeCompare(String(first.date));

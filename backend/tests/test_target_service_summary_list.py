@@ -188,6 +188,7 @@ def test_file_list_lists_each_stack_on_disk_newest_first(tmp_path: Path) -> None
         "is_spectrum": False,
         "created_at": None,
         "is_default_configuration": False,
+        "has_previous_stack": False,
     }
     assert stacks[1]["stacked_image"] == str(nikon_stack)
     assert "is_main" not in stacks[1]

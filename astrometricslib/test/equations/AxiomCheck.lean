@@ -36,9 +36,9 @@ None.
 #print axioms MeasurementEquations.rounding_error
 #print axioms MeasurementEquations.equivalentWidth_blur
 #print axioms MeasurementEquations.measuredWidth_eq
-#print axioms MeasurementEquations.measuredWidth_error
+#print axioms MeasurementEquations.measuredWidth_sub_sampledWidth
 #print axioms MeasurementEquations.measuredWidth_hasFDerivAt
-#print axioms MeasurementEquations.variance_width
+#print axioms MeasurementEquations.variance_weighted_noise
 
 /-!
 

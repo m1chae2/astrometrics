@@ -40,7 +40,7 @@ None.
 
 -/
 
-open Lean MeasurementEquations MeasurementEquations.Calculate
+open Lean MeasurementEquations MeasurementEquations.Calculation
 
 namespace MeasurementEquations.Table
 
@@ -115,9 +115,19 @@ def numbers (row : Row) (column : String) : Except String (List Float) := do
 
 ## C. Pixel tables
 
-A pixel table has the columns `name`, `electrons`, `read_noise`, `twinkling` (all in electrons),
-`gain` (electrons per ADU) and `bias` (ADU). The result has `name`, `mean` (ADU) and `variance` (ADU
-squared).
+A pixel table has one pixel and one exposure in each row.
+
+* `name`, a label for the pixel
+* `electrons`, the mean number of electrons collected, from star, sky and dark current together
+* `read_noise`, the standard deviation of the read noise, in electrons
+* `scintillation`, the standard deviation of the number of collected electrons caused by
+  scintillation, in electrons and not as a fraction of `electrons`
+* `gain`, in electrons per ADU
+* `bias`, the offset added to every pixel, in ADU
+
+The result has `name`, `mean` in ADU and `variance` in ADU squared. Both describe the pixel value
+before it is rounded to whole ADU, in a pixel that is not saturated. When the noise spans several
+ADU, rounding adds about 1/12 ADU squared to the variance.
 
 -/
 
@@ -125,11 +135,11 @@ squared).
 def pixelRow (row : Row) : Except String (List String) := do
   let electrons ← number row "electrons"
   let readNoise ← number row "read_noise"
-  let twinkling ← number row "twinkling"
+  let scintillation ← number row "scintillation"
   let gain ← number row "gain"
   let bias ← number row "bias"
   pure [← cell row "name", formatFloat (pixelMean electrons gain bias),
-    formatFloat (pixelVariance electrons readNoise twinkling gain)]
+    formatFloat (pixelVariance electrons readNoise scintillation gain)]
 
 /-!
 

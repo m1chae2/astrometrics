@@ -6,7 +6,7 @@ Lean is a program that accepts a proof only when every step follows. This folder
 
 ## What is proved
 
-- **One pixel.** Its average is the electrons over the gain (electrons per step), plus the bias (a fixed offset). Its variance (scatter squared) holds photon noise, read noise and twinkling only. Rounding moves a value by half a step at most.
+- **One pixel.** Its average is the electrons over the gain (electrons per step), plus the bias (a fixed offset). Its variance (scatter squared) holds photon noise, read noise and scintillation (the star's twinkling) only. Rounding moves a value by half a step at most.
 - **Equivalent width W** of a line, the width of a completely dark band that removes as much light as the line. A blur that loses no light keeps W. With no noise, and only the continuum (light without the line) beside the line, the measured W is right for those samples. Otherwise the proof gives the exact error.
 - **Error of W.** As noise shrinks, the variance of W approaches three parts: noise on the line, noise beside it, and what they share.
 - **The formulas used for calculating** equal the definitions, apart from rounding.
@@ -44,8 +44,9 @@ One proof shows that the pixel conditions can all hold.
 | `MeasurementEquations/Mathematics/PoissonMoments.lean` | Photon count facts |
 | `AxiomCheck.lean` | What proofs rest on |
 | `EquationTable.lean` | Table program |
-| `tables/` | Made-up lines, and what Lean computed for them |
+| `tables/` | Made-up lines and pixels, and what Lean computed for them |
 | `make_lines_table.py` | Makes up the lines |
+| `make_pixels_table.py` | Makes up the pixels |
 | `test_line_width_matches_lean.py` | Compares the pipeline with Lean |
 
 Names and files follow the [conventions of Physlib](https://github.com/leanprover-community/physlib/tree/HEAD/docs/ContributionHandbook), the Lean library for physics.
@@ -59,6 +60,7 @@ lake exe cache get    # get Mathlib, the math library (about 8 GB)
 lake build            # check every proof
 lake env lean AxiomCheck.lean
 lake exe equation_table lines tables/lines.tsv tables/lines_by_lean.tsv
+lake exe equation_table pixels tables/pixels.tsv tables/pixels_by_lean.tsv
 ```
 
-The third command should list only `propext`, `Classical.choice` and `Quot.sound`, Lean's standard starting rules. For pixel tables, type `pixels` instead of `lines`. `EquationTable.lean` describes the columns.
+The third command should list only `propext`, `Classical.choice` and `Quot.sound`, Lean's standard starting rules. `EquationTable.lean` describes the columns of both tables.

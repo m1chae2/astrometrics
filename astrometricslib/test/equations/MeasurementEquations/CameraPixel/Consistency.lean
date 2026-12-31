@@ -79,16 +79,17 @@ lemma integral_twoOutcomes {α : Type*} [MeasurableSpace α] [MeasurableSingleto
 
 /-- The noise model of a pixel can be satisfied for any positive mean number of electrons, any read
 noise and any scintillation. -/
-theorem pixelAssumptions_possible (electrons readNoise twinkling : ℝ)
+theorem pixelAssumptions_possible (electrons readNoise scintillation : ℝ)
     (electrons_pos : 0 < electrons) :
     ∃ (Ω : Type) (_ : MeasurableSpace Ω) (P : Measure Ω) (_ : IsProbabilityMeasure P)
       (light : Ω → ℝ≥0) (count : Ω → ℕ) (read : Ω → ℝ),
-      PixelAssumptions P light count read electrons readNoise twinkling := by
+      PixelAssumptions P light count read electrons readNoise scintillation := by
   -- Take a light of 0 or `bright`, and a read noise of plus or minus `readNoise`.
-  have total_pos : 0 < electrons ^ 2 + twinkling ^ 2 := by positivity
-  set chance := twinkling ^ 2 / (electrons ^ 2 + twinkling ^ 2) with chance_def
-  set bright : ℝ≥0 := Real.toNNReal ((electrons ^ 2 + twinkling ^ 2) / electrons) with bright_def
-  have bright_value : (bright : ℝ) = (electrons ^ 2 + twinkling ^ 2) / electrons :=
+  have total_pos : 0 < electrons ^ 2 + scintillation ^ 2 := by positivity
+  set chance := scintillation ^ 2 / (electrons ^ 2 + scintillation ^ 2) with chance_def
+  set bright : ℝ≥0 := Real.toNNReal ((electrons ^ 2 + scintillation ^ 2) / electrons)
+    with bright_def
+  have bright_value : (bright : ℝ) = (electrons ^ 2 + scintillation ^ 2) / electrons :=
     Real.coe_toNNReal _ (by positivity)
   have nonneg : 0 ≤ chance := by positivity
   have le_one : chance ≤ 1 := by
@@ -140,11 +141,11 @@ theorem pixelAssumptions_possible (electrons readNoise twinkling : ℝ)
   refine
     { light_finite := light_finite
       light_mean := light_mean
-      light_scatter := ?_
+      light_variance := ?_
       photon_noise := ?_
       read_finite := read_finite
       read_mean := read_mean
-      read_scatter := ?_
+      read_variance := ?_
       read_independent := ?_ }
   · rw [variance_eq_sub light_finite]
     simp only [Pi.pow_apply]

@@ -14,8 +14,8 @@ This file proves how that error follows from the noise.
 ## ii. Key results
 
 - `measuredWidth_hasFDerivAt` gives the first-order change of the measured width with the flux.
-- `variance_width` gives the variance of the first-order error, with the covariance between the line
-  window and the continuum bands.
+- `variance_weighted_noise` gives the variance of the first-order error, with the covariance
+  between the line window and the continuum bands.
 - `measuredWidth_small_noise` and `variance_measuredWidth_small_noise` show that these are the
   limits for small noise.
 
@@ -139,7 +139,8 @@ lemma covariance_weighted_sums {Ω first second : Type*} [MeasurableSpace Ω] {P
 
 /-- The variance of a weighted sum of the sample noise is the line window part, the continuum band
 part and twice the covariance between them. -/
-theorem variance_width {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+theorem variance_weighted_noise {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω}
+    [IsProbabilityMeasure P]
     {bandNoise : band → Ω → ℝ} {windowNoise : window → Ω → ℝ}
     (band_finite : ∀ j, MemLp (bandNoise j) 2 P) (window_finite : ∀ i, MemLp (windowNoise i) 2 P)
     (bandWeights : band → ℝ) (windowWeights : window → ℝ) :
@@ -316,7 +317,7 @@ theorem variance_measuredWidth_small_noise {Ω : Type*} [MeasurableSpace Ω] {P 
     rw [variance_eq_sub (MemLp.of_bound (slope_measurable e).aestronglyMeasurable _
       (ae_of_all _ bounded))]
     rfl
-  rw [linear_def, variance_width band_finite window_finite] at variance_limit
+  rw [linear_def, variance_weighted_noise band_finite window_finite] at variance_limit
   refine variance_limit.congr fun e => ?_
   -- The variance of the slope is the variance of `W` divided by `e ^ 2`.
   have scaled : slope e = fun ω => e⁻¹ * (W (point + e • noise ω) - W point) := by

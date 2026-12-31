@@ -3,9 +3,9 @@
 #          equations (astrometricslib/test/equations).
 #
 # Lean checks every proof, and the job makes sure that they rest on Lean's
-# standard rules only and that none is left open. Then Lean computes its table
-# again, which must be the stored one. The Python tests compare the pipeline
-# with that table, without Lean.
+# standard rules only and that none is left open. Then Lean computes its tables
+# again, which must be the stored ones. The Python tests compare the pipeline
+# with those tables, without Lean.
 #
 # It runs when these files change, once a week and by hand.
 # ==============================================================================
@@ -63,7 +63,8 @@ jobs:
           echo "$standard of $asked theorems rest on the standard rules only."
           [ "$asked" -gt 0 ] && [ "$asked" = "$standard" ]
 
-      - name: Compute the Table Again
+      - name: Compute the Tables Again
         run: |
           lake exe equation_table lines tables/lines.tsv tables/lines_by_lean.tsv
+          lake exe equation_table pixels tables/pixels.tsv tables/pixels_by_lean.tsv
           git diff --exit-code -- tables

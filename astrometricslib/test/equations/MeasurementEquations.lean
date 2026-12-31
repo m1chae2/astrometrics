@@ -22,7 +22,7 @@ error follow from the measured spectrum.
 
 - `mean_pixelValue` and `variance_pixelValue` give the mean and variance of a pixel value.
 - `measuredWidth_eq` shows that a measurement of the equivalent width without noise is exact.
-- `variance_width` gives the variance of the error of the equivalent width.
+- `variance_weighted_noise` gives the variance of the error of the equivalent width.
 
 ## iii. Table of contents
 

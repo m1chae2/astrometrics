@@ -66,13 +66,13 @@ noncomputable def photonCounting : Kernel ℝ≥0 ℕ where
 /-- The noise model of one camera pixel, with photon noise, read noise and scintillation. -/
 structure PixelAssumptions {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
     (light : Ω → ℝ≥0) (count : Ω → ℕ) (read : Ω → ℝ)
-    (electrons readNoise twinkling : ℝ) : Prop where
+    (electrons readNoise scintillation : ℝ) : Prop where
   /-- The light reaching the pixel, `light` in electrons, has a finite variance over frames. -/
   light_finite : MemLp (fun ω => (light ω : ℝ)) 2 P
   /-- The mean of the light over frames is `electrons`. -/
   light_mean : ∫ ω, (light ω : ℝ) ∂P = electrons
-  /-- The standard deviation of the light over frames, from scintillation, is `twinkling`. -/
-  light_scatter : Var[fun ω => (light ω : ℝ); P] = twinkling ^ 2
+  /-- The standard deviation of the light over frames, from scintillation, is `scintillation`. -/
+  light_variance : Var[fun ω => (light ω : ℝ); P] = scintillation ^ 2
   /-- For a given light, the electron count follows a Poisson distribution (photon noise). -/
   photon_noise : HasCondDistrib count light photonCounting P
   /-- The read noise has a finite variance. -/
@@ -80,13 +80,13 @@ structure PixelAssumptions {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
   /-- The read noise has zero mean. -/
   read_mean : ∫ ω, read ω ∂P = 0
   /-- The standard deviation of the read noise is `readNoise`. -/
-  read_scatter : Var[read; P] = readNoise ^ 2
+  read_variance : Var[read; P] = readNoise ^ 2
   /-- The read noise is independent of the electron count. -/
   read_independent : IndepFun (fun ω => (count ω : ℝ)) read P
 
 variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
   {light : Ω → ℝ≥0} {count : Ω → ℕ} {read : Ω → ℝ}
-  {electrons readNoise twinkling gain bias : ℝ}
+  {electrons readNoise scintillation gain bias : ℝ}
 
 /-!
 
@@ -98,7 +98,7 @@ instance : IsMarkovKernel photonCounting :=
   ⟨fun r => by change IsProbabilityMeasure (poissonMeasure r); infer_instance⟩
 
 lemma integral_count_pow
-    (h : PixelAssumptions P light count read electrons readNoise twinkling) (k : ℕ)
+    (h : PixelAssumptions P light count read electrons readNoise scintillation) (k : ℕ)
     (moment : ℝ≥0 → ℝ) (moment_measurable : Measurable moment)
     (integrable_pow : ∀ r, Integrable (fun n : ℕ => (n : ℝ) ^ k) (poissonMeasure r))
     (integral_pow : ∀ r, ∫ n : ℕ, (n : ℝ) ^ k ∂poissonMeasure r = moment r)
@@ -133,9 +133,9 @@ lemma integral_count_pow
 
 /-- The mean electron count is the mean light, and its variance is the sum of the photon noise and
 scintillation variances. -/
-lemma count_moments (h : PixelAssumptions P light count read electrons readNoise twinkling) :
+lemma count_moments (h : PixelAssumptions P light count read electrons readNoise scintillation) :
     MemLp (fun ω => (count ω : ℝ)) 2 P ∧ ∫ ω, (count ω : ℝ) ∂P = electrons ∧
-      Var[fun ω => (count ω : ℝ); P] = electrons + twinkling ^ 2 := by
+      Var[fun ω => (count ω : ℝ); P] = electrons + scintillation ^ 2 := by
   have light_integrable : Integrable (fun ω => (light ω : ℝ)) P :=
     h.light_finite.integrable one_le_two
   have first := integral_count_pow h 1 (fun r => (r : ℝ)) (by fun_prop)
@@ -150,10 +150,10 @@ lemma count_moments (h : PixelAssumptions P light count read electrons readNoise
     (memLp_two_iff_integrable_sq count_measurable).2 second.1
   have count_mean : ∫ ω, (count ω : ℝ) ∂P = electrons := first.2.trans h.light_mean
   refine ⟨count_finite, count_mean, ?_⟩
-  have light_square : ∫ ω, (light ω : ℝ) ^ 2 ∂P = twinkling ^ 2 + electrons ^ 2 := by
+  have light_square : ∫ ω, (light ω : ℝ) ^ 2 ∂P = scintillation ^ 2 + electrons ^ 2 := by
     have split := variance_eq_sub h.light_finite
     simp only [Pi.pow_apply] at split
-    rw [h.light_scatter, h.light_mean] at split
+    rw [h.light_variance, h.light_mean] at split
     linarith
   rw [variance_eq_sub count_finite]
   simp only [Pi.pow_apply]
@@ -170,7 +170,7 @@ lemma count_moments (h : PixelAssumptions P light count read electrons readNoise
 /-- The mean pixel value is the mean number of electrons divided by the gain, plus the bias. Lean
 sets division by zero to zero, so the case of zero gain has no physical meaning. -/
 theorem mean_pixelValue
-    (h : PixelAssumptions P light count read electrons readNoise twinkling) :
+    (h : PixelAssumptions P light count read electrons readNoise scintillation) :
     ∫ ω, pixelValue count read gain bias ω ∂P = pixelMean electrons gain bias := by
   obtain ⟨count_finite, count_mean, -⟩ := count_moments h
   have count_integrable : Integrable (fun ω => (count ω : ℝ)) P :=
@@ -187,13 +187,14 @@ theorem mean_pixelValue
 variances divided by the gain squared. Lean sets division by zero to zero, so the case of zero
 gain has no physical meaning. -/
 theorem variance_pixelValue
-    (h : PixelAssumptions P light count read electrons readNoise twinkling) :
-    Var[pixelValue count read gain bias; P] = pixelVariance electrons readNoise twinkling gain := by
+    (h : PixelAssumptions P light count read electrons readNoise scintillation) :
+    Var[pixelValue count read gain bias; P] =
+      pixelVariance electrons readNoise scintillation gain := by
   obtain ⟨count_finite, -, count_variance⟩ := count_moments h
   have sum_variance : Var[fun ω => (count ω : ℝ) + read ω; P] =
-      electrons + twinkling ^ 2 + readNoise ^ 2 := by
+      electrons + scintillation ^ 2 + readNoise ^ 2 := by
     rw [h.read_independent.variance_fun_add count_finite h.read_finite, count_variance,
-      h.read_scatter]
+      h.read_variance]
   have value_eq : pixelValue count read gain bias =
       fun ω => gain⁻¹ * ((count ω : ℝ) + read ω) + bias := by
     funext ω

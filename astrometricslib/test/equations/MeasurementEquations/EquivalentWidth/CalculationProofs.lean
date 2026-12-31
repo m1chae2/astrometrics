@@ -42,7 +42,7 @@ open MeasureTheory ProbabilityTheory Matrix
 
 namespace MeasurementEquations
 
-open Calculate
+open Calculation
 
 variable {nb nw : ℕ} (band : Fin nb → Sample ℝ) (window : Fin nw → Sample ℝ)
 
@@ -56,21 +56,20 @@ the line.
 -/
 
 /-- The matrix with a row 1, `x`, `x ^ 2` for the wavelength offset `x` of each sample. -/
-def quadratic {n : ℕ} (samples : Fin n → Sample ℝ) : Matrix (Fin n) (Fin 3) ℝ :=
+def designMatrix {n : ℕ} (samples : Fin n → Sample ℝ) : Matrix (Fin n) (Fin 3) ℝ :=
   Matrix.of fun i k => (samples i).offset ^ (k : ℕ)
 
 /-- The three numbers of a quadratic as a vector. -/
-def asColumn (t : Three ℝ) : Fin 3 → ℝ := ![t.one, t.linear, t.square]
+def asColumn (t : QuadraticTerms ℝ) : Fin 3 → ℝ := ![t.one, t.linear, t.square]
 
-lemma quadratic_row {n : ℕ} (samples : Fin n → Sample ℝ) (i : Fin n) :
-    (quadratic samples i) = asColumn (powers (samples i).offset) := by
+lemma designMatrix_row {n : ℕ} (samples : Fin n → Sample ℝ) (i : Fin n) :
+    (designMatrix samples i) = asColumn (powers (samples i).offset) := by
   funext k
-  fin_cases k <;> simp [quadratic, asColumn, powers, pow_two]
+  fin_cases k <;> simp [designMatrix, asColumn, powers, pow_two]
 
-lemma total_map_ofFn {β : Type*} {n : ℕ} (items : Fin n → β) (value : β → ℝ) :
-    total ((List.ofFn items).map value) = ∑ i, value (items i) := by
-  have total_eq : ∀ values : List ℝ, total values = values.sum := fun values => rfl
-  rw [total_eq, List.map_ofFn, List.sum_ofFn]
+lemma sum_map_ofFn {β : Type*} {n : ℕ} (items : Fin n → β) (value : β → ℝ) :
+    ((List.ofFn items).map value).sum = ∑ i, value (items i) := by
+  rw [List.map_ofFn, List.sum_ofFn]
   rfl
 
 /-!
@@ -80,22 +79,23 @@ lemma total_map_ofFn {β : Type*} {n : ℕ} (items : Fin n → β) (value : β �
 -/
 
 lemma normal_eq :
-    (quadratic band)ᵀ * quadratic band =
+    (designMatrix band)ᵀ * designMatrix band =
       !![(normalMatrix (List.ofFn band)).a, (normalMatrix (List.ofFn band)).b,
           (normalMatrix (List.ofFn band)).c;
         (normalMatrix (List.ofFn band)).b, (normalMatrix (List.ofFn band)).d,
           (normalMatrix (List.ofFn band)).e;
         (normalMatrix (List.ofFn band)).c, (normalMatrix (List.ofFn band)).e,
           (normalMatrix (List.ofFn band)).f] := by
-  simp only [normalMatrix, total_map_ofFn]
+  simp only [normalMatrix, sum_map_ofFn]
   ext k l
   rw [Matrix.mul_apply]
-  fin_cases k <;> fin_cases l <;> simp [quadratic, powers] <;>
+  fin_cases k <;> fin_cases l <;> simp [designMatrix, powers] <;>
     exact Finset.sum_congr rfl fun j _ => by ring
 
-lemma normal_mul_solve (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
-    (right : Three ℝ) :
-    ((quadratic band)ᵀ * quadratic band) *ᵥ asColumn (solve (normalMatrix (List.ofFn band)) right) =
+lemma normal_mul_solve (enough_samples : IsUnit ((designMatrix band)ᵀ * designMatrix band))
+    (right : QuadraticTerms ℝ) :
+    ((designMatrix band)ᵀ * designMatrix band) *ᵥ
+        asColumn (solve (normalMatrix (List.ofFn band)) right) =
       asColumn right := by
   have nonzero := ((isUnit_iff_isUnit_det _).1 enough_samples).ne_zero
   rw [normal_eq] at nonzero ⊢
@@ -114,33 +114,35 @@ lemma normal_mul_solve (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic
       div_eq_iff determinant_nonzero] <;>
     ring
 
-lemma inverse_mulVec (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
-    (right : Three ℝ) :
-    ((quadratic band)ᵀ * quadratic band)⁻¹ *ᵥ asColumn right =
+lemma inverse_mulVec (enough_samples : IsUnit ((designMatrix band)ᵀ * designMatrix band))
+    (right : QuadraticTerms ℝ) :
+    ((designMatrix band)ᵀ * designMatrix band)⁻¹ *ᵥ asColumn right =
       asColumn (solve (normalMatrix (List.ofFn band)) right) := by
   conv_lhs => rw [← normal_mul_solve band enough_samples right]
   rw [mulVec_mulVec, nonsing_inv_mul _ ((isUnit_iff_isUnit_det _).1 enough_samples), one_mulVec]
 
 /-- The calculated continuum fit is the least-squares fit of the continuum. -/
-theorem fit_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band)) :
-    fitContinuum (quadratic band) (fun j => (band j).light) = asColumn (fit (List.ofFn band)) := by
-  have right_side : (quadratic band)ᵀ *ᵥ (fun j => (band j).light) =
-      asColumn ⟨total ((List.ofFn band).map fun s => (powers s.offset).one * s.light),
-        total ((List.ofFn band).map fun s => (powers s.offset).linear * s.light),
-        total ((List.ofFn band).map fun s => (powers s.offset).square * s.light)⟩ := by
-    simp only [total_map_ofFn]
+theorem fit_eq (enough_samples : IsUnit ((designMatrix band)ᵀ * designMatrix band)) :
+    fitContinuum (designMatrix band) (fun j => (band j).light) =
+      asColumn (fit (List.ofFn band)) := by
+  have right_side : (designMatrix band)ᵀ *ᵥ (fun j => (band j).light) =
+      asColumn ⟨List.sum ((List.ofFn band).map fun s => (powers s.offset).one * s.light),
+        List.sum ((List.ofFn band).map fun s => (powers s.offset).linear * s.light),
+        List.sum ((List.ofFn band).map fun s => (powers s.offset).square * s.light)⟩ := by
+    simp only [sum_map_ofFn]
     funext k
-    fin_cases k <;> simp [mulVec, dotProduct, asColumn, powers, quadratic, pow_two]
+    fin_cases k <;> simp [mulVec, dotProduct, asColumn, powers, designMatrix, pow_two]
   rw [fitContinuum, right_side, inverse_mulVec band enough_samples]
   rfl
 
 /-- The calculated continuum at a sample in the line window is the fitted continuum there. -/
-theorem fitted_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band)) (i : Fin nw) :
-    (quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)) i =
+theorem fitted_eq (enough_samples : IsUnit ((designMatrix band)ᵀ * designMatrix band))
+    (i : Fin nw) :
+    (designMatrix window *ᵥ fitContinuum (designMatrix band) (fun j => (band j).light)) i =
       fitted (List.ofFn band) (window i) := by
   rw [fit_eq band enough_samples]
-  change quadratic window i ⬝ᵥ asColumn (fit (List.ofFn band)) = _
-  rw [quadratic_row]
+  change designMatrix window i ⬝ᵥ asColumn (fit (List.ofFn band)) = _
+  rw [designMatrix_row]
   simp [dotProduct, Fin.sum_univ_three, asColumn, fitted, dot]
 
 /-!
@@ -150,42 +152,44 @@ theorem fitted_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band
 -/
 
 /-- The calculated equivalent width is the measured equivalent width. -/
-theorem width_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band)) :
-    Calculate.width (List.ofFn band) (List.ofFn window) =
-      measuredWidth (quadratic band) (quadratic window) (fun i => (window i).spacing)
+theorem width_eq (enough_samples : IsUnit ((designMatrix band)ᵀ * designMatrix band)) :
+    Calculation.width (List.ofFn band) (List.ofFn window) =
+      measuredWidth (designMatrix band) (designMatrix window) (fun i => (window i).spacing)
         (fun j => (band j).light) (fun i => (window i).light) := by
-  rw [Calculate.width, total_map_ofFn, measuredWidth]
+  rw [Calculation.width, sum_map_ofFn, measuredWidth]
   exact Finset.sum_congr rfl fun i _ => by rw [fitted_eq band window enough_samples]
 
 /-- The calculated weight of a sample in the line window equals the defined weight. -/
-theorem windowWeight_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
+theorem windowWeight_eq (enough_samples : IsUnit ((designMatrix band)ᵀ * designMatrix band))
     (i : Fin nw) :
-    Calculate.windowWeight (List.ofFn band) (window i) =
+    Calculation.windowWeight (List.ofFn band) (window i) =
       MeasurementEquations.windowWeight (fun i => (window i).spacing)
-        (quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)) i := by
-  rw [Calculate.windowWeight, MeasurementEquations.windowWeight, fitted_eq band window enough_samples,
+        (designMatrix window *ᵥ fitContinuum (designMatrix band) (fun j => (band j).light)) i := by
+  rw [Calculation.windowWeight, MeasurementEquations.windowWeight, fitted_eq band window enough_samples,
     zero_sub]
 
 /-- The calculated weight of a sample in the continuum bands equals the defined weight. -/
-theorem bandWeight_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
+theorem bandWeight_eq (enough_samples : IsUnit ((designMatrix band)ᵀ * designMatrix band))
     (j : Fin nb) :
-    Calculate.bandWeight (List.ofFn band) (List.ofFn window) (band j) =
-      MeasurementEquations.bandWeight (quadratic band) (quadratic window) (fun i => (window i).spacing)
+    Calculation.bandWeight (List.ofFn band) (List.ofFn window) (band j) =
+      MeasurementEquations.bandWeight (designMatrix band) (designMatrix window) (fun i => (window i).spacing)
         (fun i => (window i).light)
-        (quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)) j := by
-  rw [Calculate.bandWeight, total_map_ofFn, MeasurementEquations.bandWeight]
+        (designMatrix window *ᵥ fitContinuum (designMatrix band) (fun j => (band j).light)) j := by
+  rw [Calculation.bandWeight, sum_map_ofFn, MeasurementEquations.bandWeight]
   refine Finset.sum_congr rfl fun i _ => ?_
-  have carried : (quadratic window * ((quadratic band)ᵀ * quadratic band)⁻¹ * (quadratic band)ᵀ) i j
+  have carried :
+      (designMatrix window * ((designMatrix band)ᵀ * designMatrix band)⁻¹ *
+        (designMatrix band)ᵀ) i j
       = dot (powers (window i).offset)
           (solve (normalMatrix (List.ofFn band)) (powers (band j).offset)) := by
-    have column : (((quadratic band)ᵀ * quadratic band)⁻¹ * (quadratic band)ᵀ).col j =
+    have column : (((designMatrix band)ᵀ * designMatrix band)⁻¹ * (designMatrix band)ᵀ).col j =
         asColumn (solve (normalMatrix (List.ofFn band)) (powers (band j).offset)) := by
-      rw [← inverse_mulVec band enough_samples, ← quadratic_row]
+      rw [← inverse_mulVec band enough_samples, ← designMatrix_row]
       rfl
     rw [Matrix.mul_assoc, mul_apply']
-    change quadratic window i ⬝ᵥ
-      (((quadratic band)ᵀ * quadratic band)⁻¹ * (quadratic band)ᵀ).col j = _
-    rw [column, quadratic_row]
+    change designMatrix window i ⬝ᵥ
+      (((designMatrix band)ᵀ * designMatrix band)⁻¹ * (designMatrix band)ᵀ).col j = _
+    rw [column, designMatrix_row]
     simp [dotProduct, Fin.sum_univ_three, asColumn, dot]
   rw [fitted_eq band window enough_samples, carried, pow_two]
 
@@ -197,41 +201,41 @@ theorem bandWeight_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic 
 
 /-- The calculated line window part of the variance is the weighted sum of the covariances in the
 line window. -/
-theorem windowPart_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
+theorem windowPart_eq (enough_samples : IsUnit ((designMatrix band)ᵀ * designMatrix band))
     (covariance : Sample ℝ → Sample ℝ → ℝ) :
-    let fitted := quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)
+    let fitted := designMatrix window *ᵥ fitContinuum (designMatrix band) (fun j => (band j).light)
     let weights := MeasurementEquations.windowWeight (fun i => (window i).spacing) fitted
-    Calculate.windowPart (List.ofFn band) (List.ofFn window) covariance =
+    Calculation.windowPart (List.ofFn band) (List.ofFn window) covariance =
       ∑ i, ∑ i', weights i * weights i' * covariance (window i) (window i') := by
   intro fitted weights
-  simp only [Calculate.windowPart, pairSum, total_map_ofFn,
+  simp only [Calculation.windowPart, pairSum, sum_map_ofFn,
     windowWeight_eq band window enough_samples, weights, fitted]
 
 /-- The calculated continuum band part of the variance is the weighted sum of the covariances in the
 continuum bands. -/
-theorem bandPart_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
+theorem bandPart_eq (enough_samples : IsUnit ((designMatrix band)ᵀ * designMatrix band))
     (covariance : Sample ℝ → Sample ℝ → ℝ) :
-    let fitted := quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)
-    let weights := MeasurementEquations.bandWeight (quadratic band) (quadratic window)
+    let fitted := designMatrix window *ᵥ fitContinuum (designMatrix band) (fun j => (band j).light)
+    let weights := MeasurementEquations.bandWeight (designMatrix band) (designMatrix window)
       (fun i => (window i).spacing) (fun i => (window i).light) fitted
-    Calculate.bandPart (List.ofFn band) (List.ofFn window) covariance =
+    Calculation.bandPart (List.ofFn band) (List.ofFn window) covariance =
       ∑ j, ∑ j', weights j * weights j' * covariance (band j) (band j') := by
   intro fitted weights
-  simp only [Calculate.bandPart, pairSum, total_map_ofFn,
+  simp only [Calculation.bandPart, pairSum, sum_map_ofFn,
     bandWeight_eq band window enough_samples, weights, fitted]
 
 /-- The calculated cross term is twice the weighted sum of the covariances between the continuum
 bands and the line window. -/
-theorem crossPart_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
+theorem crossPart_eq (enough_samples : IsUnit ((designMatrix band)ᵀ * designMatrix band))
     (covariance : Sample ℝ → Sample ℝ → ℝ) :
-    let fitted := quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)
+    let fitted := designMatrix window *ᵥ fitContinuum (designMatrix band) (fun j => (band j).light)
     let windowWeights := MeasurementEquations.windowWeight (fun i => (window i).spacing) fitted
-    let bandWeights := MeasurementEquations.bandWeight (quadratic band) (quadratic window)
+    let bandWeights := MeasurementEquations.bandWeight (designMatrix band) (designMatrix window)
       (fun i => (window i).spacing) (fun i => (window i).light) fitted
-    Calculate.crossPart (List.ofFn band) (List.ofFn window) covariance =
+    Calculation.crossPart (List.ofFn band) (List.ofFn window) covariance =
       2 * ∑ j, ∑ i, bandWeights j * windowWeights i * covariance (band j) (window i) := by
   intro fitted windowWeights bandWeights
-  simp only [Calculate.crossPart, pairSum, total_map_ofFn,
+  simp only [Calculation.crossPart, pairSum, sum_map_ofFn,
     windowWeight_eq band window enough_samples, bandWeight_eq band window enough_samples,
     windowWeights, bandWeights, fitted, one_add_one_eq_two]
 
@@ -246,13 +250,14 @@ fitting it for every sample. The equality also holds in floating-point arithmeti
 theorem lineResult_eq {α : Type*} [Add α] [Sub α] [Mul α] [Div α] [OfNat α 0] [OfNat α 1]
     (band window : List (Sample α)) (covariance : Sample α → Sample α → α) :
     lineResult band window covariance =
-      { width := Calculate.width band window
-        window := Calculate.windowPart band window covariance
-        band := Calculate.bandPart band window covariance
-        cross := Calculate.crossPart band window covariance } := by
-  simp only [lineResult, lineResultFrom, Calculate.width, Calculate.windowPart, Calculate.bandPart,
-    Calculate.crossPart, pairSum, pairSumOf, Calculate.windowWeight, Calculate.bandWeight,
-    Calculate.fitted, List.map_map, Function.comp_def]
+      { width := Calculation.width band window
+        window := Calculation.windowPart band window covariance
+        band := Calculation.bandPart band window covariance
+        cross := Calculation.crossPart band window covariance } := by
+  simp only [lineResult, lineResultFrom, Calculation.width, Calculation.windowPart,
+    Calculation.bandPart,
+    Calculation.crossPart, pairSum, pairSumOf, Calculation.windowWeight, Calculation.bandWeight,
+    Calculation.fitted, List.map_map, Function.comp_def]
 
 /-!
 
@@ -262,7 +267,7 @@ theorem lineResult_eq {α : Type*} [Add α] [Sub α] [Mul α] [Div α] [OfNat α
 
 /-- For noise with the given covariances, the three calculated parts add up to the variance of the
 first-order error of the equivalent width. -/
-theorem variance_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic band))
+theorem variance_eq (enough_samples : IsUnit ((designMatrix band)ᵀ * designMatrix band))
     {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
     {bandNoise : Fin nb → Ω → ℝ} {windowNoise : Fin nw → Ω → ℝ}
     (band_finite : ∀ j, MemLp (bandNoise j) 2 P) (window_finite : ∀ i, MemLp (windowNoise i) 2 P)
@@ -271,16 +276,16 @@ theorem variance_eq (enough_samples : IsUnit ((quadratic band)ᵀ * quadratic ba
     (window_shared : ∀ i i',
       cov[windowNoise i, windowNoise i'; P] = covariance (window i) (window i'))
     (both_shared : ∀ j i, cov[bandNoise j, windowNoise i; P] = covariance (band j) (window i)) :
-    let fitted := quadratic window *ᵥ fitContinuum (quadratic band) (fun j => (band j).light)
+    let fitted := designMatrix window *ᵥ fitContinuum (designMatrix band) (fun j => (band j).light)
     let windowWeights := MeasurementEquations.windowWeight (fun i => (window i).spacing) fitted
-    let bandWeights := MeasurementEquations.bandWeight (quadratic band) (quadratic window)
+    let bandWeights := MeasurementEquations.bandWeight (designMatrix band) (designMatrix window)
       (fun i => (window i).spacing) (fun i => (window i).light) fitted
     Var[fun ω => ∑ j, bandWeights j * bandNoise j ω + ∑ i, windowWeights i * windowNoise i ω; P] =
-      Calculate.windowPart (List.ofFn band) (List.ofFn window) covariance +
-      Calculate.bandPart (List.ofFn band) (List.ofFn window) covariance +
-      Calculate.crossPart (List.ofFn band) (List.ofFn window) covariance := by
+      Calculation.windowPart (List.ofFn band) (List.ofFn window) covariance +
+      Calculation.bandPart (List.ofFn band) (List.ofFn window) covariance +
+      Calculation.crossPart (List.ofFn band) (List.ofFn window) covariance := by
   intro fitted windowWeights bandWeights
-  rw [variance_width band_finite window_finite, windowPart_eq band window enough_samples,
+  rw [variance_weighted_noise band_finite window_finite, windowPart_eq band window enough_samples,
     bandPart_eq band window enough_samples, crossPart_eq band window enough_samples]
   simp only [band_shared, window_shared, both_shared, windowWeights, bandWeights, fitted]
 
@@ -306,7 +311,7 @@ theorem blurSteps_eq {n : ℕ} (step start wavelength : ℝ) (step_pos : 0 < ste
   have computed : blurSteps step (List.ofFn weights) (List.ofFn samples) =
       ∑ m, step * (weights m * samples m) := by
     rw [blurSteps, zipped]
-    simpa using total_map_ofFn (fun m => step * (weights m * samples m)) id
+    simpa using sum_map_ofFn (fun m => step * (weights m * samples m)) id
   have on_steps : (fun shift => (∑ m : Fin n,
         (Set.Ico (start + m * step) (start + (m + 1) * step)).indicator (fun _ => weights m) shift) *
         spectrum (wavelength - shift)) =

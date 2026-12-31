@@ -10,9 +10,9 @@ light as the line. This file calculates it from a measured spectrum, together wi
 
 ## ii. Key results
 
-- `Calculate.lineResult` gives the equivalent width and the three parts of its variance.
-- `Calculate.width`, `Calculate.windowPart`, `Calculate.bandPart` and `Calculate.crossPart` give the
-  same quantities one at a time.
+- `Calculation.lineResult` gives the equivalent width and the three parts of its variance.
+- `Calculation.width`, `Calculation.windowPart`, `Calculation.bandPart` and
+  `Calculation.crossPart` give the same quantities one at a time.
 
 ## iii. Table of contents
 
@@ -36,7 +36,7 @@ light as the line. This file calculates it from a measured spectrum, together wi
 
 universe u
 
-namespace MeasurementEquations.Calculate
+namespace MeasurementEquations.Calculation
 
 variable {α : Type u} [Add α] [Sub α] [Mul α] [Div α] [OfNat α 0] [OfNat α 1]
 
@@ -48,9 +48,6 @@ The continuum bands are the samples on both sides of the line. The line window h
 the line.
 
 -/
-
-/-- The sum of a list. -/
-def total (values : List α) : α := values.foldr (· + ·) 0
 
 /-- One sample of a spectrum. -/
 structure Sample (α : Type u) where
@@ -66,7 +63,7 @@ structure Sample (α : Type u) where
   position : Nat
 
 /-- The three numbers of a quadratic, for the terms 1, `x` and `x` squared. -/
-structure Three (α : Type u) where
+structure QuadraticTerms (α : Type u) where
   /-- The number for the term 1. -/
   one : α
   /-- The number for the term `x`. -/
@@ -75,10 +72,10 @@ structure Three (α : Type u) where
   square : α
 
 /-- The terms 1, `x` and `x * x` of a quadratic. -/
-def powers (x : α) : Three α := ⟨1, x, x * x⟩
+def powers (x : α) : QuadraticTerms α := ⟨1, x, x * x⟩
 
 /-- The scalar product of two sets of three numbers. -/
-def dot (u v : Three α) : α := u.one * v.one + u.linear * v.linear + u.square * v.square
+def dot (u v : QuadraticTerms α) : α := u.one * v.one + u.linear * v.linear + u.square * v.square
 
 /-!
 
@@ -103,13 +100,13 @@ structure Symmetric (α : Type u) where
 
 /-- The matrix of the least-squares normal equations for the continuum bands. -/
 def normalMatrix (band : List (Sample α)) : Symmetric α :=
-  let sum (term : Three α → α) : α := total (band.map fun s => term (powers s.offset))
+  let sum (term : QuadraticTerms α → α) : α := List.sum (band.map fun s => term (powers s.offset))
   ⟨sum fun p => p.one * p.one, sum fun p => p.one * p.linear, sum fun p => p.one * p.square,
     sum fun p => p.linear * p.linear, sum fun p => p.linear * p.square,
     sum fun p => p.square * p.square⟩
 
 /-- The solution of `m * answer = right` by Cramer's rule. -/
-def solve (m : Symmetric α) (right : Three α) : Three α :=
+def solve (m : Symmetric α) (right : QuadraticTerms α) : QuadraticTerms α :=
   let c11 := m.d * m.f - m.e * m.e
   let c12 := m.c * m.e - m.b * m.f
   let c13 := m.b * m.e - m.c * m.d
@@ -122,11 +119,11 @@ def solve (m : Symmetric α) (right : Three α) : Three α :=
     (c13 * right.one + c23 * right.linear + c33 * right.square) / determinant⟩
 
 /-- The quadratic continuum fitted by least squares to the samples in the continuum bands. -/
-def fit (band : List (Sample α)) : Three α :=
+def fit (band : List (Sample α)) : QuadraticTerms α :=
   solve (normalMatrix band)
-    ⟨total (band.map fun s => (powers s.offset).one * s.light),
-      total (band.map fun s => (powers s.offset).linear * s.light),
-      total (band.map fun s => (powers s.offset).square * s.light)⟩
+    ⟨List.sum (band.map fun s => (powers s.offset).one * s.light),
+      List.sum (band.map fun s => (powers s.offset).linear * s.light),
+      List.sum (band.map fun s => (powers s.offset).square * s.light)⟩
 
 /-- The fitted continuum at the wavelength of one sample. -/
 def fitted (band : List (Sample α)) (sample : Sample α) : α :=
@@ -140,7 +137,7 @@ def fitted (band : List (Sample α)) (sample : Sample α) : α :=
 
 /-- The equivalent width `W` from the samples in the line window and the continuum bands. -/
 def width (band window : List (Sample α)) : α :=
-  total (window.map fun s => s.spacing * (1 - s.light / fitted band s))
+  List.sum (window.map fun s => s.spacing * (1 - s.light / fitted band s))
 
 /-- The derivative of the equivalent width with respect to the flux of one sample in the line
 window. -/
@@ -150,7 +147,7 @@ def windowWeight (band : List (Sample α)) (sample : Sample α) : α :=
 /-- The derivative of the equivalent width with respect to the flux of the sample `beside` in the
 continuum bands. -/
 def bandWeight (band window : List (Sample α)) (beside : Sample α) : α :=
-  total (window.map fun s =>
+  List.sum (window.map fun s =>
     s.spacing * s.light / (fitted band s * fitted band s) *
       dot (powers s.offset) (solve (normalMatrix band) (powers beside.offset)))
 
@@ -163,8 +160,8 @@ def bandWeight (band window : List (Sample α)) (beside : Sample α) : α :=
 /-- Weight times weight times covariance, added over every pair of samples from two lists. -/
 def pairSum (first second : List (Sample α)) (firstWeight secondWeight : Sample α → α)
     (covariance : Sample α → Sample α → α) : α :=
-  total (first.map fun a =>
-    total (second.map fun b => firstWeight a * secondWeight b * covariance a b))
+  List.sum (first.map fun a =>
+    List.sum (second.map fun b => firstWeight a * secondWeight b * covariance a b))
 
 /-- The variance of the equivalent width from the noise in the line window. -/
 def windowPart (band window : List (Sample α)) (covariance : Sample α → Sample α → α) : α :=
@@ -197,7 +194,7 @@ def neighborCovariance (correlation : List α) (a b : Sample α) : α :=
 /-- The convolution of a broadening kernel with a spectrum at one wavelength, on evenly spaced steps
 of width `step`. `samples` are the spectrum values that the kernel `weights` reach. -/
 def blurSteps (step : α) (weights samples : List α) : α :=
-  total (List.zipWith (fun weight sample => step * (weight * sample)) weights samples)
+  List.sum (List.zipWith (fun weight sample => step * (weight * sample)) weights samples)
 
 /-!
 
@@ -220,7 +217,7 @@ structure LineResult (α : Type u) where
 
 /-- Weight times weight times covariance over every pair, for samples paired with their weight. -/
 def pairSumOf (first second : List (α × Sample α)) (covariance : Sample α → Sample α → α) : α :=
-  total (first.map fun a => total (second.map fun b => a.1 * b.1 * covariance a.2 b.2))
+  List.sum (first.map fun a => List.sum (second.map fun b => a.1 * b.1 * covariance a.2 b.2))
 
 /-- The equivalent width and variance parts of one line from an already fitted continuum. -/
 def lineResultFrom (matrix : Symmetric α) (onLine : List (Sample α × α)) (band : List (Sample α))
@@ -228,9 +225,9 @@ def lineResultFrom (matrix : Symmetric α) (onLine : List (Sample α × α)) (ba
   let windowWeighted := onLine.map fun p => (0 - p.1.spacing / p.2, p.1)
   let bandWeighted := band.map fun beside =>
     let reach := solve matrix (powers beside.offset)
-    (total (onLine.map fun p =>
+    (List.sum (onLine.map fun p =>
       p.1.spacing * p.1.light / (p.2 * p.2) * dot (powers p.1.offset) reach), beside)
-  { width := total (onLine.map fun p => p.1.spacing * (1 - p.1.light / p.2))
+  { width := List.sum (onLine.map fun p => p.1.spacing * (1 - p.1.light / p.2))
     window := pairSumOf windowWeighted windowWeighted covariance
     band := pairSumOf bandWeighted bandWeighted covariance
     cross := (1 + 1) * pairSumOf bandWeighted windowWeighted covariance }
@@ -242,4 +239,4 @@ def lineResult (band window : List (Sample α)) (covariance : Sample α → Samp
   lineResultFrom (normalMatrix band) (window.map fun s => (s, dot (powers s.offset) coefficients))
     band covariance
 
-end MeasurementEquations.Calculate
+end MeasurementEquations.Calculation

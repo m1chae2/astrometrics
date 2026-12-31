@@ -16,7 +16,7 @@ exact, and gives its systematic error otherwise.
 - `fitContinuum` is the least-squares fit of the continuum.
 - `measuredWidth` is the measured equivalent width.
 - `measuredWidth_eq` shows that a measurement without noise is exact.
-- `measuredWidth_error` gives the error caused by another feature beside the line.
+- `measuredWidth_sub_sampledWidth` gives the error caused by another feature beside the line.
 
 ## iii. Table of contents
 
@@ -107,7 +107,8 @@ theorem measuredWidth_eq (enough_samples : IsUnit (bandPowersᵀ * bandPowers)) 
 
 /-- Another feature in the continuum bands, such as a telluric oxygen band, gives the measured
 equivalent width a systematic error of known size. -/
-theorem measuredWidth_error (enough_samples : IsUnit (bandPowersᵀ * bandPowers)) (other : band → ℝ)
+theorem measuredWidth_sub_sampledWidth (enough_samples : IsUnit (bandPowersᵀ * bandPowers))
+    (other : band → ℝ)
     (true_nonzero : ∀ i, (windowPowers *ᵥ continuum) i ≠ 0)
     (fitted_nonzero :
       ∀ i, (windowPowers *ᵥ (continuum + fitContinuum bandPowers other)) i ≠ 0) :

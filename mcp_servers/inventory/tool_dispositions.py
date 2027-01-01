@@ -89,9 +89,6 @@ DECISIONS = {
     ),
     "terminal_add_script": ToolDecision("keep"),
     # ---- Connection tools: not device commands, but not needed ----
-    "observatory_equipment_connect": ToolDecision(
-        "drop", "Switches the devices on, which is a command. The AI is read-only."
-    ),
     "observatory_equipment_computer_setup_command": ToolDecision(
         "drop", "Gives a command that changes the telescope computer. The AI is read-only."
     ),
@@ -335,8 +332,6 @@ DECISIONS = {
         ),
         ToolDecision("drop", DEVICE_COMMAND_NOTE),
     ),
-    # Its name reads like a calculation, but it takes a picture.
-    "observatory_guiding_measure_brightness": ToolDecision("drop", DEVICE_COMMAND_NOTE, "actuate"),
     # ---- Replaced by a broader tool ----
     "target_get": ToolDecision("drop", "Use target_query instead."),
     "backend_health_check": ToolDecision("drop", "Use app_status instead."),

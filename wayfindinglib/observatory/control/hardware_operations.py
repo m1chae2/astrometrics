@@ -65,7 +65,7 @@ from wayfindinglib.shared.frame_sharing import normalize_filter
 
 if TYPE_CHECKING:
     from astrometricslib import StellarObject, Target
-    from wayfindinglib.drivers.interfaces.camera_driver import CameraCooling, CameraPicture
+    from wayfindinglib.drivers.interfaces.camera_driver import CameraCooling
     from wayfindinglib.models.equipment_and_site.enclosure import EnclosureState
     from wayfindinglib.models.policy.safety import SafetyAssessment, SensorReadings
     from wayfindinglib.observatory.control.context import ControlContext
@@ -1229,36 +1229,6 @@ def capture_guide_frame(context: ControlContext, exposure_s: float, gain: float 
     Raises `HardwareError` if the guide camera does not start the exposure.
     """
     _require_accepted(guide_expose(context, exposure_s, gain=gain), "guide exposure")
-
-
-def capture_guide_picture(
-    context: ControlContext, exposure_s: float, gain: float | None, timeout_s: float
-) -> CameraPicture:
-    """Take one guide camera picture and bring it here (`AUTOGUIDING`).
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the guide camera driver and the policy.
-    exposure_s : `float`
-        Exposure length in seconds.
-    gain : `float` or `None`
-        Gain for this picture only. `None` keeps the camera's own.
-    timeout_s : `float`
-        The longest wait for the picture.
-
-    Returns
-    -------
-    picture : `CameraPicture`
-        The picture, in memory.
-
-    Notes
-    -----
-    Raises `HardwareError` if the camera cannot be used or no picture
-    arrives, and `ConflictError` if it is in use.
-    """
-    require_authoritative(context, ObservatoryCapability.AUTOGUIDING)
-    return _run_sync(context.guide_camera_driver.capture_picture(exposure_s, gain, timeout_s))
 
 
 def guide_image(context: ControlContext) -> Any:

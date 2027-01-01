@@ -51,15 +51,14 @@ included because the stops (`mount.stop`, `guiding.stop`) are commands the
 user wants refused in monitor mode (decision of 2026-10-24, issue #95)."""
 
 ALLOWED_IN_MONITOR_MODE = frozenset({
-    "observatory_equipment_connect",
     "observatory_equipment_connect_after_start",
 })
 """Commands that are not refused in monitor mode.
 
 The app sends nothing at all in monitor mode, not even a device setting or a
 stop (owner's decision of 2026-12-22, issue #185, which replaced the one of
-2026-10-24). Connect is not refused, but it only opens the connection to
-listen and switches no device on (see `test_indi_reads_send_nothing.py`).
+2026-10-24). Connecting the drivers only opens the connection to listen and
+switches no device on (see `test_indi_reads_send_nothing.py`).
 Connecting after a start is not refused either, because it then only returns:
 it is asked every few seconds, and monitor mode is not an error
 (`observation/execution/test/test_ekos_auto_connect.py`).
@@ -99,7 +98,6 @@ COMMAND_DRIVER_METHODS = frozenset({
     "set_slew_rate",
     "pulse_guide",
     "expose",
-    "capture_picture",
     "abort_exposure",
     "set_temperature",
     "set_ramp_slope",
@@ -122,7 +120,6 @@ SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
         "element": "TRACK_SIDEREAL",
     },
     "observatory_guiding_capture": {"exposure_s": 1.0},
-    "observatory_guiding_measure_brightness": {"exposure_s": 1.0},
     "observatory_guiding_pulse": {"direction": "north", "duration_ms": 100.0},
     "observatory_guiding_run_exposure_test": {},
     "observatory_guiding_start": {},

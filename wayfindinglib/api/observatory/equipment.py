@@ -22,19 +22,6 @@ __all__ = ["EquipmentControl"]
 class EquipmentControl(ControlChild):
     """Connect the devices and change how the equipment is operated."""
 
-    def connect(self) -> None:
-        """Switch on every device, each on a best-effort basis.
-
-        A status read never does this. In monitor mode another program runs
-        the telescope, so this only connects to the server and listens.
-
-        Owner:
-            wayfindinglib.observatory.control.hardware_operations.connect
-        """
-        from wayfindinglib.observatory.control import hardware_operations
-
-        hardware_operations.connect(self._context)
-
     def computer_setup_command(self) -> str | None:
         """Give the command of a setup step that needs your password.
 

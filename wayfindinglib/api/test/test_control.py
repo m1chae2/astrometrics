@@ -34,7 +34,7 @@ from wayfindinglib.models.equipment_and_site.focus_model import FocusModel
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
 from wayfindinglib.models.policy.delegation import DelegationPolicy, DelegationState, ObservatoryCapability
 from wayfindinglib.models.policy.safety import SafetyRule, SafetyRuleSet, SafetyVerdict
-from wayfindinglib.observatory.control import external_alignment
+from wayfindinglib.observatory.control import external_alignment, hardware_operations
 from wayfindinglib.observatory.performance.nights import ekos_log_ingestion, night_analysis
 from wayfindinglib.observatory.performance.nights.performance_envelope_tasks import get_performance_envelope
 
@@ -618,7 +618,7 @@ def test_connect_lazily_initializes_every_configured_driver(
     """
     monkeypatch.setenv("ASTROMETRICS_TESTING", "1")
 
-    assert observatory.equipment.connect() is None
+    assert hardware_operations.connect(observatory.equipment._context) is None
     assert observatory._driver is not None
 
 

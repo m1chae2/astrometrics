@@ -37,7 +37,6 @@ COMMAND_TOOL_CLASSES = frozenset({"actuate", "safe-stop"})
 """Manifest classes of hardware commands (``safe-stop``: the stops)."""
 
 ALLOWED_IN_MONITOR_MODE = frozenset({
-    "observatory_equipment_connect",
     "observatory_equipment_connect_after_start",
 })
 """Commands that are not refused in monitor mode. Connect only opens the
@@ -62,7 +61,6 @@ SAMPLE_ARGUMENTS = {
         "element": "TRACK_SIDEREAL",
     },
     "observatory_guiding_capture": {"exposure_s": 1.0},
-    "observatory_guiding_measure_brightness": {"exposure_s": 1.0},
     "observatory_guiding_start": {},
     "observatory_guiding_stop": {},
     "observatory_imaging_capture": {"exposure_s": 1.0},
@@ -98,7 +96,6 @@ DRIVER_COMMAND_METHODS = frozenset({
     "set_slew_rate",
     "pulse_guide",
     "expose",
-    "capture_picture",
     "move_relative",
     "set_position",
     "open",
@@ -272,15 +269,14 @@ async def test_every_command_tool_is_refused_in_monitor_mode(server: tuple, tool
     recorder.indi_session.set_property.assert_not_called()
 
 
-async def test_connect_is_not_refused_in_monitor_mode(server: tuple) -> None:
-    """Connect still answers as a tool, and no command goes out.
+async def test_the_recording_drivers_see_a_connect(server: tuple) -> None:
+    """Connecting is not refused in monitor mode, and no command goes out.
 
     The recording drivers see the call, so the "no command" results above are
     not a broken test rig.
     """
-    registry, _wayfinder, recorder = server
-    content = await registry.execute("observatory_equipment_connect", {})
-    assert not isinstance(content, ToolErrorContent), _text(content)
+    _registry, wayfinder, recorder = server
+    await wayfinder.observatory.equipment._context.mount_driver.connect()
     assert recorder.calls_to("connect") > 0
     recorder.indi_session.set_property.assert_not_called()
     assert recorder.commands_sent() == []

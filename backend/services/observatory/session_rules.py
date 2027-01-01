@@ -267,7 +267,6 @@ _LOCKED_LIBRARY_PATHS = frozenset({
     "observatory.guiding.start",
     "observatory.guiding.stop",
     "observatory.guiding.capture",
-    "observatory.guiding.measure_brightness",
     "observatory.equipment.set_device_property",
 })
 """The same for the library calls a script makes with ``library:call`` on

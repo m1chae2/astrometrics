@@ -26,6 +26,7 @@ from wayfindinglib.models.policy.delegation import (
     DelegationState,
     ObservatoryCapability,
 )
+from wayfindinglib.observatory.control import hardware_operations
 from wayfindinglib.test import monitor_mode_support as support
 
 
@@ -78,7 +79,7 @@ def test_connect_is_not_refused(wayfinder: Wayfinder) -> None:
     The recording drivers see the call, so the "no command" results above are
     not a broken test rig.
     """
-    assert wayfinder.observatory.equipment.connect() is None
+    assert hardware_operations.connect(wayfinder.observatory.equipment._context) is None
     assert wayfinder.recording.calls_to("connect") > 0
     assert wayfinder.recording.commands_sent() == []
 

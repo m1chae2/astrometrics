@@ -9,13 +9,6 @@
       "interim_block": "",
       "note": "Gives a command that changes the telescope computer. The AI is read-only."
     },
-    "observatory_equipment_connect": {
-      "tool_class": "actuate",
-      "category": "observatory-control",
-      "disposition": "drop",
-      "interim_block": "",
-      "note": "Switches the devices on, which is a command. The AI is read-only."
-    },
     "observatory_equipment_connect_after_start": {
       "tool_class": "actuate",
       "category": "observatory-control",
@@ -45,13 +38,6 @@
       "note": "Writes the pointing limits and the device protocols into the configuration file."
     },
     "observatory_guiding_capture": {
-      "tool_class": "actuate",
-      "category": "observatory-control",
-      "disposition": "drop",
-      "interim_block": "",
-      "note": "Commanding a device (mount, cameras, focuser, filter wheel, enclosure) is out of scope."
-    },
-    "observatory_guiding_measure_brightness": {
       "tool_class": "actuate",
       "category": "observatory-control",
       "disposition": "drop",

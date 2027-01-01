@@ -112,7 +112,7 @@ def telescope(
                 "delegation_policy",
                 {"id": "default"},
             )
-            wayfinder.observatory.equipment.connect()
+            hardware_operations.connect(wayfinder.observatory.equipment._context)
             yield observatory, wayfinder
         finally:
             if wayfinder is not None:

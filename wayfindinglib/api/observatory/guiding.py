@@ -8,7 +8,6 @@ guider calibrations (the pulse-to-pixel calibration, the declination
 backlash probe and the guide exposure test). The saved models and the live
 guiding are the ``guiding`` part of `observatory.get_status`.
 Pulses and guide exposures need `AUTOGUIDING` to be `AUTHORITATIVE`.
-`measure_brightness` takes one picture and returns numbers about it.
 """
 
 from typing import Any
@@ -17,7 +16,6 @@ from astrometricslib.exceptions import ConfigurationError, ExternalServiceError
 from astrometricslib.parameters import resolve_parameter
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
 from wayfindinglib.models.session.guide_exposure_ladder import GuideExposureLadder
-from wayfindinglib.models.session.guide_frame_brightness import GuideFrameBrightness
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
 from wayfindinglib.models.session.telemetry import GuidingSpectrumAnalysis
 from wayfindinglib.observatory.control.context import ControlChild
@@ -99,41 +97,6 @@ class GuidingControl(ControlChild):
         from wayfindinglib.observatory.control import hardware_operations
 
         hardware_operations.capture_guide_frame(self._context, exposure_s, gain=gain)
-
-    def measure_brightness(self, exposure_s: float, *, gain: float | None = None) -> GuideFrameBrightness:
-        """Measure how bright what the guide camera sees is.
-
-        It takes one picture and returns numbers only: the median of each of
-        6 by 8 blocks, the share of saturated pixels and the noise. The
-        picture is kept nowhere and no file is written on the telescope
-        computer. The camera's gain is put back afterwards.
-
-        Owner:
-            wayfindinglib.observatory.control.guide_brightness.measure_brightness
-
-        Parameters
-        ----------
-        exposure_s : `float`
-            Exposure length in seconds, at most 10.
-        gain : `float`, optional
-            Camera gain for this picture. `None` keeps the camera's own.
-
-        Returns
-        -------
-        brightness : `GuideFrameBrightness`
-            The numbers.
-
-        Notes
-        -----
-        Raises `PermissionDeniedError` unless `AUTOGUIDING` is
-        `AUTHORITATIVE`; `ConflictError` while PHD2 loops, calibrates or
-        guides, a night runs or the camera is in use; and `HardwareError` if
-        there is no guide camera of its own, its upload mode is not Client,
-        or no picture arrives in time.
-        """
-        from wayfindinglib.observatory.control import guide_brightness
-
-        return guide_brightness.measure_brightness(self._context, exposure_s, gain)
 
     def _pulse(self, direction: str, duration_ms: float) -> bool:
         """Send one guide pulse to the mount.

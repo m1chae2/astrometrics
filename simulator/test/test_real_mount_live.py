@@ -33,6 +33,7 @@ from wayfindinglib import Wayfinder
 from wayfindinglib.astronomy.coordinate_transforms import current_epoch_to_icrs
 from wayfindinglib.data_access.telescope_options import FlipOption, write_flip_option
 from wayfindinglib.observation.execution import mount_syncs
+from wayfindinglib.observatory.control import hardware_operations
 
 pytestmark = support.needs_indi_simulators
 
@@ -64,7 +65,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
         try:
             wayfinder.observatory.safety.set_mode("shadow", reason="live test")
             wayfinder.observatory.safety.set_mode("control", reason="live test")
-            wayfinder.observatory.equipment.connect()
+            hardware_operations.connect(wayfinder.observatory.equipment._context)
             assert listener.connectServer()
             observatory = wayfinder.observatory
             wait_until(

@@ -1035,13 +1035,6 @@ astrometricslib/pipelines/stacking/noise_curve.py,_SEED,"Fixed seed, so that a r
 astrometricslib/pipelines/spectroscopy/frame_check.py,_KEPT_FRAMES,How many frames' readings are kept in memory; speed only
 astrometricslib/pipelines/spectroscopy/frame_check.py,_START_TRIES,Frames read to find a session's first star; limits the time taken only
 wayfindinglib/observatory/control/hardware_operations.py,_LAST_GUIDE_PULSE_SECONDS,Hardware wait: longer than the longest guide pulse (2.5 s)
-wayfindinglib/observatory/control/guide_brightness.py,BLOCK_ROWS,Shape of the returned measurement
-wayfindinglib/observatory/control/guide_brightness.py,BLOCK_COLUMNS,Shape of the returned measurement
-wayfindinglib/observatory/control/guide_brightness.py,SATURATED_AT,Definition of the returned measurement: what counts as a saturated pixel
-wayfindinglib/observatory/control/guide_brightness.py,LONGEST_EXPOSURE_S,Input sanity limit
-wayfindinglib/observatory/control/guide_brightness.py,PICTURE_WAIT_S,"Network retry, timeout or physical ratio; affects only failure handling"
-wayfindinglib/observatory/control/guide_brightness.py,PHD2_ANSWER_S,"Network retry, timeout or physical ratio; affects only failure handling"
-wayfindinglib/drivers/indi/camera_driver.py,_PICTURE_POLL_SECONDS,Polling interval of a wait; plumbing
 wayfindinglib/observation/execution/ekos_auto_connect.py,_TRIES,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observation/execution/ekos_auto_connect.py,_FIRST_PAUSE_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observation/execution/ekos_auto_connect.py,_IDLE,Numeric code of an Ekos D-Bus value

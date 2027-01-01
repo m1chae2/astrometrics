@@ -2,9 +2,6 @@
 
 from .focus_plots import plot_focus_vs_temperature
 from .helpers import (
-    plot_fits_star_field,
-    plot_photometry_analysis,
-    plot_spectroscopy_analysis,
     plot_stellar_analyses,
     plot_stellar_analysis,
     plot_stellar_photometry,
@@ -19,7 +16,6 @@ from .layers import (
     PhotometryOverlay,
     SpectrumOverlay,
     StarOverlay,
-    StarSelectionOverlay,
 )
 
 __all__ = [
@@ -28,11 +24,7 @@ __all__ = [
     "PhotometryOverlay",
     "SpectrumOverlay",
     "StarOverlay",
-    "StarSelectionOverlay",
-    "plot_fits_star_field",
     "plot_focus_vs_temperature",
-    "plot_photometry_analysis",
-    "plot_spectroscopy_analysis",
     "plot_stellar_analyses",
     "plot_stellar_analysis",
     "plot_stellar_photometry",

@@ -37,7 +37,6 @@ from astrometricslib.jobs import (
     report_started_jobs,
     run_as_background_job,
 )
-from astrometricslib.reports import StackSummary
 from backend.services.data.stack_kinds import (
     find_stack,
     is_spectrum,
@@ -46,8 +45,16 @@ from backend.services.data.stack_kinds import (
     stack_listing,
     stack_setup,
 )
+from backend.services.data.stack_pictures import known_pictures
 from backend.services.processing.equipment_choice import frames_for_selection, stack_for_equipment
-from backend.services.processing.stack_summary import summarize_stack
+from backend.services.processing.luminance_first import split_by_kind
+from backend.services.processing.stack_groups import group_rows
+from backend.services.processing.stack_summary import (
+    StackSummaryAnswer,
+    frame_exposures,
+    summarize_stack,
+)
+from backend.services.processing.stack_warnings import warnings_of_stack
 from backend.services.subject_resolver import SubjectResolver
 
 logger = logging.getLogger(__name__)
@@ -163,7 +170,7 @@ class _QuickReads:
     _astrometrics: Any
     _subjects: SubjectResolver
 
-    def get_stack_summary(self, target: str, stack_path: str) -> StackSummary:
+    def get_stack_summary(self, target: str, stack_path: str) -> StackSummaryAnswer:
         """Summarize one stack of a target (``processing:stack_summary``).
 
         Parameters
@@ -175,8 +182,9 @@ class _QuickReads:
 
         Returns
         -------
-        summary : `StackSummary`
-            The summary of the stack, from the stack and its job.
+        summary : `StackSummaryAnswer`
+            The summary of the stack, from the stack and its job, with the
+            names of what is wrong with it.
 
         Raises
         ------
@@ -196,7 +204,18 @@ class _QuickReads:
             )
         spectral = is_spectrum(stack, configurations)
         job = self._astrometrics.jobs.get(stack.job_id) if stack.job_id else None
-        return summarize_stack(subject.id, stack, job, spectral=spectral)
+        summary = summarize_stack(subject.id, stack, job, spectral=spectral)
+        return StackSummaryAnswer(
+            **summary.model_dump(),
+            warnings=warnings_of_stack(self._astrometrics, subject, stack, job),
+            group_rows=group_rows(self._astrometrics, subject, stack, summary),
+            frame_exposures=frame_exposures(
+                known_pictures(self._astrometrics, subject, stack, job),
+                subject.frames,
+                summary.exposure_groups,
+                summary.frames_stacked,
+            ),
+        )
 
 
 class StackReviewService(_QuickReads):
@@ -474,7 +493,12 @@ class StackReviewService(_QuickReads):
                 )
             # The frame-list check reads no frame, so a bad list is refused
             # before a job starts.
-            frames = check_frame_choice(self._frames_from_list(target_id, image_files), target)
+            listed = self._frames_from_list(target_id, image_files)
+            imaging, spectral = split_by_kind(listed)
+            if imaging and spectral:
+                # Stack Frames takes both kinds, but a check looks at one.
+                raise InvalidArgumentError("Select one kind of frames to check.")
+            frames = check_frame_choice(listed, target)
         else:
             frames = frames_for_selection(
                 self._astrometrics,

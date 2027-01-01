@@ -93,16 +93,30 @@ PLANNER_GROUPS = {
 
 OBSERVATORY_GROUPS = {
     "mount": {"slew", "move", "stop", "park", "unpark", "set_tracking", "set_slew_rate"},
-    "imaging": {"capture", "stop", "set_filter", "move_focuser", "refocus"},
+    "imaging": {"capture", "stop", "set_filter", "move_focuser", "refocus", "warm_camera"},
     "guiding": {"start", "stop", "capture"},
     "safety": {"set_mode"},
-    "equipment": {"connect", "get_settings", "update_settings", "set_device_property"},
+    "equipment": {
+        "computer_setup_command",
+        "connect_after_start",
+        "get_settings",
+        "update_settings",
+        "set_device_property",
+    },
     "remote": {"query_folders", "query_files", "download_frames", "download_logs"},
     "performance": {"get", "query", "get_limits"},
 }
 """Each group of `Wayfinder.observatory` and its public members."""
 
-OBSERVATORY_MEMBERS = frozenset({"get_status", "start", "pause", "skip", "stop", *OBSERVATORY_GROUPS})
+OBSERVATORY_MEMBERS = frozenset({
+    "get_status",
+    "start",
+    "pause",
+    "skip",
+    "stop",
+    "take_darks",
+    *OBSERVATORY_GROUPS,
+})
 """The public members of `Wayfinder.observatory` itself."""
 
 WAYFINDER_METHODS = frozenset({"close"})

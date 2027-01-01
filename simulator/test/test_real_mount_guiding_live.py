@@ -3,6 +3,7 @@
 Description: Starts the stand-ins in a temporary world, as the launcher does:
 the driver on simulated motors, the simulated cameras and the real PHD2. The
 fault ``dec-home`` is on, so the picture of the main camera must be shifted.
+The play of the gears is off.
 PHD2 then calibrates by pulsing the real driver, and guides. It does so with
 the same calibration on the other side of the pier, where the picture is
 upside down.
@@ -19,7 +20,7 @@ from simulator.fit.measurements import meridian_ra_degrees
 from simulator.guiding_operator import GUIDING, run_guiding_step
 from simulator.settings import simulator_config_text
 from simulator.test import indi_server_support as support
-from simulator.trouble import TROUBLE_VARIABLE
+from simulator.trouble import PERFECT_MOUNT, TROUBLE_VARIABLE
 from wayfindinglib.drivers import PHD2Client
 from wayfindinglib.drivers.phd2.phd2_events import parse_guide_step_event
 
@@ -78,7 +79,8 @@ def test_phd2_guides_the_real_driver_and_the_picture_is_shifted(
 ) -> None:
     """All devices know the mount by its real name."""
     monkeypatch.setenv(mount_driver.MOUNT_VARIABLE, "real")
-    monkeypatch.setenv(TROUBLE_VARIABLE, "dec-home=2")
+    # No play: the test judges the guiding of a mount that follows its motors.
+    monkeypatch.setenv(TROUBLE_VARIABLE, f"dec-home=2,{PERFECT_MOUNT}")
     if observatory.unavailable_reason(include_overlay=False) is not None:
         pytest.skip(observatory.unavailable_reason(include_overlay=False))
     if reason := mount_driver.prepare(tmp_path, tmp_path / "driver"):

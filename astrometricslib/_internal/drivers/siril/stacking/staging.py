@@ -7,6 +7,7 @@ the layer of the driver class `ImageProcessing` that holds this.
 """
 
 import contextlib
+import dataclasses
 import logging
 import os
 import shutil
@@ -17,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from astrometricslib._internal.drivers.batch_calibration import (
+    BatchCalibration,
     choose_batch_calibration,
     choose_flat_bias,
 )
@@ -32,6 +34,7 @@ from astrometricslib._internal.drivers.file_staging import stage_file
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_data
 from astrometricslib._internal.drivers.frame_prefetch import prefetch_frames
 from astrometricslib._internal.drivers.siril.core.session import SirilSession
+from astrometricslib._internal.drivers.siril.stacking.script_builders import StagedFrameCounts
 
 logger = logging.getLogger(__name__)
 
@@ -443,8 +446,6 @@ class SirilStaging(SirilSession):
             `None` when no smoothing is to be applied. `None` when no
             ``assess_flats`` was given.
         """
-        import dataclasses
-
         if assess_flats is None:
             (job_logger or logger).warning(
                 "Flat calibration: no flat assessment step was given; the flats are not checked or smoothed."
@@ -472,6 +473,66 @@ class SirilStaging(SirilSession):
                 assessment, smoothing_sigma_pixels=None, issues=[*assessment.issues, note]
             )
         return assessment
+
+    def assess_and_restore_masters(
+        self,
+        target_folder: str,
+        counts: StagedFrameCounts,
+        uses_color_filter_array: bool,
+        camera: str | None,
+        assess_flats: Callable[[list[str], str | None], Any] | None,
+        job_logger: logging.Logger,
+    ) -> tuple[set[str], float | None, StagedFrameCounts]:
+        """Check the staged flats and copy in the masters already built.
+
+        The flats are assessed before the cache is searched: clipped frames
+        are taken out of the staged folder first, so the cache key is the key
+        of the frames that are used.
+
+        Parameters
+        ----------
+        target_folder : `str`
+            The work folder, with the calibration frames staged.
+        counts : `StagedFrameCounts`
+            The staged counts.
+        uses_color_filter_array : `bool`
+            Whether the lights come from a color sensor.
+        camera : `str` or `None`
+            The camera that took the flats.
+        assess_flats : `Callable` or `None`
+            The stacking pipeline's flat measurement.
+        job_logger : `logging.Logger`
+            Logger for the findings.
+
+        Returns
+        -------
+        restored_master_kinds : `set` [`str`]
+            The masters restored from the cache.
+        flat_smoothing_sigma : `float` or `None`
+            The blur width for a master flat built now, or `None`.
+        counts : `StagedFrameCounts`
+            The counts, with the flats that were left out taken off.
+        """
+        flat_assessment = None
+        if counts.flats > 0:
+            flat_assessment = self.assess_staged_flats(
+                target_folder,
+                uses_color_filter_array,
+                job_logger=job_logger,
+                camera=camera,
+                assess_flats=assess_flats,
+            )
+            counts = dataclasses.replace(counts, flats=len(os.listdir(os.path.join(target_folder, "flats"))))
+        restored_master_kinds = self.restore_cached_calibration_masters(target_folder, job_logger=job_logger)
+        flat_smoothing_sigma = None
+        if flat_assessment is not None:
+            self.last_run_diagnostics["flat_calibration"] = flat_assessment.as_diagnostics()
+            # A master restored from the cache was built, smoothed or
+            # not, under the same recipe, so only a master built now
+            # is blurred.
+            if "flat" not in restored_master_kinds:
+                flat_smoothing_sigma = flat_assessment.smoothing_sigma_pixels
+        return restored_master_kinds, flat_smoothing_sigma, counts
 
     def store_calibration_masters_in_cache(
         self, target_folder: str, job_logger: logging.Logger | None = None
@@ -630,6 +691,136 @@ class SirilStaging(SirilSession):
             self.last_run_diagnostics.setdefault(CALIBRATION_MATCH_BLOCKING_FLAGS_KEY, []).append(flag)
         return selection.frames
 
+    def _readable_paths(self, candidate_paths: list[str]) -> set:
+        """Check FITS readability for many candidate paths concurrently.
+
+        Each check opens a file with astropy and reads its header, which
+        releases the GIL during the actual disk read, so a small thread pool
+        overlaps I/O across candidates instead of checking them one at a time.
+
+        Parameters
+        ----------
+        candidate_paths : `list` [`str`]
+            The files to check.
+
+        Returns
+        -------
+        readable_paths : `set`
+            Subset of `candidate_paths` whose FITS data read successfully.
+        """
+        if not candidate_paths:
+            return set()
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            is_readable_by_path = dict(
+                zip(candidate_paths, pool.map(self._is_fits_file_readable, candidate_paths), strict=False)
+            )
+        return {path for path, is_readable in is_readable_by_path.items() if is_readable}
+
+    def stage_calibration_frames(
+        self,
+        target_folder: str,
+        batch_calibration: BatchCalibration,
+        log: Callable[[str], None],
+        warn: Callable[[str], None],
+    ) -> None:
+        """Link the chosen dark, bias and flat frames into a work folder.
+
+        Stacking and photometry both stage them this way, so a set of frames
+        has one cached master.
+
+        Parameters
+        ----------
+        target_folder : `str`
+            The work folder, with its ``darks``, ``biases``, ``flats`` and
+            ``flat_biases`` folders.
+        batch_calibration : `BatchCalibration`
+            The frames the calibration library chose for one batch of lights.
+        log : `Callable` [[`str`], `None`]
+            Writes an information line to the run's log.
+        warn : `Callable` [[`str`], `None`]
+            Writes a warning line to the run's log.
+        """
+        library = self.calibration_library
+        dark_idx = 0
+        bias_idx = 0
+        flat_bias_idx = 0
+        flat_idx = 0
+        cam = batch_calibration.camera
+        light_binning = batch_calibration.binning
+
+        dark_frame_paths = self._record_calibration_selection(batch_calibration.dark, "dark", log, warn)
+        readable_dark_paths = self._readable_paths(dark_frame_paths)
+        for item in dark_frame_paths:
+            if item not in readable_dark_paths:
+                log(f"Skipping corrupted/unreadable dark frame: {item}")
+                continue
+            try:
+                stage_file(item, os.path.join(target_folder, "darks", f"dark_{dark_idx:05d}.fits"))
+                dark_idx += 1
+                # Kept for the calibration record: the darks applied.
+                self.last_run_diagnostics.setdefault(DARK_FRAME_PATHS_KEY, []).append(item)
+            except OSError as e:
+                log(f"Error symlinking dark {item}: {e}")
+
+        lights_bias_selection = batch_calibration.bias
+        bias_frame_paths = self._record_calibration_selection(lights_bias_selection, "bias", log, warn)
+        readable_bias_paths = self._readable_paths(bias_frame_paths)
+        for item in bias_frame_paths:
+            if item not in readable_bias_paths:
+                log(f"Skipping corrupted/unreadable bias frame: {item}")
+                continue
+            try:
+                stage_file(item, os.path.join(target_folder, "biases", f"bias_{bias_idx:05d}.fits"))
+                bias_idx += 1
+                # The library file behind the link, for the quality
+                # step (the flat-to-light match reads the bias level
+                # from these).
+                self.last_run_diagnostics.setdefault(BIAS_FRAME_PATHS_KEY, []).append(item)
+            except OSError as e:
+                log(f"Error symlinking bias {item}: {e}")
+
+        flat_selection = batch_calibration.flat
+        flat_frame_paths = self._record_calibration_selection(flat_selection, "flat", log, warn)
+        readable_flat_paths = self._readable_paths(flat_frame_paths)
+        for item in flat_frame_paths:
+            if item not in readable_flat_paths:
+                log(f"Skipping corrupted/unreadable flat frame: {item}")
+                continue
+            try:
+                stage_file(item, os.path.join(target_folder, "flats", f"flat_{flat_idx:05d}.fits"))
+                flat_idx += 1
+                # The library file behind the link, so the quality
+                # step can rebuild the flat's dust map from it (the
+                # master flat is not kept).
+                self.last_run_diagnostics.setdefault(FLAT_FRAME_PATHS_KEY, []).append(item)
+            except OSError as e:
+                log(f"Error symlinking flat {item}: {e}")
+
+        flat_bias_frame_paths = self._select_flat_bias_frames(
+            library=library,
+            camera=cam,
+            light_binning=light_binning,
+            flat_selection=flat_selection,
+            staged_flat_count=flat_idx,
+            lights_bias_selection=lights_bias_selection,
+            log=log,
+            warn=warn,
+        )
+        readable_flat_bias_paths = self._readable_paths(flat_bias_frame_paths)
+        for item in flat_bias_frame_paths:
+            if item not in readable_flat_bias_paths:
+                log(f"Skipping corrupted/unreadable flat bias frame: {item}")
+                continue
+            try:
+                stage_file(
+                    item,
+                    os.path.join(target_folder, "flat_biases", f"flat_bias_{flat_bias_idx:05d}.fits"),
+                )
+                flat_bias_idx += 1
+                self.last_run_diagnostics.setdefault(FLAT_BIAS_FRAME_PATHS_KEY, []).append(item)
+            except OSError as e:
+                log(f"Error symlinking flat bias {item}: {e}")
+
     def build_directories(
         self,
         id: str,
@@ -673,34 +864,7 @@ class SirilStaging(SirilSession):
             os.makedirs(folder_path, exist_ok=True)
 
         library = self.calibration_library
-
         light_idx = 0
-        dark_idx = 0
-        bias_idx = 0
-        flat_bias_idx = 0
-        flat_idx = 0
-
-        def find_readable_paths(candidate_paths: list[str]) -> set:
-            """Check FITS readability for many candidate paths concurrently.
-
-            Each check opens a file with astropy and reads its
-            header, which releases the GIL during the actual disk
-            read, so a small thread pool overlaps I/O across
-            candidates instead of checking them one at a time.
-
-            Returns
-            -------
-            readable_paths : `set`
-                Subset of `candidate_paths` whose FITS data read
-                successfully.
-            """
-            if not candidate_paths:
-                return set()
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                is_readable_by_path = dict(
-                    zip(candidate_paths, pool.map(self._is_fits_file_readable, candidate_paths), strict=False)
-                )
-            return {path for path, is_readable in is_readable_by_path.items() if is_readable}
 
         # Handle FrameRecord list (Modern)
         if isinstance(image_files, list) and len(image_files) > 0:
@@ -711,7 +875,7 @@ class SirilStaging(SirilSession):
                 for frame in image_files
                 if camera_filter is None or frame.capture.camera == camera_filter
             ]
-            readable_light_paths = find_readable_paths(candidate_light_paths)
+            readable_light_paths = self._readable_paths(candidate_light_paths)
 
             # Applied after the readability filter so a corrupt frame
             # cannot skew which geometry looks dominant.
@@ -769,85 +933,7 @@ class SirilStaging(SirilSession):
             if matching_frames:
                 staged_light_paths = sorted(readable_light_paths)
                 batch_calibration = choose_batch_calibration(library, matching_frames, staged_light_paths)
-                cam = batch_calibration.camera
-                light_binning = batch_calibration.binning
-
-                dark_frame_paths = self._record_calibration_selection(
-                    batch_calibration.dark, "dark", log, warn
-                )
-                readable_dark_paths = find_readable_paths(dark_frame_paths)
-                for item in dark_frame_paths:
-                    if item not in readable_dark_paths:
-                        log(f"Skipping corrupted/unreadable dark frame: {item}")
-                        continue
-                    try:
-                        stage_file(item, os.path.join(target_folder, "darks", f"dark_{dark_idx:05d}.fits"))
-                        dark_idx += 1
-                        # Kept for the calibration record: the darks applied.
-                        self.last_run_diagnostics.setdefault(DARK_FRAME_PATHS_KEY, []).append(item)
-                    except OSError as e:
-                        log(f"Error symlinking dark {item}: {e}")
-
-                lights_bias_selection = batch_calibration.bias
-                bias_frame_paths = self._record_calibration_selection(
-                    lights_bias_selection, "bias", log, warn
-                )
-                readable_bias_paths = find_readable_paths(bias_frame_paths)
-                for item in bias_frame_paths:
-                    if item not in readable_bias_paths:
-                        log(f"Skipping corrupted/unreadable bias frame: {item}")
-                        continue
-                    try:
-                        stage_file(item, os.path.join(target_folder, "biases", f"bias_{bias_idx:05d}.fits"))
-                        bias_idx += 1
-                        # The library file behind the link, for the quality
-                        # step (the flat-to-light match reads the bias level
-                        # from these).
-                        self.last_run_diagnostics.setdefault(BIAS_FRAME_PATHS_KEY, []).append(item)
-                    except OSError as e:
-                        log(f"Error symlinking bias {item}: {e}")
-
-                flat_selection = batch_calibration.flat
-                flat_frame_paths = self._record_calibration_selection(flat_selection, "flat", log, warn)
-                readable_flat_paths = find_readable_paths(flat_frame_paths)
-                for item in flat_frame_paths:
-                    if item not in readable_flat_paths:
-                        log(f"Skipping corrupted/unreadable flat frame: {item}")
-                        continue
-                    try:
-                        stage_file(item, os.path.join(target_folder, "flats", f"flat_{flat_idx:05d}.fits"))
-                        flat_idx += 1
-                        # The library file behind the link, so the quality
-                        # step can rebuild the flat's dust map from it (the
-                        # master flat is not kept).
-                        self.last_run_diagnostics.setdefault(FLAT_FRAME_PATHS_KEY, []).append(item)
-                    except OSError as e:
-                        log(f"Error symlinking flat {item}: {e}")
-
-                flat_bias_frame_paths = self._select_flat_bias_frames(
-                    library=library,
-                    camera=cam,
-                    light_binning=light_binning,
-                    flat_selection=flat_selection,
-                    staged_flat_count=flat_idx,
-                    lights_bias_selection=lights_bias_selection,
-                    log=log,
-                    warn=warn,
-                )
-                readable_flat_bias_paths = find_readable_paths(flat_bias_frame_paths)
-                for item in flat_bias_frame_paths:
-                    if item not in readable_flat_bias_paths:
-                        log(f"Skipping corrupted/unreadable flat bias frame: {item}")
-                        continue
-                    try:
-                        stage_file(
-                            item,
-                            os.path.join(target_folder, "flat_biases", f"flat_bias_{flat_bias_idx:05d}.fits"),
-                        )
-                        flat_bias_idx += 1
-                        self.last_run_diagnostics.setdefault(FLAT_BIAS_FRAME_PATHS_KEY, []).append(item)
-                    except OSError as e:
-                        log(f"Error symlinking flat bias {item}: {e}")
+                self.stage_calibration_frames(target_folder, batch_calibration, log, warn)
 
             return target_folder
 

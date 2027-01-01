@@ -1,0 +1,14 @@
+name = "MeasurementEquations"
+defaultTargets = ["MeasurementEquations"]
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "v4.37.1"
+
+[[lean_lib]]
+name = "MeasurementEquations"
+
+[[lean_exe]]
+name = "equation_table"
+root = "EquationTable"

@@ -23,6 +23,7 @@ from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.planning.observation import ObservationTiming
 from wayfindinglib.observation.execution import schedule_run
 from wayfindinglib.observation.execution.schedule_run import ScheduleRun
+from wayfindinglib.observation.planning import observation_records
 from wayfindinglib.observation.planning.target_rise import first_time_within
 from wayfindinglib.shared.observation_reading import current_night
 from wayfindinglib.shared.test.frame_library_helpers import FakeLibrary, make_frame
@@ -158,3 +159,84 @@ def test_a_set_start_listed_first_is_not_given_the_first_setup(
     starts = {entry.target_id: entry.computed_start_time for entry in queue}
     # A later setup and the reserve of a minute.
     assert at - starts["M 106"] == timedelta(seconds=360)
+
+
+def _usual_setups(rig: Rig, monkeypatch: pytest.MonkeyPatch, dusk: datetime | None = None) -> None:
+    """Take the usual setup times, and let it be dark from `dusk` on."""
+    monkeypatch.setattr(
+        schedule_run, "measured_setup_s", lambda _logs, *, is_first: 540.0 if is_first else 300.0
+    )
+    monkeypatch.setattr(rig.library.config, "get_logs_db_path", lambda: "logs.db", raising=False)
+    monkeypatch.setattr(schedule_run, "_darkness", lambda *_: (dusk, ""))
+
+
+def _set_at(rig: Rig, name: str, at: datetime) -> Observation:
+    """Plan two 60 s exposures with a set start, which may have passed since.
+
+    Returns
+    -------
+    observation : `Observation`
+        The observation.
+    """
+    return rig.planner.observations.create(
+        rig.library.targets.get(name),
+        [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60.0, count=2)],
+        timing=ObservationTiming.START_AT,
+        timing_at=at,
+    )
+
+
+@pytest.mark.parametrize(
+    ("set_in_min", "goes_first", "waits_until_min"),
+    [
+        (5, True, 0),
+        (-10, True, 0),
+        (12, False, 6),
+        (-30, False, 0),
+        (120, False, 114),
+    ],
+    ids=[
+        "setup is due",
+        "just passed",
+        "due soon, Ekos takes it first itself",
+        "long missed",
+        "far off",
+    ],
+)
+def test_a_set_start_whose_setup_is_due_is_sent_first(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, set_in_min: int, goes_first: bool, waits_until_min: int
+) -> None:
+    """With no time for Ekos, ahead of a long target listed before it."""
+    _usual_setups(rig, monkeypatch)
+    # A time that has passed was still to come when it was planned.
+    monkeypatch.setattr(observation_records, "_refuse_time_outside_the_night", lambda *_: None)
+    now = datetime.now(UTC)
+    at = now + timedelta(minutes=set_in_min)
+    schedule = rig.tonight(rig.plan("M 57", 200), _set_at(rig, "M 106", at))
+
+    queue = ScheduleRun(rig.butler, rig.library, schedule, None, None).state().queue
+
+    order = [entry.target_id for entry in queue]
+    assert order == (["M 106", "M 57"] if goes_first else ["M 57", "M 106"])
+    timed = next(entry for entry in queue if entry.target_id == "M 106")
+    assert timed.not_before == at
+    # A time still to come is given to Ekos, and none that has passed.
+    wait_min = (timed.computed_start_time - datetime.now(UTC)).total_seconds() / 60.0
+    assert wait_min <= 0.0 if waits_until_min == 0 else abs(wait_min - waits_until_min) < 1.0
+
+
+def test_no_other_time_puts_a_job_ahead_of_a_due_set_start(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ekos takes a job with a time within ten minutes before one without."""
+    monkeypatch.setattr(observation_records, "_refuse_time_outside_the_night", lambda *_: None)
+    now = datetime.now(UTC)
+    dusk = now + timedelta(minutes=12)
+    _usual_setups(rig, monkeypatch, dusk)
+    later, sooner = _set_at(rig, "M 57", now + timedelta(minutes=14)), _set_at(rig, "M 106", now)
+    schedule = rig.tonight(rig.plan("M 57", 200), later, sooner)
+
+    queue = ScheduleRun(rig.butler, rig.library, schedule, None, None).state().queue
+
+    # By their set times, then the one without one, which waits for the dark.
+    assert [entry.id for entry in queue] == [sooner.id, later.id, schedule.observations[0].id]
+    assert all(entry.computed_start_time <= datetime.now(UTC) for entry in queue)
+    assert queue[-1].not_before == dusk

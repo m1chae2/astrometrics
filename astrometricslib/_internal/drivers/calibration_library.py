@@ -10,6 +10,10 @@ back where that is safe, and says so in a plain sentence:
 
 - A **gain or offset** mismatch falls back to the other settings. The frames
   are used, and the sentence is a soft flag (`CalibrationSelection.flags`).
+  Flats at another offset that have a bias of their own at that offset match
+  fully, with no flag. Such a set, when it holds enough frames for a master,
+  is also used in place of a smaller set at the lights' own offset: a master
+  flat of too few frames puts their noise into every light frame.
 - A **temperature** mismatch (no dark within the tolerance of the lights)
   falls back to the nearest-temperature dark, also with a soft flag.
 - A **binning** mismatch never falls back. Frames binned differently have
@@ -537,12 +541,16 @@ class CalibrationSelection:
         The gain, offset and binning of each library slot the frames came
         from, so a caller can tell which settings the chosen frames were
         taken at. Filled for bias and flat selections.
+    setting_flags : `list` [`str`]
+        The sentences of `flags` that say the frames were taken at another
+        gain or offset than the lights.
     """
 
     frames: list[str]
     flags: list[str] = field(default_factory=list)
     blocking_flags: list[str] = field(default_factory=list)
     chosen_settings: list[CalibrationSetting] = field(default_factory=list)
+    setting_flags: list[str] = field(default_factory=list)
 
 
 def _without_duplicates(paths: list[str]) -> list[str]:
@@ -1336,6 +1344,7 @@ class CalibrationLibrary(BaseModel):
                 if isinstance(exposure_slots, dict)
             }
         chosen, flags, blocking_flags = _choose_slots(slots, iso, offset, binning, "dark", light_label)
+        setting_flags = list(flags)
 
         by_temperature: dict[float | None, list[str]] = {}
         for setting_key, paths in chosen.items():
@@ -1376,7 +1385,9 @@ class CalibrationLibrary(BaseModel):
 
         for flag in [*flags, *blocking_flags]:
             logger.log(flag_log_level, flag)
-        return CalibrationSelection(_without_duplicates(frames), flags, blocking_flags)
+        return CalibrationSelection(
+            _without_duplicates(frames), flags, blocking_flags, setting_flags=setting_flags
+        )
 
     def get_dark_frames(
         self,
@@ -1493,7 +1504,11 @@ class CalibrationLibrary(BaseModel):
             logger.log(flag_log_level, flag)
         frames = _without_duplicates([path for paths in chosen.values() for path in paths])
         return CalibrationSelection(
-            frames, flags, blocking_flags, [parse_calibration_setting_key(key) for key in chosen]
+            frames,
+            flags,
+            blocking_flags,
+            [parse_calibration_setting_key(key) for key in chosen],
+            setting_flags=list(flags),
         )
 
     def get_bias_frames(
@@ -1551,8 +1566,14 @@ class CalibrationLibrary(BaseModel):
         The binning must match exactly; if flats exist for the filter but none
         has the lights' binning, none is chosen and a blocking flag says why.
         Flats at the lights' gain and offset are used when there are any;
-        otherwise every gain and offset is used, with a soft flag. Flats have
-        no temperature slot.
+        otherwise every gain and offset is used, with a soft flag. When the
+        flats this gives are fewer than the configured minimum for a master
+        (`AppConfiguration.get_minimum_calibration_frames`), and the library
+        holds that many at the lights' gain and another offset, with a bias
+        at that offset, those are used instead, with no flag (see
+        `_full_flat_set_with_own_bias`). With no such set, the few flats are
+        used, and the stack is flagged for them. Flats have no temperature
+        slot.
 
         Parameters
         ----------
@@ -1604,14 +1625,88 @@ class CalibrationLibrary(BaseModel):
                     if isinstance(paths, list):
                         slots.setdefault(setting_key, []).extend(_existing(paths, validate_paths))
         chosen, flags, blocking_flags = _choose_slots(slots, iso, offset, binning, "flat", light_label)
-        if flags and self._flat_offset_is_compensated(chosen, camera, iso, offset, binning, validate_paths):
+        full = self._full_flat_set_with_own_bias(slots, chosen, camera, iso, offset, binning, validate_paths)
+        if full:
+            chosen, flags = full, []
+        elif flags and self._flat_offset_is_compensated(chosen, camera, iso, offset, binning, validate_paths):
             flags = []
         for flag in [*flags, *blocking_flags]:
             logger.log(flag_log_level, flag)
         frames = _without_duplicates([path for paths in chosen.values() for path in paths])
         return CalibrationSelection(
-            frames, flags, blocking_flags, [parse_calibration_setting_key(key) for key in chosen]
+            frames,
+            flags,
+            blocking_flags,
+            [parse_calibration_setting_key(key) for key in chosen],
+            setting_flags=list(flags),
         )
+
+    def _full_flat_set_with_own_bias(
+        self,
+        slots: dict[str, list[str]],
+        chosen: dict[str, list[str]],
+        camera: str | None,
+        iso: Any,
+        offset: Any,
+        binning: Any,
+        validate_paths: bool,
+    ) -> dict[str, list[str]]:
+        """Find flats to use in place of too few.
+
+        Parameters
+        ----------
+        slots : `dict` [`str`, `list` [`str`]]
+            Every flat slot of the camera and filter, by library key.
+        chosen : `dict` [`str`, `list` [`str`]]
+            The slots chosen by the lights' settings.
+        camera : `str`, optional
+            The camera name.
+        iso : `Any`
+            The lights' gain or ISO. With `None` nothing is replaced.
+        offset : `Any`
+            The lights' camera offset.
+        binning : `Any`
+            The lights' binning.
+        validate_paths : `bool`
+            Whether the bias selections drop files that no longer exist.
+
+        Returns
+        -------
+        full : `dict` [`str`, `list` [`str`]]
+            The slots of one offset that hold enough frames for a master and
+            have their own bias (see `_flat_offset_is_compensated`), the one
+            with the most frames if several do. Empty when `chosen` holds
+            enough frames, or no offset qualifies.
+        """
+
+        def frame_count(group: dict[str, list[str]]) -> int:
+            """Count the frames of some slots, each file once.
+
+            Returns
+            -------
+            count : `int`
+                The number of different files.
+            """
+            return len({path for paths in group.values() for path in paths})
+
+        if iso is None or not chosen:
+            return {}
+        minimum = self.app_config.get_minimum_calibration_frames()
+        if frame_count(chosen) >= minimum:
+            return {}
+        # Without a gain, `_choose_slots` only keeps the lights' binning.
+        usable, _, _ = _choose_slots(slots, None, None, binning, "flat", _DEFAULT_LIGHT_LABEL)
+        by_setting: dict[tuple[str, float], dict[str, list[str]]] = {}
+        for key, paths in usable.items():
+            setting = parse_calibration_setting_key(key)
+            by_setting.setdefault((setting.gain, setting.offset), {})[key] = paths
+        full = [
+            group
+            for _, group in sorted(by_setting.items())
+            if frame_count(group) >= minimum
+            and self._flat_offset_is_compensated(group, camera, iso, offset, binning, validate_paths)
+        ]
+        return max(full, key=frame_count, default={})
 
     def _flat_offset_is_compensated(
         self,
@@ -1665,13 +1760,25 @@ class CalibrationLibrary(BaseModel):
             same_gain = str(flat_gain).strip() == str(iso).strip()
         if not same_gain:
             return False
+        # Both only ask what the library holds; what stacking then applies,
+        # it selects and logs itself.
         lights_bias = self.select_bias_frames(
-            camera=camera, validate_paths=validate_paths, iso=iso, offset=offset, binning=binning
+            camera=camera,
+            validate_paths=validate_paths,
+            iso=iso,
+            offset=offset,
+            binning=binning,
+            flag_log_level=logging.DEBUG,
         )
         if not lights_bias.frames:
             return False
         flat_bias = self.select_bias_frames(
-            camera=camera, validate_paths=validate_paths, iso=flat_gain, offset=flat_offset, binning=binning
+            camera=camera,
+            validate_paths=validate_paths,
+            iso=flat_gain,
+            offset=flat_offset,
+            binning=binning,
+            flag_log_level=logging.DEBUG,
         )
         return bool(flat_bias.frames) and not flat_bias.flags and not flat_bias.blocking_flags
 
@@ -1690,10 +1797,11 @@ class CalibrationLibrary(BaseModel):
 
         This is `select_flat_frames` without the flags. Flats at the given
         gain and camera offset are used when there are any for the filter;
-        otherwise every gain and offset is used, with a warning. A binning
-        that no flat has gives an empty list. When `iso` is not given, every
-        gain and offset is used. When `binning` is not given, every binning
-        is used.
+        otherwise every gain and offset is used, with a warning. Too few for
+        a master give way to a full set at another offset that has its own
+        bias. A binning that no flat has gives an empty list. When `iso` is
+        not given, every gain and offset is used. When `binning` is not
+        given, every binning is used.
 
         Parameters
         ----------
@@ -1993,6 +2101,7 @@ class CalibrationLibrary(BaseModel):
             flags=[*selection.flags, *sentences],
             blocking_flags=list(selection.blocking_flags),
             chosen_settings=list(selection.chosen_settings),
+            setting_flags=list(selection.setting_flags),
         )
 
     def list_calibration_sets(

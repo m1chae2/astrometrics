@@ -151,12 +151,31 @@ const LABEL_RADIUS_PX = 5;
 const LABEL_FILL_OPACITY = 0.88;
 
 /** The colors and font the labels take from the theme, read once per draw. */
-interface LabelStyle {
+export interface LabelStyle {
   fill: string;
   edge: string;
   selectedEdge: string;
   text: string;
   font: string;
+}
+
+/**
+ * Reads the labels' colors and font from the theme.
+ *
+ * @param {string} [selectedEdge] The edge of the selected object's label; the usual edge when absent.
+ * @returns {LabelStyle} The colors and font.
+ */
+export function readLabelStyle(selectedEdge?: string): LabelStyle {
+  const family = readThemeToken('--font-family-base', 'sans-serif');
+  const size = readThemeTokenNumber('--small-font-size', 11);
+  const edge = readThemeToken('--field-object-marker', '#8ae234');
+  return {
+    fill: readThemeToken('--term-bg-dark', '#181818'),
+    edge,
+    selectedEdge: selectedEdge ?? edge,
+    text: readThemeToken('--text-primary', MISSING_MARKER_COLOR),
+    font: `600 ${size}px ${family}`,
+  };
 }
 
 /**
@@ -169,7 +188,7 @@ interface LabelStyle {
  * @param {LabelStyle} style The colors and font.
  * @returns {void}
  */
-function drawTargetLabels(context: CanvasRenderingContext2D, labels: PlacedTargetLabel[], style: LabelStyle): void {
+export function drawTargetLabels(context: CanvasRenderingContext2D, labels: PlacedTargetLabel[], style: LabelStyle): void {
   context.lineWidth = 1;
   context.font = style.font;
   context.textBaseline = 'middle';
@@ -314,9 +333,8 @@ export class TargetOverlay implements PlanetariumOverlay {
     if (viewKey !== this.previousViewKey) this.previousSides.clear();
     this.previousViewKey = viewKey;
     // The badge is as wide as the name drawn in the label's own font, so set that font before measuring.
-    const family = readThemeToken('--font-family-base', 'sans-serif');
-    const size = readThemeTokenNumber('--small-font-size', 11);
-    context.font = `600 ${size}px ${family}`;
+    const style = readLabelStyle(selectedColor);
+    context.font = style.font;
     const labels = chooseTargetLabels(
       candidates, projectionContext.width, projectionContext.height, this.previousSides,
       (name) => context.measureText(name).width,
@@ -324,13 +342,7 @@ export class TargetOverlay implements PlanetariumOverlay {
     this.previousSides = new Map(labels.map((label) => [label.id, label.side]));
     this.placedLabels = labels;
     if (labels.length > 0) {
-      drawTargetLabels(context, labels, {
-        fill: readThemeToken('--term-bg-dark', '#181818'),
-        edge: readThemeToken('--field-object-marker', '#8ae234'),
-        selectedEdge: selectedColor,
-        text: readThemeToken('--text-primary', MISSING_MARKER_COLOR),
-        font: `600 ${size}px ${family}`,
-      });
+      drawTargetLabels(context, labels, style);
     }
     context.restore();
   }

@@ -290,7 +290,7 @@ def running_world(root: Path) -> Generator[World]:
             try:
                 wayfinder.observatory.safety.set_mode("shadow", reason="live test")
                 wayfinder.observatory.safety.set_mode("control", reason="live test")
-                wayfinder.observatory.equipment.connect()
+                hardware_operations.connect(wayfinder.observatory.equipment._context)
                 assert listener.connectServer()
                 wait_until(
                     lambda: (

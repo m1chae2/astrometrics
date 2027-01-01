@@ -508,6 +508,10 @@ class StarRunState:
         The crowding on the reference frame.
     crowded : `bool` or `None`
         Whether a neighbor's light may reach the aperture.
+    extended_image : `bool`
+        Whether the star's image in the stack is not a point (it is listed
+        because a bright catalog star sits on it). Such a star is never a
+        comparison star or a tie star.
     reference_flux : `float` or `None`
         The star's flux on the session's reference frame, in ADU per second.
     peak_adu : `numpy.ndarray`
@@ -540,7 +544,7 @@ class StarRunState:
     between_session_amplitude_mag : `float` or `None`
         The change between sessions, in magnitudes.
     between_session_significance : `float` or `None`
-        That change over its expected error.
+        How surely the sessions' levels differ, in sigma.
     periodogram : `Periodogram` or `None`
         The cycle search of the star.
     transit_candidate : `TransitCandidate` or `None`
@@ -574,6 +578,7 @@ class StarRunState:
     nearest_neighbor_flux_ratio: float | None = None
     masked_sky_fraction: float | None = None
     crowded: bool | None = None
+    extended_image: bool = False
     reference_flux: float | None = None
     peak_adu: np.ndarray = field(default_factory=lambda: np.zeros(0))
     saturated_points: WorkingLightCurve | None = None

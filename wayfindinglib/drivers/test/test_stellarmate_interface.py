@@ -154,45 +154,6 @@ _REMOTE_LISTING = (
 )
 
 
-def test_guide_log_listing_searches_both_the_phd2_and_the_kstars_folders() -> None:
-    """Verify the Ekos internal guider's folder is searched, not just PHD2's.
-
-    Regression test: only PHD2's own folders were searched, so the guide
-    logs an Ekos user actually has could never be found.
-    """
-    driver = _make_driver()
-    with patch.object(driver, "_run_command", return_value=_REMOTE_LISTING) as mock_run:
-        files = driver.list_remote_guide_logs()
-
-    find_command = mock_run.call_args[0][0][-1]
-    assert ".local/share/kstars/guidelogs" in find_command
-    assert "PHD2_GuideLog_*.txt" in find_command
-    assert "guide_log*.txt" in find_command
-    assert files == [
-        "/home/stellarmate/.local/share/kstars/guidelogs/guide_log-2026-09-24T20-43-58.txt",
-        "/home/stellarmate/PHD2/PHD2_GuideLog_2026-09-20_201500.txt",
-    ]
-
-
-def test_ekos_analyze_log_listing_reads_the_kstars_analyze_folder() -> None:
-    """Verify analyze logs are found in the KStars analyze folder."""
-    driver = _make_driver()
-    listing = "5000\t/home/stellarmate/.local/share/kstars/analyze/ekos-2026-09-23T20-31-48.analyze\n"
-    with patch.object(driver, "_run_command", return_value=listing) as mock_run:
-        files = driver.list_remote_ekos_analyze_logs()
-
-    assert ".local/share/kstars/analyze" in mock_run.call_args[0][0][-1]
-    assert files == ["/home/stellarmate/.local/share/kstars/analyze/ekos-2026-09-23T20-31-48.analyze"]
-
-
-def test_listing_is_empty_when_the_host_cannot_be_reached() -> None:
-    """Verify an unreachable telescope computer gives an empty list."""
-    driver = _make_driver()
-    with patch.object(driver, "_run_command", side_effect=ExternalServiceError("unreachable")):
-        assert driver.list_remote_guide_logs() == []
-        assert driver.list_remote_ekos_analyze_logs() == []
-
-
 def _finished_process(return_code: int = 0) -> MagicMock:
     """Build a stand-in for a finished rsync process.
 
@@ -337,24 +298,6 @@ def test_a_failed_rsync_still_returns_the_files_that_are_current(tmp_path: Path)
 
     assert mock_popen.call_count == 1
     assert local_paths == [str(tmp_path / "PHD2_GuideLog_2026-09-20_201500.txt")]
-
-
-def test_listing_commands_tolerate_missing_folders() -> None:
-    """Verify `find` failing on a missing folder does not fail the listing.
-
-    Regression test: an Ekos-only setup has no PHD2 folder, `find` then
-    exits non-zero, and the listing command raised instead of returning the
-    logs in the folders that do exist.
-    """
-    driver = _make_driver()
-    with patch.object(driver, "_run_command", return_value="") as mock_run:
-        driver.list_remote_guide_logs()
-        guide_command = mock_run.call_args[0][0][-1]
-        driver.list_remote_ekos_analyze_logs()
-        analyze_command = mock_run.call_args[0][0][-1]
-
-    assert guide_command.rstrip().endswith("|| true")
-    assert analyze_command.rstrip().endswith("|| true")
 
 
 def test_kstars_logs_go_into_their_own_folder(tmp_path: Path) -> None:

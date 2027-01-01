@@ -69,6 +69,33 @@ def parse_registration_totals(line: str) -> tuple[int, int] | None:
 _IMPRECISE_COLOR_CALIBRATION_TEXT = "imprecise solution"
 
 
+def parse_star_shape(output: str) -> tuple[int | None, float | None]:
+    """Read what Siril printed while it worked out a picture's star shape.
+
+    Parameters
+    ----------
+    output : `str`
+        What Siril printed while it ran ``findstar`` and ``makepsf stars``.
+
+    Returns
+    -------
+    star_count : `int` or `None`
+        The stars the shape was built from, or, when Siril did not print
+        that, the stars ``findstar`` found. `None` if it printed neither.
+    star_width : `float` or `None`
+        The full width at half maximum of the stars ``findstar`` found, in
+        pixels, or `None`.
+    """
+    found = _STARS_FOUND_PATTERN.findall(output)
+    used = _SHAPE_STARS_PATTERN.findall(output)
+    width = _STAR_WIDTH_PATTERN.search(output)
+    counts = used or found
+    return (
+        int(counts[-1]) if counts else None,
+        float(width.group(1)) if width else None,
+    )
+
+
 def reports_imprecise_color_calibration(output: str) -> bool:
     """Say whether Siril's output warns of a poor colour calibration fit.
 
@@ -97,6 +124,15 @@ _STARS_FOUND_PATTERN = re.compile(r"Found (\d+) Gaussian profile stars")
 _SEQUENCE_FIT_PATTERN = re.compile(r"order: (\d+), nmatched: (\d+), sigx:([\d.eE+-]+), sigy:([\d.eE+-]+)")
 _SEQUENCE_SOLVED_PATTERN = re.compile(r"Image \S*?_(\d+)\.fits? platesolved and updated")
 _SEQUENCE_NOT_SOLVED_PATTERN = re.compile(r"Image \S*?_(\d+) did not solve")
+
+
+# What Siril prints while ``findstar`` and ``makepsf stars`` work out a
+# picture's star shape (read from a run on M 1, Siril 1.4.6):
+#
+#   Found 6534 Gaussian profile stars in image, channel #0 (FWHM 3.183505)
+#   Found 1182 suitably bright, non-saturated stars.
+_SHAPE_STARS_PATTERN = re.compile(r"Found (\d+) suitably bright, non-saturated stars")
+_STAR_WIDTH_PATTERN = re.compile(r"Gaussian profile stars in image[^\n]*\(FWHM ([\d.]+)\)")
 
 
 @dataclass(frozen=True)

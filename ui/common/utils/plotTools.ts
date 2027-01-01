@@ -35,7 +35,6 @@ export type PlotlyTrace = {
   name?: string;
 };
 
-
 export type PlotlyLayout = {
   autosize?: boolean;
   paper_bgcolor?: string;
@@ -193,28 +192,6 @@ export const buildLayout = (overrides?: {
   };
 };
 
-// Clear selection traces whose trace.name begins with `__selection__:`.
-export const clearPlotSelectionTraces = (node: HTMLDivElement | null, Plotly: PlotlyStatic | null, layout?: unknown, config?: unknown) => {
-  if (!node || !Plotly) return;
-  try {
-    const plotNode = node as unknown as PlotNodeLike;
-    if (!plotNode.data || plotNode.data.length === 0) return;
-    const toDelete: number[] = [];
-    plotNode.data.forEach((t: { name?: string } | undefined, i: number) => {
-      if (t && typeof t.name === 'string' && t.name.startsWith('__selection__:')) toDelete.push(i);
-    });
-    if (toDelete.length === 0) return;
-    try {
-      const remaining = (plotNode.data || []).filter((t) => !(t && typeof t.name === 'string' && t.name.startsWith('__selection__:')));
-      Plotly.react(node, remaining as unknown as PlotlyTrace[], layout ?? {}, config ?? {}).catch(() => {
-        try { Plotly.deleteTraces(node, toDelete).catch(() => { }); } catch { /* ignore */ }
-      });
-    } catch {
-      try { Plotly.deleteTraces(node, toDelete).catch(() => { }); } catch { /* ignore */ }
-    }
-  } catch { /* ignore */ }
-};
-
 // clickHandlerRef is an object with a `current` property that stores the last attached handler.
 export const attachClickHandler = (node: HTMLDivElement | null, onClick: (e: unknown) => void, clickHandlerRef?: { current: ((e: unknown) => void) | null } | null) => {
   if (!node) return;
@@ -244,20 +221,3 @@ export const detachClickHandler = (node: HTMLDivElement | null, clickHandlerRef?
     }
   } catch { /* ignore */ }
 };
-
-export const findNearestIndex = (arr: number[], v: number) => {
-  if (!arr || arr.length === 0) return -1;
-  let lo = 0; let hi = arr.length - 1;
-  if (v <= arr[0]) return 0;
-  if (v >= arr[hi]) return hi;
-  while (hi - lo > 1) {
-    const mid = Math.floor((lo + hi) / 2);
-    if (arr[mid] === v) return mid;
-    if (arr[mid] < v) lo = mid; else hi = mid;
-  }
-  return (Math.abs(arr[lo] - v) <= Math.abs(arr[hi] - v)) ? lo : hi;
-};
-
-export const getSelectionTraceName = (id: string) => `__selection__:${id}`;
-
-export const isSelectionTraceName = (name?: string) => typeof name === 'string' && name.startsWith('__selection__:');

@@ -22,7 +22,6 @@ interface SettingsLayoutProps extends LogicResult {
 export const SettingsLayout: React.FC<SettingsLayoutProps> = ({
     activeConfigTab, setActiveConfigTab,
     secondaryWindowEnabled, handleToggleSecondaryWindow,
-    controllerModeEnabled, isChangingControlMode, handleSetControlMode,
     configData, loadingConfig,
     handleConfigChange,
     hasUnsavedChanges,
@@ -118,9 +117,6 @@ export const SettingsLayout: React.FC<SettingsLayoutProps> = ({
                                     configData={configData}
                                     handleConfigChange={handleConfigChange}
                                     loadingConfig={loadingConfig}
-                                    controllerModeEnabled={controllerModeEnabled}
-                                    isChangingControlMode={isChangingControlMode}
-                                    onSetControlMode={handleSetControlMode}
                                     hasUnsavedChanges={hasUnsavedChanges}
                                     configPatch={configPatch}
                                 />

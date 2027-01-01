@@ -60,6 +60,8 @@ export interface PopoverSelectProps {
     placement?: 'below' | 'above';
     /** Makes the button and menu fill the width of the container. */
     fill?: boolean;
+    /** At most as wide as its container: a long choice takes a second line. */
+    wrap?: boolean;
     /**
      * Puts a search box at the top of the menu, for a long list. Typing keeps the choices whose text
      * contains what was typed; spaces, underscores and letter case are ignored. Enter picks the first one.
@@ -97,6 +99,7 @@ export const PopoverSelect: React.FC<PopoverSelectProps> = ({
     size = 'regular',
     placement = 'below',
     fill = false,
+    wrap = false,
     searchable = false,
     onOpenChange,
 }) => {
@@ -224,7 +227,7 @@ export const PopoverSelect: React.FC<PopoverSelectProps> = ({
     );
 
     return (
-        <div className={`popover-select${size === 'compact' ? ' popover-select--compact' : ''}${placement === 'above' ? ' popover-select--above' : ''}${fill ? ' popover-select--fill' : ''} ${className}`.trim()}>
+        <div className={`popover-select${size === 'compact' ? ' popover-select--compact' : ''}${placement === 'above' ? ' popover-select--above' : ''}${fill ? ' popover-select--fill' : ''}${wrap ? ' popover-select--wrap' : ''} ${className}`.trim()}>
             <div className="popover-select__popover-container">
                 <button
                     ref={triggerRef}

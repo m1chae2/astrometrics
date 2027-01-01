@@ -134,6 +134,7 @@ export const ImageViewerDisplay: React.FC = () => {
       onSaveTarget={saveTarget}
       onDeleteTarget={requestDeleteTarget}
       picturePath={picture?.path ?? null}
+      stackPath={picture?.stack_path ?? null}
       collapsed={detailsCollapsed}
       onCollapsedChange={setDetailsCollapsed}
     />

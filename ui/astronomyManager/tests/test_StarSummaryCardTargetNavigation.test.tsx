@@ -124,7 +124,8 @@ describe('StarSummaryCard Target Navigation', () => {
 
     // Verify TargetContext updated
     expect(screen.getByTestId('selected-target-value').textContent).toBe('M 13');
-    expect(screen.getByTestId('pending-target-value').textContent).toBe('M 13');
+    // The target is selected, so no pick is left waiting.
+    expect(screen.getByTestId('pending-target-value').textContent).toBe('');
 
     window.removeEventListener('astrometrics:modeChange', modeChangeSpy);
   });

@@ -6,6 +6,8 @@
  * and Horizontal (Alt/Az) coordinates, and projecting them into 2D screen space.
  */
 
+import type { UnitVector } from './viewCull';
+
 /**
  * Converts Equatorial coordinates (RA/Dec) to Horizontal coordinates (Alt/Az).
  * Uses observer's latitude and Local Sidereal Time (LST).
@@ -139,6 +141,93 @@ export function createAltAzProjector(
     const inBounds = x >= -margin && x <= width + margin && y >= -margin && y <= height + margin;
     const visible = cosA > -0.1 && inBounds;
     return { x, y, visible };
+  };
+}
+
+/**
+ * Builds a function that projects directions given in the observer's own frame: how far each points
+ * toward north, toward the east and straight up. It gives the same points as
+ * {@link createAltAzProjector} with no trigonometry per point, so a point that was turned into a
+ * direction once costs only a few multiplications on every later frame.
+ *
+ * @param {number} centerAlt - Viewport center altitude in degrees.
+ * @param {number} centerAz - Viewport center azimuth in degrees.
+ * @param {number} fov - Field of view in degrees.
+ * @param {number} width - Viewport canvas width in pixels.
+ * @param {number} height - Viewport canvas height in pixels.
+ * @returns {(north: number, east: number, up: number) => ScreenProjection} The projection for this camera.
+ */
+export function createHorizontalProjector(
+  centerAlt: number,
+  centerAz: number,
+  fov: number,
+  width: number,
+  height: number,
+): (north: number, east: number, up: number) => ScreenProjection {
+  const unit = pixelsPerDegree(width, height, fov) * (180.0 / Math.PI);
+  const alt0Rad = (centerAlt * Math.PI) / 180.0;
+  const az0Rad = (centerAz * Math.PI) / 180.0;
+  const sinAlt0 = Math.sin(alt0Rad);
+  const cosAlt0 = Math.cos(alt0Rad);
+  const sinAz0 = Math.sin(az0Rad);
+  const cosAz0 = Math.cos(az0Rad);
+  const centerX = width / 2;
+  const centerY = height / 2;
+  const margin = 100;
+
+  return (north: number, east: number, up: number): ScreenProjection => {
+    const ahead = north * cosAz0 + east * sinAz0;
+    const right = east * cosAz0 - north * sinAz0;
+    const cosA = up * sinAlt0 + ahead * cosAlt0;
+    const denom = 1 + cosA;
+    const x = centerX + (unit * 2 * right) / denom;
+    const y = centerY - (unit * 2 * (up * cosAlt0 - ahead * sinAlt0)) / denom;
+    const inBounds = x >= -margin && x <= width + margin && y >= -margin && y <= height + margin;
+    return { x, y, visible: cosA > -0.1 && inBounds };
+  };
+}
+
+/**
+ * Builds a function that projects places fixed among the stars, given as unit vectors in the RA and
+ * Dec axes (see `unitVectorFromRaDec`), for one camera and one sidereal time. It gives the same
+ * points and altitudes as {@link getAltAz} followed by {@link projectAltAz}.
+ *
+ * @param {number} centerAlt - Viewport center altitude in degrees.
+ * @param {number} centerAz - Viewport center azimuth in degrees.
+ * @param {number} fov - Field of view in degrees.
+ * @param {number} width - Viewport canvas width in pixels.
+ * @param {number} height - Viewport canvas height in pixels.
+ * @param {number} lst - Local Sidereal Time in degrees.
+ * @param {number} latitude - Observer latitude in degrees.
+ * @returns {(direction: UnitVector) => ScreenProjection & { alt: number }} The projection.
+ */
+export function createSkyProjector(
+  centerAlt: number,
+  centerAz: number,
+  fov: number,
+  width: number,
+  height: number,
+  lst: number,
+  latitude: number,
+): (direction: UnitVector) => ScreenProjection & { alt: number } {
+  const project = createHorizontalProjector(centerAlt, centerAz, fov, width, height);
+  const lstRad = (lst * Math.PI) / 180.0;
+  const latitudeRad = (latitude * Math.PI) / 180.0;
+  const sinLst = Math.sin(lstRad);
+  const cosLst = Math.cos(lstRad);
+  const sinLatitude = Math.sin(latitudeRad);
+  const cosLatitude = Math.cos(latitudeRad);
+  const radToDeg = 180.0 / Math.PI;
+
+  return ({ x, y, z }: UnitVector) => {
+    // The parts of the direction toward the meridian and toward the east, after the sky's turn.
+    const meridian = x * cosLst + y * sinLst;
+    const east = y * cosLst - x * sinLst;
+    const north = z * cosLatitude - meridian * sinLatitude;
+    const up = z * sinLatitude + meridian * cosLatitude;
+    const point = project(north, east, up) as ScreenProjection & { alt: number };
+    point.alt = Math.asin(Math.max(-1, Math.min(1, up))) * radToDeg;
+    return point;
   };
 }
 

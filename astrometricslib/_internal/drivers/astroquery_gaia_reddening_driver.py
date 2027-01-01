@@ -50,18 +50,13 @@ lookup by id. Each star gets the same two cells and the same conversion as a
 one-star query would give.
 
 A failed query (no network, a server error, a reply that cannot be read, or
-no reply within `GAIA_QUERY_TIMEOUT_SECONDS`, or `GAIA_BATCH_TIMEOUT_SECONDS`
-for a batch) is raised as `ExternalServiceError`. The deadline is kept inside
-the gateway call, so one hang pauses the archive and the next query fails at
-once. A failed chunk stops the
-prefetch at once, so a failure costs one wait, not one for each chunk. The
-ids that were not answered are marked unavailable, and `get_reddening` raises
-for them without sending a query. Ids already answered stay usable. A later
-prefetch tries again, and any success resets the count of failures in a row.
-For an id that was not prefetched, `get_reddening` still sends a one-star
-query, and after `CONSECUTIVE_FAILURE_LIMIT` failures in a row it raises at
-once, so a run without a connection does not wait for a timeout on every
-star.
+no reply in time) is raised as `ExternalServiceError`. The deadline is kept
+inside the gateway call: one try, with the archive's time limit for a star and
+its limit for a large question for a batch (`outside_services`). The gateway
+asks an archive that failed no more in the same run, so a failure costs one
+wait. A failed chunk stops the prefetch at once. The ids that were not
+answered are marked unavailable, and `get_reddening` raises for them without
+sending a query. Ids already answered stay usable. A later run tries again.
 """
 
 import logging
@@ -77,6 +72,7 @@ from astrometricslib._internal.drivers import outside_services
 from astrometricslib._internal.drivers.interfaces.reddening_driver import ReddeningDriver, ReddeningEstimate
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.offline import network_is_offline
+from astrometricslib.foundation.service_run import service_run
 from astrometricslib.utilities.exceptions import ONLINE_QUERY_ERRORS
 
 logger = logging.getLogger(__name__)
@@ -105,21 +101,6 @@ GAIA_REDDENING_TABLE = "gaiadr3.astrophysical_parameters"
 """The Gaia archive table with the GSP-Phot extinction values. The release is
 pinned (DR3) so the ids and values always come from the same release as the
 star identifier's Gaia queries."""
-
-GAIA_QUERY_TIMEOUT_SECONDS = 60.0
-"""How long to wait for one Gaia reply, in seconds. Gaia's client has no
-timeout of its own, so a stalled connection would otherwise wait for ever.
-The same 60 seconds as the star identifier's Gaia queries."""
-
-GAIA_BATCH_TIMEOUT_SECONDS = 180.0
-"""How long to wait for one batch reply, in seconds. The archive's answer time
-is erratic: on 2026-11-01 one-star queries took 35 s and a 313-star query
-63 s, while other queries of 100 and 200 stars took 6 s and 3 s, so the
-queueing, not the size, sets the time. A run asks once, so a long wait is
-paid at most once."""
-
-CONSECUTIVE_FAILURE_LIMIT = 3
-"""How many failed one-star queries in a row make the driver stop asking."""
 
 GAIA_BATCH_SIZE = 200
 """How many Gaia ids one batch query asks for. A crowded field has about
@@ -369,8 +350,8 @@ def _ask_archive(run_query: Callable[[str], Any] | None, adql_query: str, timeou
 
     Without a query function of its own, the query goes to the Gaia archive
     through the outside-service gateway, and the deadline is kept inside that
-    call. A hang then counts as trouble with the archive, and the gateway
-    pauses it at once, so the next query waits for nothing. A query function
+    call. A hang then counts as a failure, and the gateway asks the archive no
+    more in the run, so the next query waits for nothing. A query function
     given by a test does not use the network and has no deadline.
 
     Parameters
@@ -482,10 +463,10 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
         passes its own function so no network is used; it has no deadline.
     timeout_seconds : `float`, optional
         How long to wait for one one-star reply. Defaults to
-        `GAIA_QUERY_TIMEOUT_SECONDS`.
+        the archive's time limit.
     batch_timeout_seconds : `float`, optional
         How long to wait for one batch reply. Defaults to
-        `GAIA_BATCH_TIMEOUT_SECONDS`.
+        the archive's time limit for a large question.
     tile_cache : `TileDustCache`, optional
         The on-disk cache of Gaia stars to read first and to save archive
         answers into. Without one, the driver uses only memory and the
@@ -503,8 +484,8 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
     def __init__(
         self,
         run_query: Callable[[str], Any] | None = None,
-        timeout_seconds: float = GAIA_QUERY_TIMEOUT_SECONDS,
-        batch_timeout_seconds: float = GAIA_BATCH_TIMEOUT_SECONDS,
+        timeout_seconds: float = outside_services.ESA_GAIA.timeout_seconds,
+        batch_timeout_seconds: float = outside_services.ESA_AREA_TIMEOUT_SECONDS,
         tile_cache: TileDustCache | None = None,
     ) -> None:
         """Set up an empty cache."""
@@ -516,7 +497,6 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
         self._batch_timeout_seconds = batch_timeout_seconds
         self._lock = threading.Lock()
         self._cache: dict[int, ReddeningEstimate | None] = {}
-        self._consecutive_failures = 0
         self._unavailable_ids: set[int] = set()
 
     def _refuse_when_offline(self) -> None:
@@ -582,6 +562,7 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
         except (sqlite3.Error, OSError) as cache_error:
             logger.warning("The Gaia tile cache could not be updated with dust (%s).", cache_error)
 
+    @service_run()
     def prefetch_reddening(self, gaia_source_ids: Iterable[int]) -> None:
         """Ask Gaia for many stars at once and keep every answer.
 
@@ -629,7 +610,6 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
                     )
                     values_by_id = _values_by_source_id(result_table)
                 except ExternalServiceError as failure:
-                    self._consecutive_failures += 1
                     self._unavailable_ids.update(missing[start:])
                     logger.warning(
                         "Gaia reddening batch query failed for %d star(s) (%s); the rest of the run "
@@ -638,7 +618,6 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
                         _failure_reason(failure),
                     )
                     raise
-                self._consecutive_failures = 0
                 for source_id in chunk:
                     values = values_by_id.get(source_id)
                     self._cache[source_id] = (
@@ -666,8 +645,8 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
         Raises
         ------
         ExternalServiceError
-            If Gaia could not be reached, did not answer in time, or the
-            driver has stopped asking after repeated failures.
+            If Gaia could not be reached, did not answer in time, or failed
+            earlier in this run.
         """
         adql_query = build_reddening_query(gaia_source_id)
         source_id = int(gaia_source_id)
@@ -681,22 +660,15 @@ class AstroqueryGaiaReddeningDriver(ReddeningDriver):
                 raise ExternalServiceError(
                     "The Gaia reddening batch query for this run failed, so this star has no reddening."
                 )
-            if self._consecutive_failures >= CONSECUTIVE_FAILURE_LIMIT:
-                raise ExternalServiceError(
-                    "Gaia reddening queries are switched off after repeated failures.",
-                    details={"failures": self._consecutive_failures},
-                )
             try:
                 self.archive_request_count += 1
                 result_table = _ask_archive(self._run_query, adql_query, self._timeout_seconds)
                 values = _first_row_values(result_table)
             except ExternalServiceError as failure:
-                self._consecutive_failures += 1
                 logger.warning(
                     "Gaia reddening lookup failed for source %s (%s).", source_id, _failure_reason(failure)
                 )
                 raise
-            self._consecutive_failures = 0
             estimate = None if values is None else estimate_from_gaia_values(source_id, *values)
             self._cache[source_id] = estimate
             if values is not None:

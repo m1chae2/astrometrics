@@ -38,9 +38,10 @@ def guiding_start_refusal(telescope: dict[str, Any], is_capturing: bool) -> str 
     tracking = telescope.get("tracking_status")
     if telescope.get("connection_status") == "Disconnected":
         return "The telescope is not connected."
-    if telescope.get("parked") or tracking == "Parked":
+    # A mount that says parked takes no guide pulse, wherever it stands.
+    if tracking in ("Parked", "Parked elsewhere"):
         return "The mount is parked. Unpark it first."
-    if tracking == "Slewing":
+    if tracking in ("Slewing", "Parking"):
         return "The mount is moving. Wait until it stops."
     if telescope.get("alignment_active"):
         return ALIGNING

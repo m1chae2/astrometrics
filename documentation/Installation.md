@@ -71,7 +71,7 @@ The setup script installs uv and Python 3.15 for the current user, without `sudo
    ./build/linux/setup_siril_catalog.sh
    ```
 
-6. Download the star catalogs the app reads on your computer before it asks online services. They name bright stars, galaxies and nebulae, give their catalog spectral types and list known variable stars. The download is about 1.2 GB. Run the script without `sudo`.
+6. Download the star catalogs the app reads on your computer before it asks online services. An online service is asked once for what is still missing; if it fails, the run goes on with what is stored, and a later run tries again. They name bright stars, galaxies and nebulae, give their catalog spectral types and list known variable stars. The download is about 1.2 GB. Run the script without `sudo`.
 
    ```bash
    ./build/linux/setup_offline_catalogs.sh
@@ -86,6 +86,22 @@ The setup script installs uv and Python 3.15 for the current user, without `sudo
    ```
 
    The first start installs missing frontend packages with `npm ci`.
+
+## Download the Gaia star catalog
+
+This step is optional. Gaia is a European Space Agency catalog of star positions and brightness. You can keep its stars down to magnitude 18 on your computer, for the sky north of declination −45 degrees. Magnitude is a brightness scale on which larger numbers are fainter, and declination is a star's angle north or south of the sky's equator. The app then names these stars without the network and downloads only fainter ones. The Planetarium also draws its faint stars from this copy when the view is zoomed in.
+
+The download reads about 65 GB from a public copy that the Space Telescope Science Institute keeps, and about 11 GB stays on your disk. No account is needed. It takes one to several hours, depending on your connection, so keep the computer awake. Run the script without `sudo`. It reads the files with an extra tool that it sets up in a temporary place, apart from the app.
+
+```bash
+./build/linux/setup_offline_catalogs.sh --gaia
+```
+
+You can stop it with Ctrl+C at any time and start it again. It continues where it stopped, and the app uses the part that is already there. This command shows the size and how far the download is:
+
+```bash
+./build/linux/setup_offline_catalogs.sh --gaia --check
+```
 
 ## Configure the app
 
@@ -137,6 +153,32 @@ wsl --unregister Astrometrics
 2. The app window opens after the splash screen. The status dot in the right half of the status header represents the telescope mount. It is red until a mount is connected, including on a computer with no hardware.
 
 Stop the app with `./astrometrics.sh stop`.
+
+## Set up the telescope computer
+
+The telescope computer is a Raspberry Pi with StellarMate. It runs KStars, whose part Ekos runs the telescope, and PHD2, the guiding program. Astrometrics sets it up, apart from a few steps that stay with you.
+
+1. In the Observatory tab of Settings, enter its name under Mount Hostname and save.
+2. If this computer may not log in to it yet, the tab shows Telescope computer setup. Press Open setup terminal. The terminal says what it will do, then asks for the password of the user on the telescope computer. Astrometrics never sees the password.
+3. Open KStars on the telescope computer. If it was never opened before, its Startup Wizard asks for your location. Answer it, because nothing else works until it is closed. StellarMate may have done this already.
+4. Make your equipment profile in Ekos and connect it.
+5. Set the optical trains. An *optical train* tells Ekos which camera looks through which telescope. Ekos makes them at the first connection, opens a window with them, and often gets them wrong: then no picture can be solved. In that window:
+   - Press Telescopes & Lenses and add your main telescope and your guide scope, each with its aperture and focal length.
+   - In the train Primary, choose the main telescope under Scope/Lens and the main camera under Camera.
+   - In the train Secondary, choose the guide scope and the guide camera.
+6. Name the filters of the filter wheel in Ekos.
+7. Restart the telescope computer.
+
+When it may command the telescope, Astrometrics then fills in what is missing:
+
+- A small recorder notes the supply voltage, the energy used and the temperature.
+- PHD2 gets a profile for your guide camera and mount, and opens with the desktop.
+- Ekos guides with PHD2.
+- Ekos focuses through the Luminance filter while the grating is in the light path.
+- The GPS driver no longer sets the clock.
+- The clock takes its time from the internet, and without internet from a GPS receiver. When the telescope computer asks a password for this, the same button in Settings opens a terminal for it.
+
+Each item is filled in only once, and only when it is not set. A setting that you change or remove later stays as you left it. Nothing is changed while a session runs. What has to wait for PHD2 or Ekos to close is filled in when the telescope computer next starts.
 
 ## Update
 
@@ -212,6 +254,7 @@ The frames stay in the library folder set as Library Path.
 - The setup scripts install the packages, create the Python environment and download the Siril star catalog and the offline star catalogs.
 - Four settings need a check before use: Library Path, astrometry.net API Key, Siril Executable and Stack Weight.
 - The status command and the status dot in the status header confirm that the app runs.
+- A new telescope computer needs a login once, and in Ekos its equipment profile, optical trains and filter names; Astrometrics sets up the rest.
 - Updating repeats the setup script after `git pull`, and uninstalling removes the repository folder.
 - On Windows, the installer puts the app in place without Python or Node.js; stacking also needs Siril, which the app finds.
 

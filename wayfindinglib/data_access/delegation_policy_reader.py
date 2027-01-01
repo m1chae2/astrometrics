@@ -1,22 +1,24 @@
 """Purpose: Delegation Policy Resolution.
 
 Description: Reads the recorded `DelegationPolicy` -- which system
-performs each hardware-facing capability -- defaulting every capability
-to `DELEGATED` when unconfigured, the safe default since `DELEGATED`
-issues no command this system did not previously issue
-(`Wayfinding_Library_Architecture.md` Section 2.3).
+performs each hardware-facing capability. A new installation, with nothing
+recorded, allows this app to command every capability: the user turns that
+off, and the choice is recorded and kept. In a recorded policy a capability
+with no entry is `DELEGATED`. The safety checks on every motion (altitude,
+the Sun, keep-out zones, the park position) do not depend on the policy.
 
 Validity rules (shadow precedence, the `OBSERVATORY_SAFETY` shadow
-exemption, capture orchestration's dependency ordering, and calibration
-presence) are enforced here, not by the schema itself -- `DelegationPolicy`
-the model only defines the shape.
+exemption and capture orchestration's dependency ordering) are enforced
+here, not by the schema itself -- `DelegationPolicy` the model only defines
+the shape. Ekos and PHD2 calibrate the guider and focus, and keep the
+results, so no saved calibration is asked for.
 
 Shadow precedence is enforceable only at the moment of *transition*,
 not by inspecting a policy snapshot in isolation: "was this capability
 ever shadowed" is a question about history, and a `DelegationPolicy`
 carries only each capability's current entry. `validate_delegation_policy`
 therefore checks the rules a flat snapshot *can* prove (the safety
-exemption, capture's dependency ordering, calibration presence);
+exemption, capture's dependency ordering);
 `promote_capability` checks shadow precedence by comparing the prior
 state it is passed against the requested new state, which is the one
 place both are actually available together.
@@ -49,7 +51,7 @@ class DelegationPolicyValidationError(ConfigurationError):
 
 
 def get_delegation_policy(butler: DiskButler) -> DelegationPolicy:
-    """Return the recorded `DelegationPolicy`, or an all-`DELEGATED` default.
+    """Return the recorded `DelegationPolicy`, or that of a new installation.
 
     Parameters
     ----------
@@ -59,39 +61,33 @@ def get_delegation_policy(butler: DiskButler) -> DelegationPolicy:
     Returns
     -------
     policy : `DelegationPolicy`
-        The recorded policy, or an empty one -- which resolves every
-        capability to `DELEGATED` via `DelegationPolicy.state_for`'s own
-        default -- when none has been configured yet.
+        The recorded policy. With none recorded yet, one that makes every
+        capability `AUTHORITATIVE`. Nothing is recorded by reading.
     """
     policy = butler.get("delegation_policy", {"id": _DEFAULT_POLICY_ID})
     if policy is not None:
         return policy
-    return DelegationPolicy(id=_DEFAULT_POLICY_ID)
+    return DelegationPolicy(
+        id=_DEFAULT_POLICY_ID,
+        capability_delegations=[
+            CapabilityDelegation(capability=capability, state=DelegationState.AUTHORITATIVE)
+            for capability in ObservatoryCapability
+        ],
+    )
 
 
-def validate_delegation_policy(
-    policy: DelegationPolicy,
-    *,
-    has_guider_calibration: bool,
-    has_focus_model: bool,
-) -> None:
+def validate_delegation_policy(policy: DelegationPolicy) -> None:
     """Enforce the delegation policy's snapshot-checkable validity rules.
 
     Parameters
     ----------
     policy : `DelegationPolicy`
         The candidate policy to validate.
-    has_guider_calibration : `bool`
-        Whether a `GuiderCalibration` exists for the active equipment
-        pairing -- required before `AUTOGUIDING` may leave `DELEGATED`.
-    has_focus_model : `bool`
-        Whether a `FocusModel` exists for the active equipment pairing
-        -- required before `AUTOFOCUS` may leave `DELEGATED`.
 
     Raises
     ------
     DelegationPolicyValidationError
-        Raised if any of the three rules below is violated
+        Raised if either of the two rules below is violated
         (`Wayfinding_Library_Architecture.md` Section 2.3). Shadow
         precedence (a fourth rule) is not checkable from a snapshot and
         is instead enforced by `promote_capability`.
@@ -99,9 +95,6 @@ def validate_delegation_policy(
         1. `OBSERVATORY_SAFETY` may never be `SHADOWED`.
         2. `CAPTURE_ORCHESTRATION` may not leave `DELEGATED` while any
            of alignment, guiding, or focus is not `AUTHORITATIVE`.
-        3. `AUTOGUIDING` requires a `GuiderCalibration`, and
-           `AUTOFOCUS` a `FocusModel`, before either may leave
-           `DELEGATED`.
     """
     state_for = {entry.capability: entry.state for entry in policy.capability_delegations}
 
@@ -116,16 +109,6 @@ def validate_delegation_policy(
                     f"CAPTURE_ORCHESTRATION may not leave DELEGATED while {capability} is not AUTHORITATIVE"
                 )
 
-    guiding_state = state_for.get(ObservatoryCapability.AUTOGUIDING, DelegationState.DELEGATED)
-    if guiding_state != DelegationState.DELEGATED and not has_guider_calibration:
-        raise DelegationPolicyValidationError(
-            "AUTOGUIDING may not leave DELEGATED without a GuiderCalibration"
-        )
-
-    focus_state = state_for.get(ObservatoryCapability.AUTOFOCUS, DelegationState.DELEGATED)
-    if focus_state != DelegationState.DELEGATED and not has_focus_model:
-        raise DelegationPolicyValidationError("AUTOFOCUS may not leave DELEGATED without a FocusModel")
-
 
 def promote_capability(
     policy: DelegationPolicy,
@@ -133,8 +116,6 @@ def promote_capability(
     new_state: DelegationState,
     *,
     evidence_note: str = "",
-    has_guider_calibration: bool = False,
-    has_focus_model: bool = False,
 ) -> DelegationPolicy:
     """Return a new `DelegationPolicy` with `capability` moved to `new_state`.
 
@@ -170,7 +151,5 @@ def promote_capability(
         capability=capability, state=new_state, promotion_evidence_note=evidence_note
     )
     candidate = DelegationPolicy(id=policy.id, capability_delegations=[*remaining, new_entry])
-    validate_delegation_policy(
-        candidate, has_guider_calibration=has_guider_calibration, has_focus_model=has_focus_model
-    )
+    validate_delegation_policy(candidate)
     return candidate

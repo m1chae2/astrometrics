@@ -10,7 +10,8 @@ Description: Four objects, one per analysis pipeline, each reached from
 * `PhotometryPipeline` (``processing.photometry``): measure star brightness
   across a target's frames (`run`).
 * `SpectroscopyPipeline` (``processing.spectroscopy``): extract the spectra
-  of a spectral stack (`run`).
+  of a spectral stack (`run`), and look at the spectrum in one frame
+  (`check_frame`).
 * `AsteroidPipeline` (``processing.asteroids``): the experimental search
   for moving objects (`run`).
 
@@ -32,9 +33,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from astrometricslib.api._target_frames import _check_target
 from astrometricslib.models.plate_solution import PlateSolution
 from astrometricslib.models.processing_results import RunResult
-from astrometricslib.models.target import Stack
+from astrometricslib.models.quality.spectral_frame_check import SpectralFrameCheck
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.shared.frame_choice import FrameChoice
 
 if TYPE_CHECKING:
@@ -172,6 +175,13 @@ class PhotometryPipeline(_Pipeline):
     ) -> RunResult:
         """Measure the brightness of a target's stars, night by night.
 
+        Each frame is calibrated before it is measured: the dark (or the
+        bias) is subtracted and the frame divided by the flat, with the
+        calibration frames stacking would choose. A frame with no matching
+        dark or flat is measured without it, which the job lists as a
+        warning, and a night without a flat is not compared with nights that
+        have one.
+
         Photometry takes its star list and the names from the stack's
         astrometry result (its identification file), and every frame's sky map
         from the stack's registration. It never runs astrometry: run
@@ -261,7 +271,7 @@ class PhotometryPipeline(_Pipeline):
 
 
 class SpectroscopyPipeline(_Pipeline):
-    """Extract spectra from spectral stacks."""
+    """Extract spectra from spectral stacks, and look at one frame."""
 
     def run(self, stack: Stack, *, force: bool = False, save: bool = True) -> RunResult:
         """Extract and classify the spectra of a target's spectral stack.
@@ -340,6 +350,46 @@ class SpectroscopyPipeline(_Pipeline):
             drivers=pipelines._drivers,
             measured_at=datetime.now(UTC),
         )
+
+    def check_frame(self, target: Target, path: str) -> SpectralFrameCheck:
+        """Look at the brightest spectrum of a frame taken through a grating.
+
+        Owner:
+            astrometricslib.pipelines.spectroscopy.frame_check.check_spectral_frame
+
+        Nothing is stored. The brightest star's dot and the tilt of its
+        spectrum are found as the spectroscopy pipeline finds them, with the
+        settings of the frame's camera. It takes a few seconds for a new
+        frame; a frame read before is answered at once while the program
+        runs.
+
+        Parameters
+        ----------
+        target : `Target`
+            The target.
+        path : `str`
+            One of the target's spectral frames.
+
+        Returns
+        -------
+        check : `SpectralFrameCheck`
+            Fields: ``brightness_percent`` (the brightest part of the
+            spectrum, in percent of the camera's limit), ``width_px`` (its
+            full width at half maximum across the spectrum) and ``drift_px``
+            (how far the star has moved since the first frame of the session
+            that shows it; only the first few frames are looked at). Each is
+            `None` when it could not be measured; the brightness also when
+            the spectrum runs off the frame. All are for a frame without
+            a spectrum, and for one whose brightest dot cannot be the star:
+            no spectrum is where one must be, or the dot lies on a streak.
+
+        Notes
+        -----
+        Raises `NotFoundError` if the frame file does not exist.
+        """
+        from astrometricslib.pipelines.spectroscopy.frame_check import check_spectral_frame
+
+        return check_spectral_frame(_check_target(target), path, self._pipelines._drivers)
 
 
 class AsteroidPipeline(_Pipeline):

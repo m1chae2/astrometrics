@@ -17,6 +17,7 @@ from typing import Any
 
 from wayfindinglib.drivers.phd2.phd2_client import PHD2Client
 from wayfindinglib.drivers.phd2.phd2_events import (
+    GuiderWarnings,
     GuideState,
     GuideStateTracker,
     SettlingSample,
@@ -63,6 +64,7 @@ class PHD2GuidingService:
         """Initialize the service without starting the background thread."""
         self._client = client
         self._state_tracker = GuideStateTracker()
+        self._warnings = GuiderWarnings()
         self._on_sample = on_sample
         self._read_scale = pixel_scale
         self._pixel_scale: float | None = None
@@ -84,6 +86,7 @@ class PHD2GuidingService:
                 self._scale_was_read = True
                 self._pixel_scale = self._current_pixel_scale()
             self._state_tracker.observe(event)
+            self._warnings.observe(event)
             if self._pixel_scale is None:
                 # An error in pixels is no error in arcseconds: leave it out.
                 continue
@@ -186,6 +189,17 @@ class PHD2GuidingService:
             reached.
         """
         return self._state_tracker.state() if self.is_reachable() else None
+
+    def warnings(self) -> list[dict[str, Any]]:
+        """Say what PHD2 warns about, from its events.
+
+        Returns
+        -------
+        warnings : `list` [`dict`]
+            See `GuiderWarnings.current`; empty also when PHD2 cannot be
+            reached.
+        """
+        return self._warnings.current() if self.is_reachable() else []
 
     def stop_guiding(self, timeout_seconds: float = 2.0) -> bool:
         """Tell PHD2 to stop guiding and looping.

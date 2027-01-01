@@ -109,8 +109,8 @@ def stack_frames(
     output_file : `str` or `None`, optional
         Where to save the final stacked image.
     job_id : `str` or `None`, optional
-        The tracked job this stack is running under, if any -- recorded
-        as this run's IVOA provenance Activity when given.
+        The tracked job this stack is running under, if any -- written
+        on the stack's summary when given.
     force : `bool`, optional
         Rebuild the stack even when its frames, calibration frames and
         settings are the same as when the stack on disk was made. Without
@@ -343,8 +343,8 @@ def _screen_frames(run: StackRun) -> None:
 
     The checks are in `frame_screening.py`. They may move bad frames out of
     the target's folder and store frame quality rows. Sets
-    ``run.frames_submitted`` and replaces ``run.target_frames`` with the
-    frames that pass.
+    ``run.offered_frames`` and ``run.frames_submitted``, and replaces
+    ``run.target_frames`` with the frames that pass.
 
     Parameters
     ----------
@@ -355,6 +355,7 @@ def _screen_frames(run: StackRun) -> None:
     -----
     A `ProcessingError` is raised when a check leaves no frames.
     """
+    run.offered_frames = list(run.target_frames)
     run.frames_submitted = len(run.target_frames)
     screening = screen_frames(
         run.target, run.target_frames, run.has_spectral, run.measured_at, run.quality_recording
@@ -537,8 +538,10 @@ def _judge_calibration_frames(run: StackRun) -> None:
     """Judge the dark and bias frames the stack used from their stored numbers.
 
     The answer goes into ``run.diagnostics``, where the stack's calibration
-    gates read it (see `stack_calibration_health.py`). The check only warns and
-    never stops a stack: a failure here is logged and leaves the gates out.
+    gates read it (see `stack_calibration_health.py`). Only the frames that
+    went into the stack are counted and matched with darks, so that no gate
+    speaks of a frame that was left out. The check only warns and never stops
+    a stack: a failure here is logged and leaves the gates out.
 
     Parameters
     ----------
@@ -556,7 +559,7 @@ def _judge_calibration_frames(run: StackRun) -> None:
     try:
         health = assess_stack_calibration(
             run.diagnostics,
-            run.target_frames,
+            stack_candidate_frames(run.target_frames, run.diagnostics),
             None if recording is None else recording.calibration_library,
             None if recording is None else QualityStore(quality_database_path(configuration)),
             configuration,
@@ -661,13 +664,14 @@ def _finish_made_stack(run: StackRun, stacked_path: str, summary: StackQualitySu
     # so a stack cut short here is stacked again by the next run.
     raise_if_abandoned()
     _point_target_at_stack(run, stacked_path, summary)
-    _record_provenance(run, stacked_path, summary)
+    _record_provenance(run, summary)
     _save_registration_record(run, stacked_path, summary)
     begin_stage(
         QUALITY_STAGE,
         "measuring the stack's quality (reads up to 16 flat, 24 light and 5 bias frames again)",
     )
     _store_stack_quality(run, stacked_path, summary)
+    _record_nights_left_out(run, stacked_path)
     raise_if_abandoned()
     # Before the preview, so the new stretched FITS the preview writes copies
     # the solution from the stack's header.
@@ -974,38 +978,19 @@ def _point_target_at_stack(run: StackRun, stacked_path: str, summary: StackQuali
         entry._runs.noise = None
 
 
-def _record_provenance(run: StackRun, stacked_path: str, summary: StackQualitySummary) -> None:
-    """Record this run as the provenance activity that made the stack.
+def _record_provenance(run: StackRun, summary: StackQualitySummary) -> None:
+    """Write on the summary which job made the stack.
 
     Parameters
     ----------
     run : `StackRun`
         The run, with a stack made.
-    stacked_path : `str`
-        The stack that was made.
     summary : `StackQualitySummary`
         The stack's quality summary.
     """
-    from astrometricslib.models.provenance import DatasetEntity
-    from astrometricslib.models.quality.quality_summary import STACKING_PIPELINE_VERSION
-    from astrometricslib.pipelines.shared.provenance_recording import (
-        record_pipeline_run,
-        stacked_image_entity_id,
-    )
+    from astrometricslib.pipelines.shared.provenance_recording import record_pipeline_run
 
-    entity_id = stacked_image_entity_id(run.target.id, stacked_path)
-    record_pipeline_run(
-        summary=summary,
-        job_id=run.job_id,
-        target_id=run.target.id,
-        pipeline_name="stacking",
-        pipeline_version=STACKING_PIPELINE_VERSION,
-        generated_entities={
-            entity_id: DatasetEntity(
-                id=entity_id, location=stacked_path, entity_description="entitydesc:stacked-image"
-            )
-        },
-    )
+    record_pipeline_run(summary=summary, job_id=run.job_id)
 
 
 def _save_registration_record(run: StackRun, stacked_path: str, summary: StackQualitySummary) -> None:
@@ -1070,6 +1055,53 @@ def _store_stack_quality(run: StackRun, stacked_path: str, summary: StackQuality
     )
 
 
+def _record_nights_left_out(run: StackRun, stacked_path: str) -> None:
+    """Store the notice row for nights that have no frame in the stack.
+
+    A failure is logged and never fails the stack.
+
+    Parameters
+    ----------
+    run : `StackRun`
+        The run, with a stack made.
+    stacked_path : `str`
+        The stack that was made.
+    """
+    if run.measured_at is None:
+        return
+    from astrometricslib.models.quality.quality_summary import STACKING_PIPELINE_VERSION
+    from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
+        PipelineRunContext,
+        record_run_measurements,
+    )
+    from astrometricslib.pipelines.stacking.post_processing.record_quality import nights_left_out_measurement
+    from astrometricslib.pipelines.stacking.post_processing.stack_membership import stack_candidate_frames
+
+    context = PipelineRunContext.from_options(
+        run.target.id,
+        "stacking",
+        STACKING_PIPELINE_VERSION,
+        {"job_id": run.job_id, "measured_at": run.measured_at},
+    )
+    if context is None:
+        return
+    try:
+        row = nights_left_out_measurement(
+            context,
+            os.path.basename(stacked_path),
+            run.offered_frames,
+            stack_candidate_frames(run.target_frames, run.diagnostics),
+            run.excluded_frames,
+        )
+        if row is not None:
+            logger.warning("Stack of '%s': %s", run.target.id, row.reason)
+            record_run_measurements(
+                [row], config=None if run.quality_recording is None else run.quality_recording.configuration
+            )
+    except Exception:  # a by-product of the stack: no failure here may fail it
+        logger.exception("The left-out nights of the stack %s were not stored", stacked_path)
+
+
 def _make_preview(run: StackRun, stacked_path: str) -> None:
     """Make a picture of the stack for people to look at.
 
@@ -1095,6 +1127,7 @@ def _make_preview(run: StackRun, stacked_path: str) -> None:
     from astrometricslib.pipelines.stacking.post_processing.preview_notices import (
         record_preview_step_notices,
     )
+    from astrometricslib.pipelines.stacking.post_processing.preview_sharpen import sharpening_category
     from astrometricslib.pipelines.stacking.post_processing.preview_steps import SkippedPreviewStep
     from astrometricslib.pipelines.stacking.post_processing.stack_preview import (
         write_stack_preview,
@@ -1111,6 +1144,7 @@ def _make_preview(run: StackRun, stacked_path: str) -> None:
         # The masked stretch is for imaging stacks of a nebula or a galaxy.
         object_category=None if run.has_spectral else target_category(run.target),
         target_anchor=None if run.has_spectral else anchor_for_target(run.target),
+        sharpening_kind=None if run.has_spectral else sharpening_category(run.target),
     )
     if run.preview_path:
         # A monochrome stack also gets a color picture when the target has a
@@ -1655,6 +1689,21 @@ def _check_stack_filter(target_id: str, configuration_id: str | None, filter_nam
         )
 
 
+def _clipped_spectrum_share(frames: list[Any], exposure_s: float) -> float | None:
+    """Count in which share of an exposure's frames the spectrum is too bright.
+
+    Returns
+    -------
+    share : `float` or `None`
+        See `clipped_spectrum_share`.
+    """
+    from astrometricslib.pipelines.stacking.post_processing.exposure_group_report import (
+        clipped_spectrum_share,
+    )
+
+    return clipped_spectrum_share([frame for frame in frames if frame.capture.exposure_s == exposure_s])
+
+
 def _saturated_star_share(frames: list[Any], exposure_s: float) -> float | None:
     """Count which share of the stars is clipped in one frame.
 
@@ -1976,7 +2025,8 @@ def _build_stack_quality_summary(
         raw_frame_clipping_gate(diagnostics),
         brightest_star_clipping_gate(
             summary.stacking_metrics.exposure_groups,
-            partial(_saturated_star_share, [] if is_spectral else combined_frames),
+            partial(_clipped_spectrum_share if is_spectral else _saturated_star_share, combined_frames),
+            is_spectral=is_spectral,
         ),
         stretched_stars_gate(combined_frames, is_spectral=is_spectral),
     ]:

@@ -1,10 +1,11 @@
 /**
  * @file test_observationEditor.test.tsx
  * @description Tests of the observation editor: the empty state, the exposure rows, adding and
- * removing rows, and an observation whose plan is fixed because it has pictures.
+ * removing rows, an observation whose plan is fixed because it has pictures, and what of tonight can
+ * change while a session runs.
  */
 import React from 'react';
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ObservationEditor, ObservationEditorProps } from '../ObservationEditor';
@@ -21,6 +22,11 @@ vi.mock('../hooks/useAvailableFilters', () => ({
     useAvailableFilters: () => ({ filters: configuredFilters.list, loading: false, error: null }),
 }));
 vi.mock('../../common/services/imaging/captureService', () => ({ captureTestFrame: vi.fn() }));
+/** The session the mocked app reports; null between sessions. */
+const app = vi.hoisted(() => ({ session: null as { controls_locked: boolean } | null }));
+vi.mock('../../common/context/AstrometricsContext', () => ({
+    useOptionalAstrometrics: () => ({ session: app.session }),
+}));
 
 /** What the mocked policy answers; tests change it. */
 const availability = vi.hoisted(() => ({ canCommand: true, reason: 'Checking who is running the telescope…' }));
@@ -216,5 +222,44 @@ describe('ObservationEditor', () => {
         await userEvent.click(screen.getByRole('button', { name: 'Why unavailable?' }));
         expect(screen.getByRole('note')).toHaveTextContent('Another program controls the equipment');
         availability.canCommand = true;
+    });
+});
+
+describe('ObservationEditor note', () => {
+    const queued: Observation = { ...sample, notes: 'Mine' };
+    /** The planner's note field, or null. */
+    const field = () => screen.queryByRole('textbox', { name: 'Note for M 81' });
+
+    it('stands under the plan of an observation in tonight\'s queue, where no list shows it', async () => {
+        const onSaveNote = vi.fn(async () => true);
+        renderEditor(queued, { isTonight: true, onSaveNote });
+        expect(field()).toHaveValue('Mine');
+        await userEvent.type(field()!, ' too');
+        await userEvent.tab();
+        expect(onSaveNote).toHaveBeenCalledWith(queued, 'Mine too');
+    });
+
+    it('is left to the list for any other observation', () => {
+        renderEditor(queued, { onSaveNote: vi.fn(async () => true) });
+        expect(field()).not.toBeInTheDocument();
+    });
+});
+
+describe('a target of tonight while a session runs', () => {
+    beforeEach(() => { app.session = { controls_locked: true }; });
+    afterEach(() => { app.session = null; });
+
+    it('can still have its exposures changed until the telescope begins it', async () => {
+        const props = renderEditor(sample, { isTonight: true, onSetExposures: vi.fn(), onChangeTiming: vi.fn() });
+        await userEvent.click(screen.getByRole('button', { name: 'Add to List' }));
+        expect(props.onAddExposure).toHaveBeenCalled();
+        // Only the exposures: dithering, the start and the test image stay as they are.
+        expect(screen.queryByRole('button', { name: /^Dither:/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Test Image' })).not.toBeInTheDocument();
+    });
+
+    it('shows its rows and nothing to press while the telescope is on it', () => {
+        renderEditor({ ...sample, status: 'running' }, { isTonight: true });
+        expect(screen.queryByRole('button', { name: 'Add to List' })).not.toBeInTheDocument();
     });
 });

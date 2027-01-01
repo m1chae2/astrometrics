@@ -19,7 +19,7 @@ import { createAppQueryClient } from '../App';
 import { useTargetListLogic } from '../common/hooks/useTargetListLogic';
 import { useTargetFilesLogic } from '../imageProcessingDisplay/hooks/useTargetFilesLogic';
 import { StackedImagePanel } from '../imageProcessingDisplay/components/StackedImagePanel';
-import { SuggestionRow } from '../imageProcessingDisplay/components/SuggestionRow';
+import { StackingGainSection } from '../imageProcessingDisplay/components/StackingGainSection';
 import { StackSummaryPanel } from '../imageProcessingDisplay/components/StackSummaryPanel';
 import { useTargetListQuery } from '../common/queries/useTargetListQuery';
 import { useRemoteTargetsQuery } from '../common/queries/useRemoteTargetsQuery';
@@ -33,6 +33,8 @@ function answerAll() {
       case 'astronomy:list': return [];
       case 'plan:list_observations': return [];
       case 'processing:stack_summary': return null;
+      case 'processing:stacking_gain':
+        return { target_id: 'M 31', stack_path: '/s/M31_stack.fits', reason: 'This stack has no chart.' };
       case 'target:get_files':
         return {
           files: [], total_exposure: 10,
@@ -109,28 +111,34 @@ describe('redundant backend calls', () => {
     expect(count('ingestion:scan')).toBe(1);
   });
 
-  /** The suggestion row keeps its place when the stack path arrives: one read, no second wave. */
-  it('reads the suggestion once when the stack path arrives', async () => {
+  /** The stack's blocks read nothing until the stack path arrives, and then once each. */
+  it('reads the summary and the stacking gain once when the stack path arrives', async () => {
     const client = createAppQueryClient();
     const wrapper = makeWrapper(client);
-    const props = { exposureTime: 0, targetId: 'M 31', onView: () => {}, stackRefreshKey: '0-idle' };
+    const props = { targetId: 'M 31', onView: () => {}, stackRefreshKey: '0-idle' };
     const stack = { configuration_key: 'ZWO@405mm', stacked_image: '/s/M31_stack.fits', is_spectrum: false };
-    const view = render(<StackedImagePanel stack={null} {...props} />, { wrapper });
+    const Both: React.FC<{ path: string }> = ({ path }) => (
+      <>
+        <StackedImagePanel stack={path ? stack : null} stacks={path ? [stack] : []} {...props} />
+        <StackingGainSection targetId="M 31" stackPath={path} refreshKey="0-idle" />
+      </>
+    );
+    const view = render(<Both path="" />, { wrapper });
     await settle();
-    expect(count('plan:list_observations')).toBe(1);
-    view.rerender(<StackedImagePanel stack={stack} stacks={[stack]} {...props} />);
+    expect(count('processing:stacking_gain')).toBe(0);
+    view.rerender(<Both path="/s/M31_stack.fits" />);
     await settle();
-    expect(count('plan:list_observations')).toBe(1);
+    expect(count('processing:stacking_gain')).toBe(1);
     expect(count('processing:stack_summary')).toBe(1);
   });
 
-  /** Coming back to Image Processing with the same target does not read the suggestion or summary again. */
-  it('does not read the suggestion or stack summary again on a revisit', async () => {
+  /** Coming back to Image Processing with the same target does not read the gain or summary again. */
+  it('does not read the stacking gain or stack summary again on a revisit', async () => {
     const client = createAppQueryClient();
     const Harness: React.FC<{ visible: boolean }> = ({ visible }) => (
       <QueryClientProvider client={client}>
         <Activity mode={visible ? 'visible' : 'hidden'}>
-          <SuggestionRow targetId="M 31" />
+          <StackingGainSection targetId="M 31" stackPath="/s/M31_stack.fits" refreshKey="0-idle" />
           <StackSummaryPanel targetId="M 31" stackPath="/s/M31_stack.fits" kind="imaging" refreshKey="0-idle" />
         </Activity>
       </QueryClientProvider>
@@ -141,17 +149,17 @@ describe('redundant backend calls', () => {
     await settle();
     view.rerender(<Harness visible />);
     await settle();
-    expect(count('plan:list_observations')).toBe(1);
+    expect(count('processing:stacking_gain')).toBe(1);
     expect(count('processing:stack_summary')).toBe(1);
   });
 
-  /** A stack finishing changes the key, so the summary is read again exactly once. The suggestion waits for its event. */
-  it('reads only the summary again when a stack finishes', async () => {
+  /** A stack finishing changes the key, so the summary and the stacking gain are read again exactly once. */
+  it('reads the summary and the stacking gain again when a stack finishes', async () => {
     const client = createAppQueryClient();
     const wrapper = makeWrapper(client);
     const Both: React.FC<{ keyName: string }> = ({ keyName }) => (
       <>
-        <SuggestionRow targetId="M 31" />
+        <StackingGainSection targetId="M 31" stackPath="/s/M31_stack.fits" refreshKey={keyName} />
         <StackSummaryPanel targetId="M 31" stackPath="/s/M31_stack.fits" kind="imaging" refreshKey={keyName} />
       </>
     );
@@ -159,7 +167,7 @@ describe('redundant backend calls', () => {
     await settle();
     view.rerender(<Both keyName="0-idle" />);
     await settle();
-    expect(count('plan:list_observations')).toBe(1);
+    expect(count('processing:stacking_gain')).toBe(2);
     expect(count('processing:stack_summary')).toBe(2);
   });
 

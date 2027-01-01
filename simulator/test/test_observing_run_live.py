@@ -21,6 +21,7 @@ from simulator.test.telescope_support import private_bus, running_telescope
 from simulator.test.test_motion_gate_live import Listener, World, wait_until
 from wayfindinglib import Wayfinder
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
+from wayfindinglib.observatory.control import hardware_operations
 
 pytestmark = support.needs_indi_simulators
 
@@ -53,7 +54,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
         try:
             wayfinder.observatory.safety.set_mode("shadow", reason="live test")
             wayfinder.observatory.safety.set_mode("control", reason="live test")
-            wayfinder.observatory.equipment.connect()
+            hardware_operations.connect(wayfinder.observatory.equipment._context)
             assert listener.connectServer()
             wait_until(
                 lambda: (

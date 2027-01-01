@@ -1,14 +1,16 @@
-"""Purpose: Test the pointing errors and faults of the simulated telescope."""
+"""Purpose: Test where the simulated cameras are made to look."""
 
 import pytest
 
 from simulator.goto_scatter import GotoScatterSettings
 from simulator.mount_driver import REAL_MOUNT
 from simulator.mount_pointing import DRIVER_STEPS, STEP_ORIGIN, MountPointing, position_from_steps
-from simulator.trouble import Trouble
+from simulator.trouble import PERFECT_MOUNT, Trouble
 
 LST = 6.0
 """The sidereal time of the made-up mount, in hours."""
+STEPS_PER_DEGREE = DRIVER_STEPS[0] / 360.0
+SKY_STEPS_PER_SECOND = 15.041 / 3600.0 * STEPS_PER_DEGREE
 
 
 class Mount:
@@ -21,6 +23,9 @@ class Mount:
         """What was asked for, in hours and degrees."""
         self.state = "Ok"
         self.shift: tuple[float, float] | None = None
+        self.place: tuple[float, float] | None = None
+        """The true position last written, in hours and degrees."""
+        self.now = 0.0
         self.point(-3.0, 40.0)
 
     def point(self, hour_angle: float, dec: float) -> None:
@@ -55,10 +60,40 @@ class Mount:
         full = {f"{REAL_MOUNT}.{name}": str(value) for name, value in values.items()}
         return {name: full[name] for name in names}
 
-    def write(self, setting: str) -> None:
-        """Take the shift."""
-        ra, _, dec = setting.partition("=")[2].partition(";")
-        self.shift = (float(ra), float(dec))
+    def write(self, setting: str) -> bool:
+        """Take the shift of the main camera, or the true position.
+
+        Returns
+        -------
+        is_known : `bool`
+            `True`: both properties are there.
+        """
+        name, _, values = setting.partition("=")
+        first, _, second = values.partition(";")
+        if "EQUATORIAL_PE" in name:
+            self.place = (float(first), float(second))
+        else:
+            self.shift = (float(first), float(second))
+        return True
+
+    def west_of_report_degrees(self) -> float:
+        """Say how far west of the mount's report the cameras look.
+
+        Returns
+        -------
+        degrees : `float`
+            On the right ascension axis.
+        """
+        hour_angle, _ = position_from_steps(self.ra_steps, self.dec_steps)
+        reported = (LST - hour_angle) % 24.0 + self.learned[0] / 15.0
+        return ((reported - self.place[0] + 12.0) % 24.0 - 12.0) * 15.0
+
+    def track(self, pointing: MountPointing, seconds: int) -> None:
+        """Track for a while, with a look every second."""
+        for _ in range(seconds):
+            self.now += 1.0
+            self.ra_steps += SKY_STEPS_PER_SECOND
+            pointing.check()
 
 
 @pytest.fixture
@@ -82,7 +117,8 @@ def test_the_steps_say_where_it_points(mount: Mount, hour_angle: float, dec: flo
 
 def test_a_wrong_home_changes_sign_with_the_side_of_the_pier(mount: Mount) -> None:
     """319 arcmin off at first, and 639 after a sync and a change of side."""
-    pointing = MountPointing(mount.read_all, mount.write, None, Trouble(dec_home_deg=5.32))
+    faults = Trouble.from_text(f"dec-home=5.32,{PERFECT_MOUNT}")
+    pointing = MountPointing(mount.read_all, mount.write, None, faults)
     pointing.check()
     assert mount.shift == pytest.approx((0.0, 5.32))
 
@@ -95,24 +131,49 @@ def test_a_wrong_home_changes_sign_with_the_side_of_the_pier(mount: Mount) -> No
     assert mount.shift == pytest.approx((0.0, -10.64))
 
 
-def test_the_play_opens_on_the_way_back_and_tracking_closes_it(mount: Mount) -> None:
-    """29 arcmin, which the sky turns in 116 seconds."""
-    pointing = MountPointing(mount.read_all, mount.write, None, Trouble(ra_play_arcmin=29.0))
+def test_the_play_is_on_and_both_cameras_see_the_telescope_stand_still(mount: Mount) -> None:
+    """After a slew east the star slides while the mount says it tracks."""
+    pointing = MountPointing(mount.read_all, mount.write, clock=lambda: mount.now)
+    mount.track(pointing, 2)
+    assert mount.west_of_report_degrees() == pytest.approx(0.0, abs=1e-4)
+
+    mount.state = "Busy"
+    mount.ra_steps -= 10.0 * STEPS_PER_DEGREE
+    mount.now += 5.0
     pointing.check()
+    mount.state = "Ok"
+    mount.track(pointing, 45)
+    assert mount.west_of_report_degrees() == pytest.approx(0.5, abs=0.001)
+    # The play is in the true position, not in the main camera's own shift.
     assert mount.shift == pytest.approx((0.0, 0.0), abs=1e-6)
-    per_degree = DRIVER_STEPS[0] / 360.0
 
-    mount.ra_steps -= 10.0 * per_degree
-    pointing.check()
-    assert abs(mount.shift[0]) == pytest.approx(29.0 / 60.0)
+    mount.track(pointing, 260)
+    assert mount.west_of_report_degrees() == pytest.approx(0.0, abs=0.001)
+    assert mount.shift == pytest.approx((0.0, 0.0), abs=1e-6)
 
-    mount.ra_steps += 58.0 * 15.041 / 3600.0 * per_degree
-    pointing.check()
-    assert abs(mount.shift[0]) == pytest.approx(14.5 / 60.0, abs=0.002)
 
-    mount.ra_steps += 60.0 * 15.041 / 3600.0 * per_degree
+def test_a_perfect_mount_writes_no_true_position(mount: Mount) -> None:
+    """With the play off, the cameras look where the mount says."""
+    pointing = MountPointing(mount.read_all, mount.write, None, Trouble.from_text(PERFECT_MOUNT))
     pointing.check()
-    assert mount.shift == pytest.approx((0.0, 0.0), abs=1e-3)
+    mount.ra_steps -= 10.0 * STEPS_PER_DEGREE
+    pointing.check()
+    assert pointing.play is None
+    assert mount.place is None
+    assert mount.shift == pytest.approx((0.0, 0.0), abs=1e-6)
+
+
+def test_the_true_position_is_written_again_for_a_camera_that_came_late(mount: Mount) -> None:
+    """A camera connected after the last change still learns where it is."""
+    pointing = MountPointing(mount.read_all, mount.write, clock=lambda: mount.now)
+    pointing.check()
+    mount.place = None
+    mount.now += 1.0
+    pointing.check()
+    assert mount.place is None
+    mount.now += 10.0
+    pointing.check()
+    assert mount.place is not None
 
 
 def test_each_new_destination_has_its_own_error_and_a_sync_ends_it(mount: Mount) -> None:
@@ -159,7 +220,54 @@ def test_the_faults_are_read_from_one_text() -> None:
     """A wrong name or number is refused, so that no test runs without it."""
     trouble = Trouble.from_text("dec-home=5.3, ra-play=29,filter-focus=53")
     assert trouble == Trouble(5.3, 29.0, 53.0)
-    assert not Trouble.from_environment({}).moves_the_aim
-    for text in ("dec_home=1", "ra-play=-3", "ra-play=x", "filter-focus=nan"):
+    assert Trouble.from_text("clock=-349200, park-short=29, polar-nan=1") == Trouble(
+        clock_s=-349200.0, park_short_deg=29.0, polar_nan=1.0
+    )
+    for text in ("dec_home=1", "ra-play=-3", "ra-play=x", "filter-focus=nan", "park-short=-1"):
         with pytest.raises(ValueError, match=r"."):
             Trouble.from_text(text)
+
+
+def test_the_real_telescopes_habits_are_on_without_a_word_and_faults_are_not() -> None:
+    """Play and spectrum focus by default; no fault that a night may lack."""
+    usual = Trouble.from_environment({})
+    assert (usual.ra_play_arcmin, usual.dec_play_arcsec, usual.filter_focus_steps) == (30.0, 39.0, -40.0)
+    assert not usual.moves_the_aim
+    assert not usual.needs_the_real_driver
+    assert not Trouble.from_text(PERFECT_MOUNT).has_play
+
+
+def test_a_turn_hidden_from_the_count_takes_up_the_gap_and_moves_nothing(mount: Mount) -> None:
+    """The motor turns through the gap: the sky stands, and no stop follows."""
+    hidden = [(0.0, 0.0)]
+    pointing = MountPointing(mount.read_all, mount.write, clock=lambda: mount.now, hidden=lambda: hidden[0])
+    mount.track(pointing, 2)
+    mount.state = "Busy"
+    mount.ra_steps -= 10.0 * STEPS_PER_DEGREE
+    mount.now += 5.0
+    pointing.check()
+    mount.state = "Ok"
+    mount.track(pointing, 10)
+    before = mount.west_of_report_degrees()
+    assert before == pytest.approx(0.5, abs=0.001)
+
+    hidden[0] = (0.5 * STEPS_PER_DEGREE, 0.0)
+    mount.track(pointing, 1)
+    assert mount.west_of_report_degrees() == pytest.approx(before, abs=0.001)
+    mount.track(pointing, 300)
+
+    assert mount.west_of_report_degrees() == pytest.approx(before, abs=0.001)
+
+
+def test_a_perfect_mount_moves_with_a_hidden_turn(mount: Mount) -> None:
+    """With no play to turn through, the telescope goes with the motor."""
+    hidden = [(0.0, 0.0)]
+    faults = Trouble.from_text(PERFECT_MOUNT)
+    pointing = MountPointing(mount.read_all, mount.write, None, faults, hidden=lambda: hidden[0])
+    pointing.check()
+    assert mount.place is None
+
+    hidden[0] = (0.1 * STEPS_PER_DEGREE, 0.0)
+    pointing.check()
+
+    assert mount.west_of_report_degrees() == pytest.approx(0.1, abs=0.001)

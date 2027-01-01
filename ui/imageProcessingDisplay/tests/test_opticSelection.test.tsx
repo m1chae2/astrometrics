@@ -12,9 +12,9 @@ import {
 } from '../utils/opticSelection';
 import { FileBrowserToolbar } from '../fileBrowser/FileBrowser';
 
-/** Make a frame record with a camera and a focal length. */
-const frame = (name: string, camera: string, focal_length_mm: number | null) => ({
-    path: `/lib/${name}.fits`, camera, focal_length_mm,
+/** Make a frame record with a camera, a focal length and, when given, a date. */
+const frame = (name: string, camera: string, focal_length_mm: number | null, date = '') => ({
+    path: `/lib/${name}.fits`, camera, focal_length_mm, date,
 });
 
 // M 27: a Nikon through a 300 mm lens and a 405 mm telescope, plus a frame with no focal length.
@@ -60,8 +60,51 @@ describe('filterFilesByOptic', () => {
 });
 
 describe('chooseDefaultOptic', () => {
-    /** With all cameras counted, the optic with the most frames wins. */
-    it('picks the optic with the most frames', () => {
+    /** The newest frame names the optic, even when another optic has far more frames. */
+    it('picks the optic of the newest frame', () => {
+        const frames = [
+            ...Array.from({ length: 10 }, (_, n) => frame(`old${n}`, 'Nikon', 300, `2023-11-0${n % 9 + 1} 20:00:00`)),
+            frame('new', 'Nikon', 405, '2026-12-29 21:30:00'),
+        ];
+        expect(chooseDefaultOptic(frames)).toBe('405');
+        expect(chooseDefaultOptic([...frames].reverse())).toBe('405');
+    });
+
+    /** A date written with a "T" is compared the same way as one written with a space. */
+    it('compares both date forms', () => {
+        const frames = [
+            frame('a', 'X', 300, '2026-12-29 22:00:00'),
+            frame('b', 'X', 405, '2026-12-29T21:00:00'),
+        ];
+        expect(chooseDefaultOptic(frames)).toBe('300');
+    });
+
+    /** Only the selected camera's newest frame counts. */
+    it('looks at the dates of the selected camera only', () => {
+        const frames = [
+            frame('a', 'Nikon', 300, '2026-01-01 20:00:00'), frame('b', 'Nikon', 405, '2025-01-01 20:00:00'),
+            frame('c', 'ASI', 405, '2026-12-29 20:00:00'),
+        ];
+        expect(chooseDefaultOptic(frames, 'Nikon')).toBe('300');
+        expect(chooseDefaultOptic(frames, 'All')).toBe('405');
+    });
+
+    /** A frame with no date, or with no focal length, cannot be the newest one. */
+    it('skips frames with no date or no focal length', () => {
+        const frames = [
+            frame('a', 'X', 300, '2023-01-01 20:00:00'), frame('b', 'X', 405), frame('c', 'X', 405, 'Unknown'),
+            frame('d', 'X', null, '2026-12-29 20:00:00'),
+        ];
+        expect(chooseDefaultOptic(frames)).toBe('300');
+    });
+
+    /** With no dates and as many frames on each side, the smaller focal length wins. */
+    it('takes the smaller focal length on a tie with no dates', () => {
+        expect(chooseDefaultOptic([frame('a', 'X', 405), frame('b', 'X', 300)])).toBe('300');
+    });
+
+    /** With no dates, the optic with the most frames wins. */
+    it('picks the optic with the most frames when no frame has a date', () => {
         expect(chooseDefaultOptic(m27Frames)).toBe('405');
     });
 

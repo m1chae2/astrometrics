@@ -42,12 +42,13 @@ def test_kstars_can_run_unless_something_is_missing(ready: Path, monkeypatch: py
 
 
 def test_it_runs_hidden_and_keeps_its_scripts_inside(tmp_path: Path) -> None:
-    """No window on the desktop, and no right to run programs outside."""
+    """No window, no right to run programs outside, and none of the files."""
     command = kstars_launch.kstars_command(tmp_path)
 
     assert command[0] == "xvfb-run"
     assert command[-1] == "unset FLATPAK_ID; exec kstars"
     assert not any("org.freedesktop.Flatpak" in word for word in command)
+    assert "--nofilesystem=host" in command
 
 
 def test_the_installation_is_found_from_another_home_folder(ready: Path, tmp_path: Path) -> None:

@@ -184,7 +184,7 @@ def _resolve_focal_lengths(astrometrics: Astrometrics, targets: list, arguments:
         if frame.capture.focal_length_mm
     })
     if not present:
-        print("No frame records a focal length yet; run a reindex, or backfill_focal_length.")
+        print("No frame records a focal length yet; run a reindex.")
         return [None]
     # Primary first so its stack is written before any other optic's,
     # making it the one a reader sees if a later pass is interrupted.

@@ -5,6 +5,9 @@ names, and adapts GuidingSample back to the flat dict shape
 observatory_guiding_telemetry.py already expects from the guiding history
 (``guidingHistory``) in the telescope status reply. No I/O -- these are pure
 functions over already-decoded JSON, fully unit-testable with synthetic events.
+
+`GuideStateTracker` follows the events to say what the guider does.
+`GuiderWarnings` keeps what PHD2 warns about in its ``Alert`` events.
 """
 
 import threading
@@ -230,3 +233,147 @@ class GuideStateTracker:
             if self._settled_from is not None and now - self._settled_from <= SETTLE_FALLBACK_SECONDS:
                 return "settling"
             return "guiding"
+
+
+WARNING_KEPT_SECONDS = 600.0
+"""How long a warning is kept after PHD2 last sent it, in seconds. PHD2 repeats
+a lasting fault at most every 30 s."""
+
+_KNOWN_ALERTS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    # A camera's message ends with one of these two, whatever began it.
+    (
+        "camera_lost",
+        (
+            "PHD will make several attempts to re-connect the camera",
+            "The camera has been disconnected. Please resolve the problem",
+        ),
+    ),
+    ("mount_lost", ("INDI mount was disconnected", "INDI server disconnected")),
+    (
+        "ra_correction",
+        (
+            "sufficient corrections in RA",
+            "Max RA Duration setting is preventing",
+            "large guide star movements in RA",
+        ),
+    ),
+    (
+        "dec_correction",
+        (
+            "sufficient corrections in Dec",
+            "Max Dec Duration setting is preventing",
+            "large guide star movements in Dec",
+        ),
+    ),
+    ("calibration_failed", ("Calibration Failed: star did not move", "Backlash Clearing Failed")),
+    ("pulses_refused", ("PulseGuide command to mount has failed",)),
+    ("guide_speed_changed", ("Mount guide speeds are different from those used in last calibration",)),
+    ("pier_side_unknown", ("did not have side-of-pier information",)),
+    ("calibrated_too_far_from_equator", ("Calibration was too far from equator",)),
+    ("rotator_moved", ("Rotator position has changed, recalibration is needed",)),
+    (
+        "pixel_size_changed",
+        ("pixel size doesn't match camera-reported", "Binning or camera pixel size changed"),
+    ),
+)
+"""A code for each message of PHD2 that matters during a night, and parts of
+the English text it has in PHD2's source (``scope.cpp``, ``mount.cpp``,
+``camera.cpp``, ``scope_indi.cpp``, ``myframe.cpp``). The code counts, not the
+type that PHD2 gives the message: it sends "cannot make sufficient
+corrections" as information. Every other message is dropped, unless PHD2 calls
+it an error. A PHD2 set to another language is not recognized."""
+
+_ERROR = "error"
+"""The code of an error that is not in the list; its text is kept as it is."""
+
+_ENDED_BY_SETTLING = frozenset({
+    "ra_correction",
+    "dec_correction",
+    "pulses_refused",
+    "camera_lost",
+    "mount_lost",
+})
+_ENDED_BY_GUIDING = frozenset({"camera_lost", "mount_lost"})
+"""Also ended by ``ConfigurationChange``: PHD2 2.6.14 sends it when it connects
+its equipment, and sends nothing else then."""
+_ENDED_BY_CALIBRATION = frozenset({
+    "calibration_failed",
+    "guide_speed_changed",
+    "pier_side_unknown",
+    "calibrated_too_far_from_equator",
+    "rotator_moved",
+    "pixel_size_changed",
+})
+
+
+class GuiderWarnings:
+    """Keep what PHD2 warns about, one entry for each kind of trouble."""
+
+    def __init__(self) -> None:
+        """Start with no warning."""
+        self._lock = threading.Lock()
+        # By code (an unknown error by its text): the warning, and when it
+        # was last sent.
+        self._kept: dict[str, tuple[dict[str, Any], float]] = {}
+
+    def observe(self, event: dict[str, Any], now: float | None = None) -> None:
+        """Take in one event.
+
+        An ``Alert`` adds a warning. A repeat keeps the time it began. A
+        warning ends when PHD2 shows that the trouble is over: it settles,
+        guides or calibrates again, has its equipment back, or the connection
+        is new.
+
+        Parameters
+        ----------
+        event : `dict`
+            One decoded message from PHD2.
+        now : `float`, optional
+            The current Unix time. The clock when omitted.
+        """
+        now = time.time() if now is None else now
+        name = event.get("Event")
+        ended: frozenset[str] = frozenset()
+        with self._lock:
+            if name == "Alert":
+                self._add(str(event.get("Msg") or ""), str(event.get("Type") or ""), now)
+            elif name == "Version":
+                self._kept.clear()
+            elif name == "SettleDone" and not event.get("Status"):
+                ended = _ENDED_BY_SETTLING
+            elif name in ("GuideStep", "ConfigurationChange"):
+                ended = _ENDED_BY_GUIDING
+            elif name == "CalibrationComplete":
+                ended = _ENDED_BY_CALIBRATION
+            for key in ended & self._kept.keys():
+                del self._kept[key]
+
+    def _add(self, text: str, level: str, now: float) -> None:
+        """Keep the warning of an ``Alert``, when it matters."""
+        code = next((code for code, parts in _KNOWN_ALERTS if any(part in text for part in parts)), None)
+        if code is None and level != _ERROR:
+            return
+        key = code or f"{_ERROR}:{text}"
+        known = self._kept.get(key)
+        is_going_on = known is not None and now - known[1] <= WARNING_KEPT_SECONDS
+        since = known[0]["since"] if is_going_on else now
+        self._kept[key] = ({"code": code or _ERROR, "text": text, "since": since}, now)
+
+    def current(self, now: float | None = None) -> list[dict[str, Any]]:
+        """Give the warnings that still hold.
+
+        Parameters
+        ----------
+        now : `float`, optional
+            The current Unix time. The clock when omitted.
+
+        Returns
+        -------
+        warnings : `list` [`dict`]
+            Each with ``code``, PHD2's own ``text`` and ``since``, the Unix
+            time it began. Oldest first.
+        """
+        now = time.time() if now is None else now
+        with self._lock:
+            kept = [warning for warning, sent in self._kept.values() if now - sent <= WARNING_KEPT_SECONDS]
+        return sorted((dict(warning) for warning in kept), key=lambda warning: warning["since"])

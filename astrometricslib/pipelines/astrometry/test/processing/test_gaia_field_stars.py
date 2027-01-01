@@ -18,6 +18,7 @@ from astrometricslib._internal.drivers import catalog_store
 from astrometricslib._internal.drivers.gaia_cone_driver import GAIA_CONE_COLUMNS, TileFetch
 from astrometricslib._internal.drivers.sky_tiles import healpix_pixels_of_points
 from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.foundation.run_abandonment import RunAbandonedError, RunAbandonment, bind_abandonment
 from astrometricslib.pipelines.astrometry.processing import gaia_field_matching, plate_solution_steps
 from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import (
     FieldGaiaStars,
@@ -198,6 +199,36 @@ def test_a_failed_tile_is_recorded_and_its_stars_are_not_used() -> None:
     assert field.missing_tiles == [601]
     assert field.complete_tiles == [600]
     assert field.table is not None and len(field.table) == 4
+
+
+def test_a_cancelled_run_downloads_no_further_tile() -> None:
+    """The check before each tile ends the downloads once the run is over."""
+    run = RunAbandonment()
+    calls = []
+
+    def fetch(level: int, tile: int, have: float, want: float) -> TileFetch:
+        """Answer the tile and then give up on the run.
+
+        Parameters
+        ----------
+        level, tile : `int`
+            The tile.
+        have, want : `float`
+            The depths.
+
+        Returns
+        -------
+        answer : `TileFetch`
+            Three stars, complete to `want`.
+        """
+        calls.append(tile)
+        run.abandon()
+        return TileFetch(_tile_table(tile, level, 3, faintest=want - 0.5), want, "test", False)
+
+    with bind_abandonment(run), pytest.raises(RunAbandonedError):
+        load_field_gaia_stars(None, [800, 801], 19.0, fetch)
+
+    assert len(calls) == 1
 
 
 def test_a_tile_complete_only_to_a_shallower_depth_is_missing() -> None:

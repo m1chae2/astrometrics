@@ -14,10 +14,8 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib.foundation.errors import StorageError
-from astrometricslib.foundation.storage.process_locks import claim_library
 
 __all__ = [
-    "backup_catalog_database",
     "backup_database_into_folder",
     "load_targets",
     "save_target",
@@ -145,45 +143,6 @@ def snapshot_sqlite_database(source_path: str, destination_path: str) -> bool:
         if os.path.exists(leftover_path):
             os.remove(leftover_path)
     return False
-
-
-def backup_catalog_database(app_config: AppConfiguration) -> str | None:
-    """Copy the catalog database aside before a script writes to it.
-
-    Uses `snapshot_sqlite_database`, so the copy is consistent and has
-    passed an integrity check.
-
-    Parameters
-    ----------
-    app_config : `AppConfiguration`
-        Provides the library path the database lives under.
-
-    Returns
-    -------
-    backup_path : `str` or `None`
-        Where the copy was written, or `None` if the source database
-        doesn't exist yet (nothing to back up), the copy failed, or the copy
-        did not pass the integrity check.
-
-    Notes
-    -----
-    Raises `LibraryInUseError` if another program holds the library.
-    """
-    db_path = os.path.join(str(app_config.get_library_path()), "astrometrics.db")
-    if not os.path.exists(db_path):
-        return None
-    # The copy goes into the library folder, so it needs the library claim.
-    claim_library()
-    backup_path = f"{db_path}.{time.strftime('%Y%m%d_%H%M%S')}.bak"
-    try:
-        copied_ok = snapshot_sqlite_database(db_path, backup_path)
-    except OSError:
-        logger.exception("Could not back up %s before writing", db_path)
-        return None
-    if not copied_ok:
-        logger.error("Backup of %s was not usable and was deleted", db_path)
-        return None
-    return backup_path
 
 
 def backup_database_into_folder(database_path: str, backup_root: str | None, label: str) -> str:

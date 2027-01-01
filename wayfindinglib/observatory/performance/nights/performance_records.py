@@ -2,8 +2,9 @@
 
 Description: The owners behind ``observatory.performance``. `get_performance`
 and `query_performance` put one night together from what other modules work
-out: the guiding analysis, the plate solves, the pointing model, the focus
-drift and the capture analysis. `get_limits` puts the equipment's limits into
+out: the guiding analysis, the plate solves, the focus
+drift and the capture analysis, and the stored health record of the telescope
+computer. `get_limits` puts the equipment's limits into
 one short record. `measure_observation` gives the same values for the
 exposures of one observation; the planner is handed this function, so it needs
 no hardware code.
@@ -57,11 +58,12 @@ from wayfindinglib.models.equipment_and_site.equipment_limits import EquipmentLi
 from wayfindinglib.models.quality.statements import StatementKind, TargetStatement
 from wayfindinglib.models.session.equipment_performance import (
     GuidingRun,
+    NightHealth,
     NightPerformance,
     ObservationPerformance,
 )
 from wayfindinglib.models.session.session_quality import GuidingSessionAnalysis
-from wayfindinglib.models.session.telemetry import Alignment, AlignmentAttempt, PointingModel
+from wayfindinglib.models.session.telemetry import Alignment, AlignmentAttempt
 from wayfindinglib.observatory.performance.focus.focus_drift import FocusDriftResult
 from wayfindinglib.observatory.performance.focus.focus_drift_task import FOCUS_FILTER, focus_drift_for_night
 from wayfindinglib.observatory.performance.line_fit import MINIMUM_POINTS_FOR_SLOPE_ERROR
@@ -73,7 +75,6 @@ from wayfindinglib.observatory.performance.pointing.alignment_sessions import (
     drift_rates,
     group_alignment_attempts,
 )
-from wayfindinglib.observatory.performance.pointing.pointing_model import fit_pointing_model
 from wayfindinglib.shared.capture_history import read_star_widths
 from wayfindinglib.shared.data_versions import (
     library_counter,
@@ -104,7 +105,7 @@ __all__ = [
     "store_finished_nights",
 ]
 
-NIGHT_SOURCE_TABLES = (*RECORD_VERSION_TABLES, "alignment_attempts", "polar_alignments")
+NIGHT_SOURCE_TABLES = (*RECORD_VERSION_TABLES, "alignment_attempts", "polar_alignments", "night_health")
 """The ``wayfinding.db`` tables that the nights are read from."""
 
 
@@ -132,6 +133,8 @@ class _Nights:
     versions : `tuple` or `None`
         The data versions of the finished nights and of the night in
         progress. `None` when they are not known; nothing is kept then.
+    health : `dict` [`str`, `str`]
+        The stored health record of each night that has one, as JSON.
     library_cache : `dict`
         Frame reads shared by the nights.
     """
@@ -145,6 +148,7 @@ class _Nights:
     polar_runs: dict[str, dict[str, Any]]
     sample_nights: frozenset[str]
     versions: tuple[Hashable, Hashable] | None
+    health: Mapping[str, str] = field(default_factory=dict)
     library_cache: dict[tuple[str, str, str], Any] = field(default_factory=dict)
 
     def names(self) -> list[str]:
@@ -163,6 +167,19 @@ class _Nights:
             *self.sample_nights,
         }
         return sorted((night for night in found if _is_night(night)), reverse=True)
+
+    def recorded_names(self) -> list[str]:
+        """List every night that can be asked about, newest first.
+
+        A night with only a health record is one of them, though nothing was
+        measured in it.
+
+        Returns
+        -------
+        nights : `list` [`str`]
+            The nights.
+        """
+        return sorted({*self.names(), *filter(_is_night, self.health)}, reverse=True)
 
     def version_of(self, night: str) -> Hashable | None:
         """Give the data version of one night's guiding and focus.
@@ -317,6 +334,7 @@ def _read_night_sources(context: ControlContext, tonight: str, signs: Hashable) 
             copy_result=False,
         ),
         versions=night_performance_versions(context, index, signs),
+        health=records.get_night_health_records(),
     )
 
 
@@ -674,37 +692,6 @@ def _solve_values(nights: _Nights, night: str) -> Hashable:
     return tuple(tuple(row.items()) for row in nights.solves.get(night, []))
 
 
-def _pointing_model(context: ControlContext, nights: _Nights, night: str) -> PointingModel | None:
-    """Fit the mount's pointing model to a night's plate solves.
-
-    Returns
-    -------
-    model : `PointingModel` or `None`
-        The model, or `None` with too few solves or no known site.
-    """
-    solves = nights.solves.get(night, [])
-    location = context.observer_location() if solves else None
-    if location is None:
-        return None
-    latitude_deg, longitude_deg = location["latitude"], location["longitude"]
-
-    def build() -> PointingModel | None:
-        """Fit the model.
-
-        Returns
-        -------
-        model : `PointingModel` or `None`
-            The model, or `None` with too few solves.
-        """
-        model = fit_pointing_model(solves, latitude_deg=latitude_deg, longitude_deg=longitude_deg)
-        return None if model.confidence == "insufficient_data" else model
-
-    # The mount may give the place, so the settings alone do not tell it.
-    base = nights.version_of(night)
-    version = base and (base, _solve_values(nights, night), latitude_deg, longitude_deg)
-    return _kept(context, nights, "pointing", night, version, PointingModel | None, build)
-
-
 def _night_drift(alignments: Sequence[Alignment]) -> float | None:
     """Combine the tracking drift of a night's targets.
 
@@ -761,8 +748,8 @@ def _night_performance(context: ControlContext, nights: _Nights, night: str) -> 
         guiding_runs=_guiding_runs(analysis, [run for run in nights.runs if run.session_id == night]),
         # The kept list is shared, so each caller gets a list of its own.
         alignments=list(alignments),
-        pointing_model=_pointing_model(context, nights, night),
         notes=[*notes, *capture_notes],
+        health=NightHealth.model_validate_json(nights.health[night]) if night in nights.health else None,
     )
 
 
@@ -792,7 +779,7 @@ def get_performance(context: ControlContext, night: str | date) -> NightPerforma
             f"night must be a date such as 2026-09-24, not {night!r}.", details={"night": name}
         )
     nights = _read_nights(context)
-    return _night_performance(context, nights, name) if name in nights.names() else None
+    return _night_performance(context, nights, name) if name in nights.recorded_names() else None
 
 
 def query_performance(
@@ -829,7 +816,9 @@ def query_performance(
     )
     nights = _read_nights(context)
     names = [
-        name for name in nights.names() if (first is None or name >= first) and (last is None or name <= last)
+        name
+        for name in nights.recorded_names()
+        if (first is None or name >= first) and (last is None or name <= last)
     ]
     page = Page.of(names, offset=offset, limit=limit)
     return Page(
@@ -1038,7 +1027,6 @@ def get_limits(context: ControlContext) -> EquipmentLimits | None:
         # The field is for one axis: the same limit, shared over two axes.
         | {"guiding_rms_arcsec": None if total_limit is None else total_limit / math.sqrt(2.0)},
         refocus_interval_c=refocus,
-        tracking_risk=envelope.tracking_risk,
         notes=notes,
     )
 

@@ -822,6 +822,19 @@
   margin-right: auto;
 }
 
+/* A command to run by hand, with its Copy button. */
+.settings__command {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-right: auto;
+  font-size: var(--small-font-size);
+}
+
+.settings__command code {
+  overflow-wrap: anywhere;
+}
+
 /* The list in the pop-up of the offline catalogs. */
 .settings__catalogs {
   display: flex;

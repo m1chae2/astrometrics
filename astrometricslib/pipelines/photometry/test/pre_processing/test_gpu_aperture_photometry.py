@@ -85,6 +85,38 @@ def test_gpu_agrees_with_the_cpu_batch_within_a_hundredth_of_an_error(with_neigh
     assert np.allclose(gpu.x, cpu["x"], atol=1e-4)
 
 
+@needs_gpu
+def test_gpu_agrees_with_the_cpu_batch_on_a_calibrated_frame() -> None:
+    """With raw pixels and a flat beside it, both measure the same."""
+    scene = build_scene()
+    raw = scene["data"]
+    rows, columns = raw.shape
+    y, x = np.mgrid[0:rows, 0:columns]
+    flat = (1.0 - 0.2 * (((x - columns / 2) / columns) ** 2 + ((y - rows / 2) / rows) ** 2)).astype(
+        np.float32
+    )
+    arguments = {
+        "saturation_threshold_adu": SATURATION_ADU,
+        "noise": NOISE,
+        "neighbors": detections_of(scene),
+        "raw": raw,
+        "flat": flat,
+        "dark_current_e_per_pixel": 3.0,
+    }
+    positions = (scene["start_x"], scene["start_y"], scene["refine"])
+
+    cpu = measure_frame_batch(raw / flat, *positions, **arguments)
+    gpu = measure_frame_batch_on_gpu((raw / flat).astype(np.float32), *positions, **arguments)
+
+    measured = cpu.was_measured
+    assert np.array_equal(gpu.is_saturated, cpu.is_saturated)
+    assert np.array_equal(gpu.centroid_refined, cpu.centroid_refined)
+    assert np.allclose(gpu.peak_adu[measured], cpu.peak_adu[measured])
+    difference = np.abs(gpu.flux_adu - cpu.flux_adu)[measured] / cpu.flux_error_adu[measured]
+    assert difference.max() < GPU_FLUX_TOLERANCE_IN_ERRORS
+    assert np.allclose(gpu.flux_error_adu[measured], cpu.flux_error_adu[measured], rtol=1e-4)
+
+
 def test_the_probe_is_false_when_cuda_finds_no_device(monkeypatch: pytest.MonkeyPatch) -> None:
     """With no CUDA device, the probe says no and gives no kernel."""
     monkeypatch.setattr(gpu_driver, "count_cuda_devices", lambda: 0)

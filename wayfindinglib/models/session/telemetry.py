@@ -123,8 +123,8 @@ class Alignment(BaseModel):
 
     ``attempts`` holds the plate solves made on the target. ``time_series``
     holds every measured offset: those solves, and the guide star's offsets
-    while the target was photographed. A gap of more than two hours starts a
-    new run.
+    while the target was photographed. Each visit to the target is a run of
+    its own; a gap of more than two hours also starts a new run.
 
     Jitter is the root-mean-square (RMS) scatter of the offsets around the
     run's own average offset, so a deliberate framing offset is not counted
@@ -161,7 +161,7 @@ class Alignment(BaseModel):
     elapsed_s: float = Field(
         ...,
         alias="elapsedS",
-        description="Time spent tracking, summed over runs (gaps excluded).",
+        description="Time spent tracking, summed over runs. The time between visits is not counted.",
     )
     time_series: list[AlignmentTrackPoint] = Field(
         default_factory=list, alias="timeSeries", description="Every offset, oldest first."
@@ -197,25 +197,6 @@ class LiveGuidingStatus(BaseModel):
     gain: float | None = Field(default=None, alias="gain")
 
 
-class PointingModel(BaseModel):
-    """Decomposed geometric mount pointing model terms from plate solves."""
-
-    model_config = ConfigDict(populate_by_name=True)
-    sample_count: int = Field(..., alias="sampleCount")
-    raw_rms_arcsec: float = Field(..., alias="rawRmsArcsec")
-    residual_rms_arcsec: float = Field(..., alias="residualRmsArcsec")
-    improvement_pct: float = Field(default=0.0, alias="improvementPct")
-    ih_arcsec: float = Field(default=0.0, alias="ihArcsec")
-    id_arcsec: float = Field(default=0.0, alias="idArcsec")
-    me_arcsec: float = Field(default=0.0, alias="meArcsec")
-    ma_arcsec: float = Field(default=0.0, alias="maArcsec")
-    ch_arcsec: float = Field(default=0.0, alias="chArcsec")
-    tf_arcsec: float = Field(default=0.0, alias="tfArcsec")
-    total_polar_error_arcsec: float = Field(default=0.0, alias="totalPolarErrorArcsec")
-    confidence: str = Field(default="high", alias="confidence")
-    message: str = Field(default="", alias="message")
-
-
 class GuidingSpectrumPeak(BaseModel):
     """A dominant harmonic frequency identified in guiding telemetry."""
 
@@ -232,8 +213,7 @@ class GuidingSpectrumAnalysis(BaseModel):
     `id`/`telescope_id`/`schema_version` support this model's other use
     (`Wayfinding_Library_Architecture.md` Section 6.7): as standing,
     cross-night mount-mechanical Foundation state persisted via
-    `DiskButler`, refit cumulatively each time `guiding_log_ingestion.py`
-    processes a new guide log, the same status as
+    `DiskButler`, kept as the same status as
     `GuiderCalibration`/`FocusModel` (`Wayfinding_Library_Architecture.md`
     Section 3.2). All
     three default so existing ad hoc, non-persisted analysis results

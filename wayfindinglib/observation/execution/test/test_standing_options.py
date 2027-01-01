@@ -1,6 +1,6 @@
-"""Purpose: Test the options of KStars that the app always turns on.
+"""Purpose: Test the options of KStars that the app always sets.
 
-Description: The fake Ekos of the session tests answers. One option is
+Description: The fake Ekos of the session tests answers. Each option is
 looked at each time the app connects, set when it differs, and left alone
 otherwise. A KStars without it, a lost link and monitor mode change nothing
 else. ``simulator/test/test_ekos_align_live.py`` runs with the real KStars.
@@ -20,6 +20,49 @@ __all__ = ["rig"]
 
 NAME = "SaveFailedAlignImages"
 SET = f"set {NAME}=true"
+STOP_NAME = "StopEkosAfterShutdown"
+STOP_SET = f"set {STOP_NAME}=false"
+WAIT_NAME = "PreemptiveShutdown"
+ROTATOR_NAME = "AstrometryUseRotator"
+ROTATOR_SET = f"set {ROTATOR_NAME}=false"
+
+
+@pytest.mark.parametrize("indi_status", [0, 2])
+def test_a_start_keeps_ekos_open_after_the_night(rig: Rig, indi_status: int) -> None:
+    """Else Ekos disconnects the devices after its closing tasks."""
+    rig.ekos.indi_status = indi_status
+
+    rig.observatory.start(rig.tonight())
+
+    assert rig.ekos.log.count(STOP_SET) == 1
+    assert rig.ekos.log.index(STOP_SET) < rig.ekos.log.index("Scheduler.start")
+    assert rig.ekos.standing[STOP_NAME] is False
+
+
+@pytest.mark.parametrize("indi_status", [0, 2])
+def test_a_start_keeps_the_schedule_running_through_a_wait(rig: Rig, indi_status: int) -> None:
+    """Else Ekos closes down for a later target, and the night seems over."""
+    rig.ekos.indi_status = indi_status
+
+    rig.observatory.start(rig.tonight())
+
+    assert rig.ekos.log.count(f"set {WAIT_NAME}=false") == 1
+    assert rig.ekos.log.index(f"set {WAIT_NAME}=false") < rig.ekos.log.index("Scheduler.start")
+    assert rig.ekos.standing[WAIT_NAME] is False
+
+
+@pytest.mark.parametrize("indi_status", [0, 2])
+def test_a_start_asks_for_no_camera_angle(rig: Rig, indi_status: int) -> None:
+    """Else Ekos waits after each alignment for the camera to be turned."""
+    rig.ekos.indi_status = indi_status
+
+    rig.observatory.start(rig.tonight())
+    rig.observatory.stop()
+
+    assert rig.ekos.log.count(ROTATOR_SET) == 1
+    assert rig.ekos.log.index(ROTATOR_SET) < rig.ekos.log.index("Scheduler.start")
+    # Nothing is put back.
+    assert rig.ekos.standing[ROTATOR_NAME] is False
 
 
 @pytest.mark.parametrize("indi_status", [0, 2])

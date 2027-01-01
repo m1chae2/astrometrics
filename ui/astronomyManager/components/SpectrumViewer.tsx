@@ -17,7 +17,6 @@ import '../styles/astronomyViewer.css';
 import { Spectrum } from '../../common/types/backendTypes';
 import { StarReferenceSpectrumTransfer, StarSpectralFeatureTransfer } from '../../common/types/backendTypes';
 import {
-    assignLabelRows,
     featureWavelength,
     featureLineDash,
     featureLabelWithPartners,
@@ -43,12 +42,12 @@ const FEATURE_LABEL_GAP = 6;
 // The height of one row of labels, and the space between the top of the plot and the first row.
 const FEATURE_LABEL_ROW_HEIGHT = 17;
 const FEATURE_LABEL_FIRST_ROW_OFFSET = 10;
-// The plot is wider than this on most screens. A low estimate only makes labels use an extra row
-// where they would not have overlapped, and never lets two overlap.
+// The plot width used until the chart's real width is known.
 const ASSUMED_PLOT_WIDTH = 700;
 // Space kept above the plot for things other than labels, and the plot's normal top margin.
 const PLOT_TOP_MARGIN = 20;
-// Space kept either side of the plotted data on the x-axis, as a share of its width.
+// How much of a label's width lies to the left of its line, for each way of anchoring it.
+const LABEL_SHARE_LEFT_OF_LINE = { left: 0, center: 0.5, right: 1 } as const;
 
 /**
  * The wavelengths that have a finite observed brightness. The stored grid can be wider than the
@@ -201,19 +200,73 @@ export function toggleMarker(
 }
 
 /**
- * Picks a label height for each marker so labels that would overlap sit at different heights.
- * @param spans For each marker in left-to-right order, the left and right edge of its label in pixels.
- * @param rowCount How many heights are available.
- * @returns For each marker, its row number (0 is the top row).
+ * Picks a row for each label so labels that would overlap sit in different rows. Each label takes the first
+ * row that is clear for it, in the order given.
+ * @param spans The left and right edge of each label in pixels.
+ * @param rowCount How many rows are available. When none is clear, the row whose labels end furthest left is used.
+ * @returns For each label, its row number, counted from 0.
  */
 export function assignMarkerRows(spans: Array<[number, number]>, rowCount: number): number[] {
-    const rightEdges: number[] = new Array(rowCount).fill(-Infinity);
+    const rowSpans: Array<Array<[number, number]>> = Array.from({ length: rowCount }, () => []);
     return spans.map(([left, right]) => {
-        let row = rightEdges.findIndex((edge) => edge < left);
-        if (row < 0) row = rightEdges.indexOf(Math.min(...rightEdges));
-        rightEdges[row] = right;
+        let row = rowSpans.findIndex((taken) =>
+            taken.every(([takenLeft, takenRight]) => takenRight < left || takenLeft > right)
+        );
+        if (row < 0) {
+            const rightEdges = rowSpans.map((taken) => Math.max(...taken.map(([, takenRight]) => takenRight)));
+            row = rightEdges.indexOf(Math.min(...rightEdges));
+        }
+        rowSpans[row].push([left, right]);
         return row;
     });
+}
+
+/** Where one feature label goes: how it is anchored on its line, and its row (0 is the lowest). */
+export interface FeatureLabelPlacement {
+    xanchor: keyof typeof LABEL_SHARE_LEFT_OF_LINE;
+    row: number;
+}
+
+/**
+ * Places the feature labels above the plot. A label is centered on its line unless that would cut it at an
+ * edge of the drawing; then it starts (left edge) or ends (right edge) at its line. Labels that would overlap
+ * go on higher rows. Widths are estimated from the text length.
+ * @param labels The labels, each with its line's wavelength and its text.
+ * @param visibleRange The wavelengths the x-axis shows, or null when unknown.
+ * @param plotWidthPixels The width of the plot area in pixels.
+ * @param margins The space beside the plot area, in pixels, that a label may also use.
+ * @returns One placement per label, in the order of `labels`. A label whose line is out of view takes no row.
+ */
+export function placeFeatureLabels(
+    labels: ReadonlyArray<{ x: number; text: string }>,
+    visibleRange: [number, number] | null,
+    plotWidthPixels: number,
+    margins: { left: number; right: number }
+): FeatureLabelPlacement[] {
+    const [lowest, highest] = visibleRange ?? [0, 0];
+    const pixelsPerAngstrom = highest > lowest ? plotWidthPixels / (highest - lowest) : 0;
+    const measured = labels.map(({ x, text }, index) => {
+        const linePixel = (x - lowest) * pixelsPerAngstrom;
+        const width = text.length * FEATURE_LABEL_CHARACTER_WIDTH;
+        let xanchor: FeatureLabelPlacement['xanchor'] = 'center';
+        if (pixelsPerAngstrom > 0 && linePixel - width / 2 < -margins.left) xanchor = 'left';
+        else if (pixelsPerAngstrom > 0 && linePixel + width / 2 > plotWidthPixels + margins.right) xanchor = 'right';
+        const start = linePixel - width * LABEL_SHARE_LEFT_OF_LINE[xanchor];
+        const span: [number, number] = [start, start + width + FEATURE_LABEL_GAP];
+        const inView = visibleRange === null || (x >= lowest && x <= highest);
+        return { index, linePixel, xanchor, span, inView };
+    });
+    // Centered labels take rows first, from left to right. An edge label comes after them, the one nearest
+    // its edge last, so it sits above its neighbors and their leaders do not cross its text.
+    const shown = measured.filter((label) => label.inView).sort((a, b) => a.linePixel - b.linePixel);
+    const rowOrder = [
+        ...shown.filter((label) => label.xanchor === 'center'),
+        ...shown.filter((label) => label.xanchor === 'left').reverse(),
+        ...shown.filter((label) => label.xanchor === 'right'),
+    ];
+    const rows = assignMarkerRows(rowOrder.map((label) => label.span), rowOrder.length);
+    const rowByIndex = new Map(rowOrder.map((label, position) => [label.index, rows[position]]));
+    return measured.map(({ index, xanchor }) => ({ xanchor, row: rowByIndex.get(index) ?? 0 }));
 }
 
 /**
@@ -340,6 +393,45 @@ export const SpectrumViewer: React.FC<Props> = ({
     }, [starKey]);
     const rootRef = useRef<HTMLDivElement | null>(null);
 
+    // The chart's width in pixels, or 0 until it is measured. The labels are placed from it.
+    const [chartWidth, setChartWidth] = useState(0);
+    useEffect(() => {
+        const root = rootRef.current;
+        if (!root) return;
+        const measure = () => setChartWidth(root.clientWidth);
+        measure();
+        if (typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver(measure);
+        observer.observe(root);
+        return () => observer.disconnect();
+    }, [loading, error]);
+
+    // The wavelengths the user zoomed to, or null for the full range. Plotly forgets a zoom when the
+    // range of the open star changes (see viewRevisionKey), and so does this.
+    const [zoomedRange, setZoomedRange] = useState<[number, number] | null>(null);
+    // The x-axis spans what was measured, as the small plot on the Planetarium's card does; a reference
+    // spectrum reaching further is cut there.
+    const fullRange = useMemo<[number, number] | null>(() => {
+        const observed = observedWavelengths(astronomyData);
+        return observed.length > 1 ? [Math.min(...observed), Math.max(...observed)] : null;
+    }, [astronomyData]);
+    const revisionKey = viewRevisionKey(starKey, fullRange);
+    useEffect(() => {
+        setZoomedRange(null);
+    }, [revisionKey]);
+
+    // Plotly can be listened to only after it has drawn the chart, and every zoom starts with a press on it.
+    const watchedPlotRef = useRef<Element | null>(null);
+    const watchZoom = useCallback(() => {
+        const plotElement = rootRef.current?.querySelector('.astronomy-plot') as any;
+        if (!plotElement?.on || watchedPlotRef.current === plotElement) return;
+        watchedPlotRef.current = plotElement;
+        plotElement.on('plotly_relayout', () => {
+            const range = plotElement._fullLayout?.xaxis?.range;
+            if (Array.isArray(range)) setZoomedRange([Number(range[0]), Number(range[1])]);
+        });
+    }, []);
+
     const resolutionElement =
         astronomyData?.spectroscopy?.resolution_element_angstrom || DEFAULT_RESOLUTION_ELEMENT_ANGSTROM;
 
@@ -398,23 +490,11 @@ export const SpectrumViewer: React.FC<Props> = ({
         // so nothing is drawn on hover.
         base.hovermode = 'closest';
 
-        // The x-axis spans what was measured, as the small plot on the Planetarium's card does; a reference
-        // spectrum reaching further is cut there.
-        const observed = observedWavelengths(astronomyData);
-        let fullRange: [number, number] | null = null;
-        if (observed.length > 1) {
-            let lowest = Infinity;
-            let highest = -Infinity;
-            for (const value of observed) {
-                if (value < lowest) lowest = value;
-                if (value > highest) highest = value;
-            }
-            fullRange = [lowest, highest];
-            base.xaxis = { ...base.xaxis, range: fullRange, autorange: false };
-        }
+        // A copy, because Plotly writes the user's zoom into the array it is given.
+        if (fullRange) base.xaxis = { ...base.xaxis, range: [fullRange[0], fullRange[1]], autorange: false };
         // Keeps the user's zoom through redraws while the same star is open (and double-click goes back to
         // the full range above). A different star changes the key, which resets the view.
-        base.uirevision = viewRevisionKey(starKey, fullRange);
+        base.uirevision = revisionKey;
         if (referenceSpectra.length > 0) {
             base.showlegend = true;
             base.legend = {
@@ -461,16 +541,15 @@ export const SpectrumViewer: React.FC<Props> = ({
             const name = featureLabelWithPartners(String(f.name), f.blended_with, hiddenFeatureNames);
             return { plain: name, shown: f.verdict === 'detected' ? `<b>${name}</b>` : name };
         });
-        const wavelengths = (astronomyData?.wavelength ?? []).filter((value: number) => Number.isFinite(value));
-        const axisSpan = wavelengths.length > 1 ? Math.max(...wavelengths) - Math.min(...wavelengths) : 0;
-        const labelRows = assignLabelRows(
+        const margins = { left: base.margin?.l ?? 0, right: base.margin?.r ?? 0 };
+        const plotWidth = chartWidth > 0 ? chartWidth - margins.left - margins.right : ASSUMED_PLOT_WIDTH;
+        const placements = placeFeatureLabels(
             markedSpectralFeatures.map((f, index) => ({ x: featureX(f), text: labelTexts[index].plain })),
-            axisSpan,
-            ASSUMED_PLOT_WIDTH,
-            FEATURE_LABEL_CHARACTER_WIDTH,
-            FEATURE_LABEL_GAP
+            zoomedRange ?? fullRange,
+            plotWidth,
+            margins
         );
-        const rowsUsed = labelRows.length > 0 ? Math.max(...labelRows) + 1 : 0;
+        const rowsUsed = placements.length > 0 ? Math.max(...placements.map((placement) => placement.row)) + 1 : 0;
         if (rowsUsed > 0) {
             base.margin = {
                 ...base.margin,
@@ -484,7 +563,7 @@ export const SpectrumViewer: React.FC<Props> = ({
                 y: 1,
                 xref: 'x',
                 yref: 'paper',
-                xanchor: 'center',
+                xanchor: placements[index].xanchor,
                 yanchor: 'bottom',
                 // The label sits `ay` pixels above the top of the line, joined to it by a leader.
                 showarrow: true,
@@ -492,7 +571,7 @@ export const SpectrumViewer: React.FC<Props> = ({
                 arrowwidth: 1,
                 arrowcolor: detectedColor,
                 ax: 0,
-                ay: -(FEATURE_LABEL_FIRST_ROW_OFFSET + labelRows[index] * FEATURE_LABEL_ROW_HEIGHT),
+                ay: -(FEATURE_LABEL_FIRST_ROW_OFFSET + placements[index].row * FEATURE_LABEL_ROW_HEIGHT),
                 text: labelTexts[index].shown,
                 font: { color: detectedColor, size: FEATURE_LABEL_FONT_SIZE },
             };
@@ -512,7 +591,7 @@ export const SpectrumViewer: React.FC<Props> = ({
                     (marked - fullRange[0]) / (fullRange[1] - fullRange[0]) > MARKER_LABEL_FLIP_FRACTION
             );
             const spans = markedWavelengths.map((marked, index): [number, number] => {
-                const edge = spanForPixels > 0 ? ((marked - fullRange![0]) / spanForPixels) * ASSUMED_PLOT_WIDTH : 0;
+                const edge = spanForPixels > 0 ? ((marked - fullRange![0]) / spanForPixels) * plotWidth : 0;
                 const width = labels[index].length * FEATURE_LABEL_CHARACTER_WIDTH + FEATURE_LABEL_GAP;
                 return flips[index] ? [edge - width, edge] : [edge, edge + width];
             });
@@ -550,7 +629,7 @@ export const SpectrumViewer: React.FC<Props> = ({
         }
 
         return base;
-    }, [markedSpectralFeatures, hiddenFeatureNames, astronomyData, referenceSpectra, starKey, markedWavelengths, resolutionElement]);
+    }, [markedSpectralFeatures, hiddenFeatureNames, referenceSpectra, fullRange, revisionKey, markedWavelengths, resolutionElement, chartWidth, zoomedRange]);
 
     // A click on the star's own line adds a marker at the nearest measured sample, or removes the marker
     // already there. A click anywhere else changes nothing.
@@ -586,7 +665,11 @@ export const SpectrumViewer: React.FC<Props> = ({
     const hasData = astronomyData && astronomyData.wavelength?.length > 0 && astronomyData.spectrumFlux?.length > 0;
 
     return (
-        <div className="astronomy-viewer-root astronomy-viewer-root--full-height" ref={rootRef}>
+        <div
+            className="astronomy-viewer-root astronomy-viewer-root--full-height"
+            ref={rootRef}
+            onPointerDownCapture={watchZoom}
+        >
             <BasePlot
                 data={plotData}
                 className="astronomy-viewer__plot astronomy-plot astronomy-plot-container"

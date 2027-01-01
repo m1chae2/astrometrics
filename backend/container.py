@@ -15,6 +15,7 @@ import os
 
 from backend.services.analysis.analysis_orchestrator import AnalysisOrchestrator
 from backend.services.data.image_service import ImageService
+from backend.services.data.newest_capture import newest_capture_path
 from backend.services.data.stellar_service import StellarService
 from backend.services.data.target_service import TargetService
 from backend.services.infrastructure.handoff_service import HandoffService
@@ -63,14 +64,17 @@ class Container:
         self.sync_service = None
         self.quality_measurement_service = None
         self.stack_review_service = None
+        self.stacking_gain_service = None
         self.job_history_service = None
         self.library_call_service = None
         self.socket_manager = None
         self.telescope_service = None
         self.auto_download_service = None
+        self.auto_connect_service = None
         self.notification_service = None
         self.handoff_service = None
         self.phone_access_service = None
+        self.computer_setup_service = None
         self.app_selection_service = None
         self.settings_service = None
         self.location_service = None
@@ -89,6 +93,7 @@ class Container:
         self.job_repository = None
         self.job_service = None
         self.job_watch = None
+        self.skyline_map_service = None
         self.maintenance_service = None
         self.library_backup_service = None
         self.target_imaging_executor = None
@@ -244,7 +249,10 @@ class Container:
             self.config_service, astrometrics=self.astrometrics, wayfinder=self.wayfinder
         )
         self.stellar_service = self.stellar_object_service
-        self.image_service = ImageService(target_service=self.target_service)
+        # The plan service, built below, knows when tonight began.
+        self.image_service = ImageService(
+            target_service=self.target_service, night_start=lambda: self.plan_service.tonight_start()
+        )
         from astrometricslib.jobs import JobStore
 
         self.job_repository = JobStore(
@@ -331,6 +339,21 @@ class Container:
         self.equipment_service = EquipmentService(
             observatory_api=self.wayfinder.observatory,
             configurations=self.astrometrics.equipment,
+            config=self.config_service,
+        )
+
+        from backend.services.observatory.picture_sky import PictureSky
+        from backend.services.observatory.skyline_map_service import SkylineMapService
+
+        # The folder `scripts/skyline_scan.py` writes to.
+        self.skyline_map_service = SkylineMapService(
+            self.config_service.get_data_path() / "skyline",
+            on_change=self.astrometrics_service.announce_skyline_map_changed,
+            zones=self.equipment_service.get_horizon_zones,
+            telescope=self.equipment_service.get_active_telescope,
+            pictures=PictureSky(
+                self.astrometrics, on_change=self.astrometrics_service.announce_skyline_map_changed
+            ),
         )
 
         self.image_processing_service = ImageProcessingService(
@@ -362,6 +385,9 @@ class Container:
         from backend.services.processing.stack_review_service import StackReviewService
 
         self.stack_review_service = StackReviewService(astrometrics=self.astrometrics)
+        from backend.services.processing.stacking_gain_service import StackingGainService
+
+        self.stacking_gain_service = StackingGainService(astrometrics=self.astrometrics)
         from backend.services.processing.job_history_service import JobHistoryService
 
         self.job_history_service = JobHistoryService(self.astrometrics)
@@ -384,12 +410,20 @@ class Container:
             suggestion_trigger=self.suggestion_refresh_worker.request,
             socket_manager=self.socket_manager,
             targets=self.astrometrics.targets,
+            newest_picture=lambda: newest_capture_path(self.astrometrics.config),
         )
 
         # A phone's access: its key and how to reach this computer.
         from backend.services.infrastructure.phone_access import PhoneAccessService
 
         self.phone_access_service = PhoneAccessService()
+
+        # The step of the telescope computer's setup that needs a password.
+        from backend.services.observatory.computer_setup_service import ComputerSetupService
+
+        self.computer_setup_service = ComputerSetupService(
+            command=self.wayfinder.observatory.equipment.computer_setup_command
+        )
 
         # The telescope status reports a running copy of new frames.
         self.telescope_service.set_frame_copy_sources(self.sync_service, self.job_service)
@@ -457,7 +491,23 @@ class Container:
             astrometrics_service=self.astrometrics_service,
         )
         self.telescope_service.set_session_step(self.target_imaging_executor.current_step)
+        self.telescope_service.set_night_phase(self.target_imaging_executor.night_phase)
+        self.telescope_service.set_mount_excuses(
+            self.target_imaging_executor.waits_for_time, self.target_imaging_executor.reads_unasked_park
+        )
         self.telescope_service.set_download_folder(self.target_imaging_executor.dark_folder)
+
+        from backend.services.observatory.auto_connect_service import AutoConnectService
+
+        # A telescope that was just switched on gets its devices connected
+        # once. Nothing is asked while a session runs or is being started.
+        executor = self.target_imaging_executor
+        self.auto_connect_service = AutoConnectService(
+            connect=self.wayfinder.observatory.equipment.connect_after_start,
+            is_busy=lambda: executor.is_running() or executor.is_locked(),
+            on_change=self.astrometrics_service.update_telescope_state,
+        )
+        self.telescope_service.set_connection_notes(self.auto_connect_service.notes)
         filter_watch = WrongFilterWatch(
             lambda target: getattr(self.wayfinder.astrometrics.targets.get(target), "frames", [])
         )
@@ -502,14 +552,3 @@ class Container:
 
 # Global Container Instance
 container = Container()
-
-
-def get_container() -> Container:
-    """Dependency Injection helper for FastAPI.
-
-    Returns
-    -------
-    container : `Container`
-        The module-level singleton `Container` instance.
-    """
-    return container

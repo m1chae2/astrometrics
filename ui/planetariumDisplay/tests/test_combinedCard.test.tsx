@@ -13,7 +13,6 @@ import userEvent from '@testing-library/user-event';
 vi.mock('../../common/services/backendApi', () => ({ callBackend: vi.fn().mockResolvedValue(null) }));
 
 import { PlanetariumInfoCard } from '../components/PlanetariumInfoCard';
-import { AlignmentPointCard } from '../components/AlignmentPointCard';
 import { findAlignmentForSource, isSameTarget } from '../utils/alignmentMatch';
 import { ToastContext } from '../../common/hooks/useToast';
 import type { PlacedAlignment } from '../../common/types/planetariumTypes';
@@ -32,6 +31,9 @@ const object = {
   id: 'M 31', name: 'M 31', ra: 10.7, dec: 41.3, altitude: 50, azimuth: 120, type: 'target',
   has_spectra: false, has_photometry: false,
 };
+
+/** The word "Frames" means pictures, so the card must not use it for tracking readings. */
+const PICTURE_WORD = /frames/i;
 
 /** Renders with a query client, as the cards use one. */
 function wrap(ui: React.ReactElement) {
@@ -53,7 +55,7 @@ describe('combined card for the same target', () => {
     expect(within(card).getAllByRole('button', { name: 'Close panel' })).toHaveLength(1);
     expect(within(card).getByText('Alignment')).toBeTruthy();
     expect(within(card).getByText('ALIGNED')).toBeTruthy();
-    expect(within(card).getByText('Tracking Dispersion (RMS)')).toBeTruthy();
+    expect(within(card).getByText('Tracking error (RMS)')).toBeTruthy();
     await userEvent.setup().click(within(card).getByRole('button', { name: 'Close panel' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -76,31 +78,27 @@ describe('single-content cards', () => {
     expect(screen.queryByText('Alignment')).toBeNull();
     expect(screen.getByRole('button', { name: 'Details' })).toBeTruthy();
   });
-
-  /** An alignment point alone shows its own header and position rows. */
-  it('shows only the alignment when no object matches', () => {
-    const source = { ...object, id: 'sess-m31', name: 'Sync: M 31', type: 'alignment', alignmentSession: session };
-    wrap(<AlignmentPointCard source={source as any} observerLocation={null} onClose={vi.fn()} />);
-    expect(screen.getByText('1103 Frames')).toBeTruthy();
-    expect(screen.getByText('Altitude / Azimuth')).toBeTruthy();
-    expect(screen.queryByText('Alignment')).toBeNull();
-  });
 });
 
-describe('two cards for different objects', () => {
-  /** Both cards sit in one column, neither positioned on its own. */
-  it('renders both in the same column without their own positioning class', () => {
-    const other = { ...object, id: 'M 81', name: 'M 81' };
-    const alignmentSource = { ...object, id: 'sess-m31', name: 'Sync: M 31', type: 'alignment', alignmentSession: session };
-    wrap(
-      <div className="planetarium-side-stack" data-testid="stack">
-        <PlanetariumInfoCard source={other as any} observerLocation={null} onClose={vi.fn()} />
-        <AlignmentPointCard source={alignmentSource as any} observerLocation={null} onClose={vi.fn()} />
-      </div>,
-    );
-    const stack = screen.getByTestId('stack');
-    expect(within(stack).getAllByRole('dialog')).toHaveLength(2);
-    expect(stack.querySelector('.planetarium-info-card--top-right')).toBeNull();
+describe('the tracking numbers', () => {
+  /** The time, the error and the readings are named plainly, with DEC in capitals. */
+  it('keeps the numbers in the card', () => {
+    wrap(<PlanetariumInfoCard source={object as any} observerLocation={null} onClose={vi.fn()} alignment={{ session }} />);
+    const card = screen.getByRole('dialog');
+    expect(within(card).getByText('Time tracked').nextElementSibling?.textContent).toBe('1h 0m');
+    expect(within(card).getByText('Tracking readings').nextElementSibling?.textContent).toBe('1103');
+    expect(within(card).getByText('DEC drift').nextElementSibling?.textContent).toContain('+0.20');
+    expect(within(card).queryByText('RA drift')).toBeNull();
+    expect(within(card).getByText('\u0394RA / \u0394DEC RMS')).toBeTruthy();
+    expect(card.textContent).not.toMatch(PICTURE_WORD);
+    expect(card.textContent).not.toContain('Dec ');
+  });
+
+  /** A plate solve that failed is named as a problem. */
+  it('counts the failed plate solves', () => {
+    const failed = { ...session, attempts: [{ status: 'failed' }, { status: 'aligned' }] } as unknown as PlacedAlignment;
+    wrap(<PlanetariumInfoCard source={object as any} observerLocation={null} onClose={vi.fn()} alignment={{ session: failed }} />);
+    expect(screen.getByText('Failed plate solves').nextElementSibling?.textContent).toBe('1');
   });
 });
 

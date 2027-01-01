@@ -3,7 +3,8 @@
  * @description How well the equipment did over a whole night: tonight so far while the view is Live, else the
  * night picked in this panel's title bar. That pick sets what the whole Observatory Manager shows. Each number is the backend's own, and so is the Good or High beside the guiding error: the
  * total of both axes, live while the telescope guides. Lost frames are marked against `performance:get_limits`.
- * While tonight has no numbers yet, the newest night that has some is shown, with its date.
+ * While tonight has no numbers yet, the newest night that has some is shown, with its date. The last six
+ * lines say how the telescope computer and its power did, from what was copied from it.
  */
 
 import React from 'react';
@@ -17,7 +18,8 @@ import { useAstrometrics } from '../../common/context/AstrometricsContext';
 import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import { qualityQueryKeys } from '../../common/queries/qualityQueryKeys';
 import { callBackend } from '../../common/services/backendApi';
-import type { NightPerformance } from '../../common/types/backendTypes';
+import type { HealthEvent, NightPerformance } from '../../common/types/backendTypes';
+import { formatClockTime } from '../../common/utils/clockTime';
 import { nightPerformanceQuery } from '../hooks/nightPerformanceQuery';
 import type { ObservatoryNightPicker } from '../hooks/useObservatoryNightPicker';
 import { useObservatoryNight } from '../ObservatoryNightContext';
@@ -25,6 +27,17 @@ import { useGuidingUpdatedRefresh } from './useGuidingUpdatedRefresh';
 
 /** How often tonight's numbers are read again, in milliseconds. */
 const TONIGHT_POLL_INTERVAL_MS = 60_000;
+
+/**
+ * The temperature from which a Raspberry Pi slows its processor down, in °C (Raspberry Pi documentation,
+ * "Frequency management and thermal control").
+ */
+const COMPUTER_SLOWS_FROM_C = 80;
+
+/** The names of the programs and computers that a restart line can name. */
+const RESTARTED: Partial<Record<HealthEvent['kind'], string>> = {
+    computer_restart: 'Computer', kstars_restart: 'KStars', phd2_restart: 'PHD2',
+};
 
 /** An observing night runs from noon to noon, so the morning still belongs to the night before. */
 const HOURS_FROM_MIDNIGHT_TO_NOON = 12;
@@ -58,6 +71,48 @@ interface PerformanceLine {
     format: (value: number) => string;
     /** "good" or "high", or nothing when there is no limit to judge against. */
     level?: string | null;
+    /** True when the value is something to look at, which shows it in the warning color. */
+    warns?: boolean;
+}
+
+/**
+ * Writes one line of things that went wrong in a night.
+ * @param events The events of the line, oldest first.
+ * @param nameOf What an event is about, when the line names it.
+ * @return For example "None", "2 times, first 2:14 AM" or "Guide camera, 11:32 PM".
+ */
+export function describeEvents(events: HealthEvent[], nameOf?: (event: HealthEvent) => string): string {
+    if (events.length === 0) return 'None';
+    const [first] = events;
+    const what = [nameOf?.(first), formatClockTime(first.time)].filter(Boolean).join(', ');
+    if (events.length > 1) return `${events.length} times, first ${what}`;
+    return nameOf ? what : `1 time, ${what}`;
+}
+
+/**
+ * Makes the lines about the telescope computer and its power.
+ * @param health The night's record, or nothing when none was read.
+ * @return The six lines; a value that was not read is empty.
+ */
+function healthLines(health: NightPerformance['health']): PerformanceLine[] {
+    /** A line that lists events of some kinds; empty when the computer's log was not read. */
+    const listed = (label: string, kinds: HealthEvent['kind'][], nameOf?: (event: HealthEvent) => string): PerformanceLine => {
+        const events = health?.events?.filter((event) => kinds.includes(event.kind));
+        return { label, value: events?.length, format: () => describeEvents(events ?? [], nameOf), warns: !!events?.length };
+    };
+    const temperature = health?.highest_temperature_c;
+    const isHot = temperature != null && temperature >= COMPUTER_SLOWS_FROM_C;
+    return [
+        { label: 'Battery, lowest', value: health?.lowest_voltage_v, format: (value) => `${value.toFixed(1)} V` },
+        { label: 'Energy used', value: health?.energy_used_wh, format: (value) => `${Math.round(value)} Wh` },
+        {
+            label: 'Computer temperature, highest', value: temperature, format: (value) => `${value.toFixed(1)} °C`,
+            level: isHot ? 'high' : 'good', warns: isHot,
+        },
+        listed('Low voltage', ['low_voltage']),
+        listed('Devices dropped out', ['device_lost'], (event) => event.device ?? 'Unknown device'),
+        listed('Restarts', ['computer_restart', 'kstars_restart', 'phd2_restart'], (event) => RESTARTED[event.kind] ?? ''),
+    ];
 }
 
 /**
@@ -102,7 +157,7 @@ export const PerformancePanel: React.FC<{ nightPicker: ObservatoryNightPicker }>
 
     let body: React.ReactNode;
     if (night.isPending) {
-        body = <Skeleton variant="keyValue" count={6} label="Loading the performance of this night" />;
+        body = <Skeleton variant="keyValue" count={12} label="Loading the performance of this night" />;
     } else if (night.isError) {
         body = <EmptyState variant="error" message="Could not load this night." />;
     } else if (!shown) {
@@ -120,17 +175,20 @@ export const PerformancePanel: React.FC<{ nightPicker: ObservatoryNightPicker }>
             { label: 'Polar alignment error', value: shown.polar_alignment_error_arcmin, format: (value) => `${value.toFixed(1)}′` },
             { label: 'Temperature change since focus', value: shown.focus_change_c, format: (value) => `${value.toFixed(1)} °C` },
             { label: 'Time not imaging', value: shown.time_lost_s, format: formatDuration },
+            ...healthLines(shown.health),
         ];
         body = (
             <dl className="performance-list">
-                {lines.map(({ label, value, format, level }) => (
+                {lines.map(({ label, value, format, level, warns }) => (
                     <div key={label} className="performance-list__line">
                         <dt>{label}</dt>
                         <dd>
                             {value != null && level && (
                                 <StatusChip status={level === 'high' ? 'warning' : 'ok'} label={level === 'high' ? 'High' : 'Good'} />
                             )}
-                            <span className="performance-list__value">{value == null ? '—' : format(value)}</span>
+                            <span className={warns ? 'performance-list__value performance-list__value--warning' : 'performance-list__value'}>
+                                {value == null ? '—' : format(value)}
+                            </span>
                         </dd>
                     </div>
                 ))}

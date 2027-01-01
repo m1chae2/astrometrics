@@ -146,6 +146,9 @@ mock_astroquery.exceptions.TimeoutError = getattr(
 mock_astroquery.exceptions.RemoteServiceError = getattr(
     _earlier_exceptions, "RemoteServiceError", type("RemoteServiceError", (Exception,), {})
 )
+mock_astroquery.exceptions.TableParseError = getattr(
+    _earlier_exceptions, "TableParseError", type("TableParseError", (Exception,), {})
+)
 sys.modules["astroquery.exceptions"] = mock_astroquery.exceptions
 
 

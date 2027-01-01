@@ -22,6 +22,42 @@ interface SkyPositioned {
   dec: number;
 }
 
+/** A round patch of sky: the direction of its middle and how far it reaches from it, in radians. */
+export interface SkyCap {
+  middle: UnitVector;
+  radius: number;
+}
+
+/**
+ * Draws a circle around a set of directions.
+ *
+ * @param {UnitVector} middle - The direction the circle is centered on.
+ * @param {UnitVector[]} directions - The directions it has to hold.
+ * @returns {SkyCap} The smallest such circle around that middle.
+ */
+export function capAround(middle: UnitVector, directions: UnitVector[]): SkyCap {
+  let lowestCosine = 1;
+  for (const { x, y, z } of directions) {
+    lowestCosine = Math.min(lowestCosine, x * middle.x + y * middle.y + z * middle.z);
+  }
+  return { middle, radius: Math.acos(Math.max(-1, lowestCosine)) };
+}
+
+/**
+ * Tells whether any part of a patch of sky can be on screen.
+ *
+ * @param {SkyCap} cap - The patch.
+ * @param {UnitVector} viewMiddle - The direction of the view's center, in the same axes as the patch.
+ * @param {number} viewRadius - How far from its center the view reaches, in radians (see viewCullCosine).
+ * @returns {boolean} False only when the whole patch is outside the view.
+ */
+export function capReachesView(cap: SkyCap, viewMiddle: UnitVector, viewRadius: number): boolean {
+  const reach = viewRadius + cap.radius;
+  if (reach >= Math.PI) return true;
+  const { x, y, z } = cap.middle;
+  return x * viewMiddle.x + y * viewMiddle.y + z * viewMiddle.z >= Math.cos(reach);
+}
+
 /**
  * How far past the canvas edge (pixels) the projection still calls a point visible. It matches
  * the 100 pixel margin in projectAltAz.

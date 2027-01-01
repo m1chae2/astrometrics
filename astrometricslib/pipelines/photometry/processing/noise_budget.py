@@ -36,7 +36,9 @@ MAGNITUDES_PER_FRACTION = 2.5 / math.log(10.0)
 # that Dravins et al. (1998) measured instead of Young's 1.5. The factor 0.09
 # is for the aperture diameter in centimeters, the exposure in seconds and a
 # site at sea level. Model-derived, and not tuned on this observatory's
-# frames.
+# frames. The factor on it that `scintillation_term` measures was 1.45 on the
+# M 57 night of 2026-10-03 with the cloudy frames left out of the fit, and
+# 1.94 with them in it.
 YOUNG_COEFFICIENT = TunedParameter(
     name="photometry.young_coefficient",
     default=0.09,
@@ -49,6 +51,8 @@ YOUNG_COEFFICIENT = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.PUBLISHED_CONSTANT,
     register_entry="PHO-17",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 57",),
 )
 YOUNG_AIRMASS_POWER = TunedParameter(
     name="photometry.young_airmass_power",

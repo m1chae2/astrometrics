@@ -98,6 +98,13 @@ def remember(context: ControlContext, night: NightReading) -> None:
     left_out = dict(old.left_out) if old else {}
     failed: dict[str, str] = {}
     going: set[str] = set()
+    # A change writes a job anew under another name; the old one is then gone.
+    listed = {PurePosixPath(sequence_of(job)).name for job in ours}
+    memory.job_counts = {
+        sequence: counted
+        for sequence, counted in memory.job_counts.items()
+        if counted[2] or (name := PurePosixPath(sequence).name) in listed or name not in memory.replaced_jobs
+    }
     sent = _sent(context, sequence_of(ours[0]) if ours else "")
     # A job broken off by one with a set start has a copy that goes on for it,
     # so a target has failed only when every job of its sequence has.

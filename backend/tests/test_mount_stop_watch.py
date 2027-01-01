@@ -37,7 +37,6 @@ def status(tracking: str = "Tracking", altitude: int = 45, **changes: Any) -> di
         "tracking_status": tracking,
         "altitude": f"{altitude}° 0′ 0.0″",
         "azimuth": "120° 0′ 0.0″",
-        "parked": False,
         **changes,
     }
 
@@ -112,7 +111,7 @@ def test_a_backend_that_starts_on_a_still_mount_reports_nothing(world: World) ->
     "after",
     [
         status("Parked"),
-        status("Idle", parked=True),
+        status("Parked elsewhere"),
         status("Slewing"),
         status("Parking"),
         status("Unknown"),

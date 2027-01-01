@@ -12,6 +12,7 @@ import org.astrometrics.remote.desktop.NightPlan
 import org.astrometrics.remote.desktop.NightRequest
 import org.astrometrics.remote.desktop.PlannedObservation
 import org.astrometrics.remote.desktop.RunState
+import org.astrometrics.remote.desktop.SessionPhase
 import org.astrometrics.remote.desktop.SessionStep
 
 /** The question before the next target: what is lost, and where the telescope goes. */
@@ -39,6 +40,13 @@ fun moveMessage(id: String, order: List<String>, plan: NightPlan, words: Words):
 fun stepWord(session: DesktopSession?): String? =
     session?.stepLabel?.takeUnless { session.isImaging }
 
+/** The desktop's sentences while the session waits for the flats' light. With any other one it waits for the cover. */
+private val LIGHT_SENTENCES = listOf(
+    "Put the light on the telescope, then press Resume.",
+    "Too bright. Dim the light, then press Resume.",
+    "Too dim. Brighten the light, then press Resume.",
+)
+
 /** The end of the desktop's sentence about targets that were left out. */
 private const val LEFT_OUT_ENDING = "left out."
 
@@ -53,9 +61,18 @@ fun nightMessage(plan: NightPlan): String? {
     return message.takeUnless { isAboutLeftOut && explained.any { it.targetName in message } }
 }
 
-/** What a start does, before it is confirmed: the darks need a covered telescope. Otherwise the telescope moves, and targets that failed are tried again if that can help. */
+/**
+ * What a start does, before it is confirmed: flats need the light on the telescope, darks and bias frames a
+ * covered one. Otherwise the telescope moves, and targets that failed are tried again if that can help.
+ */
 fun startMessage(plan: NightPlan, words: Words): String {
-    if (plan.isAtDarks) return words.text(R.string.cover_first)
+    if (plan.isAtDarks) {
+        // A paused calibration with no sentence is your own pause during the flats.
+        val session = plan.session
+        val needsLight = session != null &&
+            (session.message in LIGHT_SENTENCES || session.phase == SessionPhase.PAUSED && session.message == null)
+        return words.text(if (needsLight) R.string.light_first else R.string.cover_first)
+    }
     // Otherwise the question itself says so.
     val isSunUp = plan.session?.startChecks?.let { it.isInDaylight && it.needsSolarFilter } == true
     val again = plan.observations.filter { it.isWorthRetrying }.joinToString(", ") { it.targetName }
@@ -139,6 +156,14 @@ fun timeLeft(seconds: Int, words: Words): String = words.text(
     if (seconds < SECONDS_PER_MINUTE) words.text(R.string.under_a_minute) else spanOfTime(seconds, words),
 )
 
+/**
+ * How long a target takes: "3 min" before its first picture, and "3 min left" from then on.
+ *
+ * @param isCurrent True for the target of the running session.
+ */
+fun targetTime(seconds: Int, taken: Int, isCurrent: Boolean, words: Words): String =
+    if (isCurrent || taken > 0) timeLeft(seconds, words) else spanOfTime(seconds, words)
+
 /** How long the night still takes. The desktop may not tell, and then the moves are not in it. */
 fun secondsLeft(plan: NightPlan): Int = plan.session?.nightSecondsLeft ?: plan.observations.filter { it.isAwaited }.sumOf { it.secondsLeft ?: 0 }
 
@@ -187,9 +212,20 @@ fun exposureName(row: ExposureRow, words: Words): String {
     return listOfNotNull(row.filterName, words.text(R.string.exposure_length, seconds)).joinToString(" ")
 }
 
-/** The dark frames to take, such as "20 × 300 s, 10 × 600 s". */
+/** The calibration frames to take, such as "30 × L Flat, 20 × 300 s Dark, 30 × Bias". */
 fun darkRows(darks: PlannedObservation, words: Words): String =
-    darks.rows.joinToString(", ") { words.text(R.string.dark_row, it.planned, exposureName(it, words)) }
+    darks.rows.joinToString(", ") { row ->
+        val filter = row.filterName
+        when (row.kind) {
+            "bias" -> words.text(R.string.bias_row, row.planned)
+            "flat" -> if (filter == null) {
+                words.text(R.string.flat_row_without_filter, row.planned)
+            } else {
+                words.text(R.string.flat_row, row.planned, filter)
+            }
+            else -> words.text(R.string.dark_row, row.planned, exposureName(row, words))
+        }
+    }
 
 /** The rows to list under the running target: those not done, unless the target's own line already says it all. */
 fun rowsToShow(observation: PlannedObservation): List<ExposureRow> =

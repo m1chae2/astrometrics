@@ -10,8 +10,7 @@ That file lives in wayfindinglib's own library folder, kept apart from
 astrometricslib's library folder.
 
 Each dataset type maps to a table and a pydantic model class in
-`_DATASET_TYPES`. A record's key is its ``id`` field, except for
-``calibration_stats``, whose key is ``camera_id``.
+`_DATASET_TYPES`. A record's key is its ``id`` field.
 
 Observations and night schedules are changed together, in one transaction, with
 `DiskButler.change_plan`.
@@ -36,7 +35,6 @@ from astrometricslib.drivers import AbstractButler, DatasetSpec, bump_data_versi
 from astrometricslib.drivers import Butler as _GenericButler
 from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.drivers.control_record_store import ControlRecordStore
-from wayfindinglib.models.equipment_and_site.calibration import CalibrationStats
 from wayfindinglib.models.equipment_and_site.enclosure import Enclosure
 from wayfindinglib.models.equipment_and_site.focus_model import FocusModel
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
@@ -56,7 +54,6 @@ _DATASET_TYPES: dict[str, tuple[str, type]] = {
     "enclosure": ("enclosures", Enclosure),
     "guider_calibration": ("guider_calibrations", GuiderCalibration),
     "focus_model": ("focus_models", FocusModel),
-    "calibration_stats": ("calibration_stats", CalibrationStats),
     "delegation_policy": ("delegation_policies", DelegationPolicy),
     "safety_rule_set": ("safety_rule_sets", SafetyRuleSet),
     "commissioning_run": ("commissioning_runs", CommissioningRun),
@@ -65,15 +62,7 @@ _DATASET_TYPES: dict[str, tuple[str, type]] = {
     "guiding_run": ("guiding_runs", GuidingRunSummary),
 }
 """Maps a dataset_type string to its (table_name, model_class).
-
-`calibration_stats` uses `camera_id` as its key, because one record
-holds the calibration inventory of one camera
-(`Wayfinding_Library_Architecture.md` Section 3.2).
 """
-
-_ID_FIELD_FOR: dict[str, str] = {"calibration_stats": "camera_id"}
-"""Overrides the primary-key field name for dataset types whose natural
-key is not `id` -- everything else defaults to `id`."""
 
 
 @dataclass(frozen=True)
@@ -231,7 +220,7 @@ class DiskButler(AbstractButler):
                 dataset_type: DatasetSpec(
                     table_name=table_name,
                     model_class=model_class,
-                    id_field=_ID_FIELD_FOR.get(dataset_type, "id"),
+                    id_field="id",
                     serializer=lambda obj: obj.model_dump(mode="json", by_alias=True),
                     data_version_kind=table_name,
                 )
@@ -250,8 +239,7 @@ class DiskButler(AbstractButler):
         dataset_type : `str`
             The dataset kind to read, one of the keys of `_DATASET_TYPES`.
         selector : `dict`
-            Names the record: an ``"id"`` key (or the record's own key
-            field, ``"camera_id"`` for ``"calibration_stats"``).
+            Names the record: an ``"id"`` key.
 
         Returns
         -------
@@ -265,8 +253,7 @@ class DiskButler(AbstractButler):
         """
         if dataset_type not in _DATASET_TYPES:
             raise InvalidArgumentError(f"Unknown dataset type: {dataset_type}")
-        id_field = _ID_FIELD_FOR.get(dataset_type, "id")
-        model_id = selector.get("id") or selector.get(id_field, "")
+        model_id = selector.get("id", "")
         return self._generic.get(dataset_type, {"id": model_id})
 
     def get_all(self, dataset_type: str) -> list[Any]:
@@ -301,8 +288,7 @@ class DiskButler(AbstractButler):
         dataset_type : `str`
             The dataset kind to write, one of the keys of `_DATASET_TYPES`.
         selector : `dict`
-            Not used: the record's own key field (``obj.id``, or
-            ``obj.camera_id`` for ``"calibration_stats"``) is its key.
+            Not used: the record's own key field (``obj.id``) is its key.
 
         Raises
         ------

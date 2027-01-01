@@ -248,3 +248,40 @@ def test_the_status_says_what_the_guider_does() -> None:
     assert monitor.status(now=0.0).model_dump()["state"] == "calibrating"
     monitor.guider_state = ""
     assert monitor.status(now=0.0).model_dump()["state"] is None
+
+
+def test_the_status_carries_what_the_guider_warns_about(mount: dict) -> None:
+    """The backend words it from the code."""
+    warnings = [{"code": "ra_correction", "text": "PHD2 is not able ...", "since": 5.0}]
+    driver = MagicMock()
+    driver.read_samples = AsyncMock(return_value=GuidingReading(samples=[], source=None))
+    driver.guiding_state.return_value = "guiding"
+    driver.guider_warnings.return_value = warnings
+    context = _context(driver)
+
+    live_guiding.poll(context)
+
+    assert context.live_guiding.status(now=10.0).model_dump()["warnings"] == warnings
+
+
+def test_phd2s_samples_are_aged_by_when_they_came(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A telescope computer with a slow clock does not stop guiding."""
+    monkeypatch.setattr(live_guiding.time, "time", lambda: 1_800_000_000.0)
+    monitor = live_guiding.LiveGuidingMonitor()
+    old = GuidingSample(time=1_799_000_000.0, dra=0.5, ddec=0.5, pulse_ra=0.0, pulse_dec=0.0)
+
+    monitor.add_external([old], "phd2_live")
+
+    assert monitor.status(now=1_800_000_001.0).is_guiding
+    assert not monitor.status(now=1_800_000_400.0).is_guiding
+
+
+def test_other_samples_are_aged_by_their_own_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A log read late stays as old as it says."""
+    monkeypatch.setattr(live_guiding.time, "time", lambda: 1_800_000_000.0)
+    monitor = live_guiding.LiveGuidingMonitor()
+    old = GuidingSample(time=1_799_000_000.0, dra=0.5, ddec=0.5, pulse_ra=0.0, pulse_dec=0.0)
+
+    monitor.add_external([old], "ekos_analyze_log")
+
+    assert not monitor.status(now=1_800_000_001.0).is_guiding

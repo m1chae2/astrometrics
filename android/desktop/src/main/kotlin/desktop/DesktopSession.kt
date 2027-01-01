@@ -19,6 +19,8 @@ data class SessionActions(
     val skip: Boolean = false,
     val stop: Boolean = false,
     val park: Boolean = false,
+    /** The second choice of Stop: stop and take the night's missing darks. */
+    val takeDarks: Boolean = false,
 )
 
 /**
@@ -102,7 +104,7 @@ internal fun readSession(session: SessionState): DesktopSession = DesktopSession
     message = session.message?.ifBlank { null },
     nightSecondsLeft = session.nightLeftS?.roundToInt(),
     isFailed = session.failed,
-    can = session.can.run { SessionActions(start, pause, skip, stop, park) },
+    can = session.can.run { SessionActions(start, pause, skip, stop, park, takeDarks) },
     startChecks = StartChecks(session.startNeedsDaylight, session.startNeedsSolarFilter),
     areControlsLocked = session.controlsLocked,
 )

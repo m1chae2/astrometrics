@@ -3,8 +3,9 @@
 Description: A night's pictures are checked one at a time, with the stacker's
 own rules (`frame_set_aside.judge_batch_in_full`) over the pictures the night
 has so far. The word is kept on the frame (``quality.verdict``) and may change
-when more pictures arrive. It only describes: no file moves and nothing is
-excluded.
+when more pictures arrive: a picture's starlight is compared with the clearest
+pictures taken so far (`pre_processing.star_light`). It only describes: no
+file moves and nothing is excluded.
 
 A session is the frames of one target on one night with one camera, optic,
 filter, exposure and gain. Reading a frame's pixels takes seconds, so what
@@ -41,7 +42,7 @@ from astrometricslib.models.tuned_parameter import (
 from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
 from astrometricslib.pipelines.shared.quality import raw_frame_check
 from astrometricslib.pipelines.shared.quality.kept_frame_checks import kept_raw_frame_measurement
-from astrometricslib.pipelines.stacking.pre_processing import frame_set_aside
+from astrometricslib.pipelines.stacking.pre_processing import frame_set_aside, star_light
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 from astrometricslib.utilities.observing_night import observing_night_id
 
@@ -408,6 +409,8 @@ def _words(target: Target, frames: list[FrameRecord], kept: dict[str, dict[str, 
             "sky_grid_adu": entry["grid"],
             "star_elongation": 1.0 / roundness if roundness else None,
             "star_width_px": quality.star_width_px if current else None,
+            "_stars": entry["stars"],
+            **star_light.light_inputs(frame),
         })
     # Widths are compared with the target's earlier frames too, as when
     # stacking.
@@ -421,12 +424,13 @@ def _words(target: Target, frames: list[FrameRecord], kept: dict[str, dict[str, 
         and other.quality._star_width_method == STAR_WIDTH_METHOD
         and frame_set_aside.width_comparison_key(other) == setup
     ]
-    # With no star positions the pointing is not judged: there is no word for
-    # it here.
+    # There is no word for a frame off the field, so the pointing is not
+    # judged.
     decisions, _flagged, _notes = frame_set_aside.judge_batch_in_full(
         measurements,
         frame_set_aside.typical_star_width(widths, minimum_frames=minimum),
         minimum_frames=minimum,
+        judge_pointing=False,
     )
     broken = {
         decision.path: {frame_set_aside.VERDICT_WORDS.get(finding.rule) for finding in decision.findings}

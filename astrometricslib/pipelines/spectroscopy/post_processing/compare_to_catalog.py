@@ -7,10 +7,10 @@ catch a spectrum that probably is not this star's at all (a bright
 neighbour's light, glare from a nearby bright star, or a name given to
 the wrong object).
 
-`analyze_spectrum` takes no catalog value. The pipeline and the recompute
-script call `compare_analysis_to_catalog` with the catalog's type and colour
-once the analysis is done, and record the answer for quality. The comparison
-only reads the analysis; it never changes a measured value.
+`analyze_spectrum` takes no catalog value. The pipeline calls
+`compare_analysis_to_catalog` with the catalog's type and colour once the
+analysis is done, and records the answer for quality. The
+comparison only reads the analysis; it never changes a measured value.
 """
 
 from collections.abc import Sequence

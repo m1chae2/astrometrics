@@ -137,3 +137,14 @@ def test_cone_gives_nearest_first_and_a_missing_file_gives_none(tmp_path: Path) 
     found = catalog.cone(10.7, 41.3, 0.5)
     assert [item.main_id for item in found] == ["M 31"] and found[0].separation_arcsec < 600
     assert catalog.cone(200.0, -60.0, 1.0) == []
+
+
+def test_an_object_is_found_by_its_common_name(tmp_path: Path) -> None:
+    """A common name finds the object, and its own name still does."""
+    _install(tmp_path)
+    catalog = openngc_objects.get_openngc_catalog(tmp_path)
+    assert catalog is not None
+    for name in ("andromeda galaxy", "M 31", "m31"):
+        found = catalog.find(name)
+        assert found is not None and found.main_id == "M 31"
+    assert catalog.find("No Such Nebula") is None

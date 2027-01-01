@@ -45,9 +45,9 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import org.astrometrics.remote.desktop.wire.AppJob
 import org.astrometrics.remote.desktop.wire.HandoffState
 import org.astrometrics.remote.desktop.wire.JobQueryResult
-import org.astrometrics.remote.desktop.wire.JobSummary
 import org.astrometrics.remote.desktop.wire.ObservationSchedule
 import org.astrometrics.remote.desktop.wire.ObservatorySourceState
 import org.astrometrics.remote.desktop.wire.SafetyStatus
@@ -228,6 +228,9 @@ class WebSocketDesktopMonitor(
 
     /** The work on the shown target when the link was lost. Its end may have been missed. */
     private var lostJobIds = emptySet<String>()
+
+    /** The target and kind of the failed job whose reason is shown, or null. */
+    private var failedWork: Pair<String, String>? = null
     private var safety: SafetyStatus? = null
     private var source: ObservatorySourceState? = null
     private var heardAtMillis: Long? = null
@@ -527,7 +530,7 @@ class WebSocketDesktopMonitor(
         }
         when (action) {
             "system_state_update" -> receiveState(payload<SystemState>(message))
-            JOB_ENDED_EVENT -> jobEnded(payload<JobSummary>(message) ?: return)
+            JOB_ENDED_EVENT -> jobEnded(payload<AppJob>(message) ?: return)
         }
     }
 
@@ -638,7 +641,8 @@ class WebSocketDesktopMonitor(
             speeds = if (telescope == null) emptyList() else SPEEDS,
             selectedSpeedId = selectedSpeedId,
             isTracking = tracking?.let { it == "Tracking" },
-            isParked = telescope?.parked ?: tracking?.let { it == "Parked" },
+            // Parked at the wrong place is neither parked nor unparked.
+            isParked = tracking?.takeIf { it != "Parked elsewhere" }?.let { it == "Parked" },
             hasTracking = telescope != null,
             hasPark = telescope != null,
             isAligning = telescope?.let { isAlignmentAsked || it.alignmentActive == true },
@@ -892,14 +896,21 @@ class WebSocketDesktopMonitor(
     }
 
     /** A job has ended. When it worked on the shown target, tells why it failed or fetches what it made. */
-    private fun jobEnded(job: JobSummary) {
+    private fun jobEnded(job: AppJob) {
         jobs = jobs.filterNot { it.id == job.id }
         val targetId = processingState.value?.targetId
-        // Only the kinds of work that the phone tells of change what it shows.
-        if (targetId != null && job.toDesktopJob()?.targetName == targetId) {
+        val told = job.toDesktopJob()
+        // Only the jobs that the phone tells of change what it shows.
+        if (targetId != null && told?.targetName == targetId) {
             if (job.status == "failed") {
-                changeProcessing(targetId) { it.copy(problem = job.message.ifBlank { null }) }
+                failedWork = targetId to told.type
+                changeProcessing(targetId) { it.copy(problem = told.message) }
             } else {
+                // The same work has succeeded, so its failure no longer counts.
+                if (job.status == "completed" && failedWork == targetId to told.type) {
+                    failedWork = null
+                    changeProcessing(targetId) { it.copy(problem = null) }
+                }
                 loadStack(targetId)
             }
         }
@@ -1026,6 +1037,10 @@ class WebSocketDesktopMonitor(
                 "sequencer:stop",
                 buildJsonObject { put("park", park) },
             )
+
+        override fun takeDarks() =
+            // It parks, so a failure is told as for a park.
+            ask(NightRequest.STOP, MountCommand.NIGHT_STOP_AND_PARK, "sequencer:take_darks", buildJsonObject {})
 
         override fun reorder(ids: List<String>) {
             scope.launch { saveOrder(ids) }

@@ -316,12 +316,11 @@ class TargetFrames:
     def get_statuses(self, target: Target) -> FrameStatusReport:
         """Say what state each frame of a target is in, for a status column.
 
-        Each frame is ``included``, ``flagged`` (in the stack, but its stars
-        are stretched: at least the warning level and kept by the
-        the set-aside check, with a reason giving the numbers), ``not_stacked``
-        (taken after the newest stack file was written, or there is no
-        stack) or ``set_aside`` (moved into an `_excluded` folder, with the
-        stacker's kind and reason). Nothing is written.
+        Each frame is ``included``, ``not_stacked`` (taken after the newest
+        stack file was written, or there is no stack) or ``set_aside`` (moved
+        into an `_excluded` folder, with the stacker's kind and reason).
+        ``elongation`` is the stored star elongation of a frame that has one.
+        Nothing is written.
 
         Owner:
             astrometricslib.pipelines.stacking.frame_status.report_frame_statuses

@@ -25,7 +25,7 @@ export type PlanetariumTarget = Pick<PlacedTarget, 'id' | 'ra' | 'dec'> & Partia
 export interface PlanetariumSource extends Pick<SkySource, 'id' | 'ra' | 'dec' | 'name'>, Partial<Omit<SkySource, 'id' | 'ra' | 'dec' | 'name' | 'type'>> {
   /** The full type our own spectrum gave (such as "Be"), read for the info card; `spectralType` keeps the class letter. */
   measuredSpectralType?: string;
-  type?: "star" | "target" | "alignment";
+  type?: "star" | "target";
   altitude?: number;
   azimuth?: number;
   hourAngle?: number;
@@ -41,10 +41,6 @@ export interface PlanetariumSource extends Pick<SkySource, 'id' | 'ra' | 'dec' |
   observableUntil?: string | null;
   /** How its time lies in the darkness, as the backend says; left out by an older backend. */
   observableKind?: import('../utils/observableText').ObservableKind;
-  /** Associated alignment attempt metadata when type === 'alignment'. */
-  alignmentAttempt?: import('./backendTypes').AlignmentAttempt;
-  /** The library's per-target alignment session when type === 'alignment'. */
-  alignmentSession?: PlacedAlignment;
   /**
    * The star color class to draw this star in ('O' to 'M', 'C', 'W', or 'none' for gray).
    * Set only on the stars shown in the "By spectral class" mode; other

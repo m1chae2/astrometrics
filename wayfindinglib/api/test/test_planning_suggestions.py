@@ -454,13 +454,16 @@ def test_a_second_run_with_the_same_answers_changes_nothing(fixture: Fixture) ->
 
 
 def test_a_new_answer_changes_the_suggestion(fixture: Fixture) -> None:
-    """The same record gets the new exposures."""
+    """The same record gets the new exposures and reason."""
     judged(fixture, worth_it("M 81"))
     [before] = refresh(fixture).observations
     judged(fixture, worth_it("M 81", count=120))
     [after] = refresh(fixture).observations
     assert (after.id, after.revision) == (before.id, 1)
     assert after.plan.exposures[0].count == 120
+    # The stack and so the evidence are the same, and the text still changes,
+    # as after a change of the rule.
+    assert after.suggestion.reason == "120 more pictures of M 81 help."
 
 
 def test_missing_data_changes_nothing_and_is_named(fixture: Fixture) -> None:
@@ -643,6 +646,108 @@ def test_a_dismissed_suggestion_leaves_the_suggested_schedule(fixture: Fixture) 
     fixture.planning.observations.update(offered.observations[0], status="dismissed")
     (left,) = fixture.planning.schedules.query(night=offered.night, status="suggested")
     assert len(left.observations) == 1
+
+
+def test_a_suggestion_taken_out_again_is_refreshed_like_any_other(fixture: Fixture) -> None:
+    """The same one is changed, then removed when it is no longer useful."""
+    judged(fixture, worth_it("M 81"))
+    offered = refresh(fixture).schedule
+    # A reorder accepts the suggested schedule. The app chose what is in it.
+    kept = fixture.planning.schedules.update(offered, observations=offered.observations)
+    [observation] = kept.observations
+    fixture.planning.schedules.update(kept, observations=[])
+    assert [item.id for item in listed(fixture, status="suggested")] == [observation.id]
+
+    judged(fixture, worth_it("M 81", count=30))
+    refresh(fixture)
+    [changed] = suggested(fixture)
+    assert (changed.id, changed.plan.exposures[0].count) == (observation.id, 30)
+    assert changed.suggestion.reason == "30 more pictures of M 81 help."
+
+    judged(fixture, Outlook("M 81", Verdict.ENOUGH, "It has enough."))
+    refresh(fixture)
+    assert suggested(fixture) == []
+
+
+def test_a_target_never_gets_a_second_suggestion(fixture: Fixture, clock: Clock) -> None:
+    """The one that comes back stands for its target.
+
+    Another made after its night was missed goes.
+    """
+    judged(fixture, worth_it("M 81"))
+    offered = refresh(fixture).schedule
+    missed = fixture.planning.schedules.update(offered, observations=offered.observations)
+    clock.now = NOW + timedelta(days=1)
+    refresh(fixture, night=current_night(clock.now))
+    [newer] = suggested(fixture)
+
+    fixture.planning.schedules.delete(fixture.planning.schedules.get(missed.night))
+
+    assert [item.id for item in suggested(fixture)] == [missed.observations[0].id]
+    assert current(fixture, newer) is None
+
+
+# -- Your note ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("verdict", [Verdict.ENOUGH, Verdict.NEVER, Verdict.NOT_UP])
+def test_a_refresh_never_removes_your_note(fixture: Fixture, verdict: Verdict) -> None:
+    """Also when the target gains nothing more, shown or dismissed."""
+    judged(fixture, worth_it("M 81"), worth_it("M 13"))
+    refresh(fixture)
+    for target in ("M 81", "M 13"):
+        [observation] = suggested(fixture, target)
+        fixture.planning.observations.update(observation, notes="Try the other filter.")
+    [hidden] = suggested(fixture, "M 13")
+    fixture.planning.observations.update(hidden, status="dismissed")
+    before = [suggested(fixture, target)[0].id for target in ("M 81", "M 13")]
+
+    judged(
+        fixture, Outlook("M 81", verdict, "Nothing to gain."), Outlook("M 13", verdict, "Nothing to gain.")
+    )
+    refresh(fixture)
+
+    left = [suggested(fixture, target) for target in ("M 81", "M 13")]
+    assert [item.id for [item] in left] == before
+    assert [(item.status, item.notes) for [item] in left] == [
+        ("suggested", "Try the other filter."),
+        ("dismissed", "Try the other filter."),
+    ]
+
+
+def test_a_suggestion_with_your_note_is_still_brought_up_to_date(fixture: Fixture) -> None:
+    """The note stays through an update.
+
+    It also stays when you plan the target.
+    """
+    judged(fixture, worth_it("M 81"))
+    [observation] = refresh(fixture).observations
+    fixture.planning.observations.update(observation, notes="Mine.")
+    judged(fixture, worth_it("M 81", count=30))
+    refresh(fixture)
+    [changed] = suggested(fixture)
+    assert (changed.id, changed.notes, changed.plan.exposures[0].count) == (observation.id, "Mine.", 30)
+
+    queue(fixture, tonight_schedule(fixture), fixture.planning.observations.create(target_named("M 81")))
+    refresh(fixture)
+    assert [(item.id, item.notes) for item in suggested(fixture)] == [(observation.id, "Mine.")]
+
+
+def test_the_one_with_your_note_is_the_one_a_refresh_keeps(fixture: Fixture, clock: Clock) -> None:
+    """It wins over one that came back from a missed night."""
+    judged(fixture, worth_it("M 81"))
+    offered = refresh(fixture).schedule
+    missed = fixture.planning.schedules.update(offered, observations=offered.observations)
+    clock.now = NOW + timedelta(days=1)
+    refresh(fixture, night=current_night(clock.now))
+    [noted] = suggested(fixture)
+    fixture.planning.observations.update(noted, notes="Mine.")
+    fixture.planning.schedules.delete(fixture.planning.schedules.get(missed.night))
+    assert len(suggested(fixture)) == 2
+
+    refresh(fixture, night=None)
+
+    assert [item.id for item in suggested(fixture)] == [noted.id]
 
 
 # -- Calibration and new frames ----------------------------------------------

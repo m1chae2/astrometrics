@@ -3,12 +3,11 @@
 Description: Verifies that a real cycle or repeating dip is found and
 called detected, that noise is not, that a single dip is not a repeating
 pattern, and that data too short to show a repeat says so instead of
-reporting a period. The false-positive rate over many random light
-curves is checked in validate_spectral_and_period_analysis.py;
-these tests pin the behavior on fixed cases. A group of tests covers the
-two-stage Lomb-Scargle search used when the frequency grid is too large to
-search whole: the long-baseline case that the plain thinned grid got wrong,
-the unchanged short case, and the false-alarm rate of noise.
+reporting a period. These tests pin the behavior on fixed cases. A group
+of tests covers the two-stage Lomb-Scargle search used when the frequency
+grid is too large to search whole: the long-baseline case that the plain
+thinned grid got wrong, the unchanged short case, and the false-alarm rate
+of noise.
 """
 
 import math

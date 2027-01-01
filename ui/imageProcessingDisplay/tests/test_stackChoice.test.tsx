@@ -68,10 +68,10 @@ vi.mock('../fileBrowser/FileBrowser', () => ({
 vi.mock('../../common/components/SwitchDisplayButton', () => ({ SwitchDisplayButton: () => <span /> }));
 vi.mock('../../common/components/AddTargetModal', () => ({ AddTargetModal: () => null }));
 vi.mock('../../common/components/FitsHeaderModal', () => ({ FitsHeaderModal: () => null }));
-vi.mock('../components/SuggestionRow', () => ({ SuggestionRow: () => <div /> }));
+vi.mock('../components/StackingGainSection', () => ({ StackingGainSection: () => <div /> }));
 vi.mock('../components/StackSummaryPanel', () => ({
-    StackSummaryPanel: (props: { stackPath?: string | null }) => (
-        <div data-testid="stack-summary">{props.stackPath}</div>
+    StackSummaryPanel: (props: { stackPath?: string | null; chooser?: React.ReactNode; actions?: React.ReactNode }) => (
+        <div><dl>{props.chooser}</dl>{props.actions}<span data-testid="stack-summary">{props.stackPath}</span></div>
     ),
 }));
 vi.mock('../imageDetailsManager/ImageDetailsManager', () => ({
@@ -214,15 +214,16 @@ describe('StackedImagePanel stack chooser', () => {
         expect(onChoose).toHaveBeenCalledWith(ZWO_L);
     });
 
-    it('shows a spectrum as the Spectral Stack and an image as the Final Stack', () => {
-        const { rerender } = render(<StackedImagePanel stack={ZWO_STACKS[0]} targetId="M 27" onView={() => {}}
+    it('views the stack in use, a spectrum or an image, with the same button', async () => {
+        const onView = vi.fn();
+        const { rerender } = render(<StackedImagePanel stack={ZWO_STACKS[0]} targetId="M 27" onView={onView}
             stacks={ALL_STACKS} onChooseStack={() => {}} />);
-        expect(screen.getByText('Final Stack:')).toBeTruthy();
-        expect(screen.queryByText('Spectral Stack:')).toBeNull();
-        rerender(<StackedImagePanel stack={ZWO_STACKS[2]} targetId="M 27" onView={() => {}}
+        await userEvent.click(screen.getByRole('button', { name: 'View' }));
+        expect(onView).toHaveBeenLastCalledWith(ZWO_STACKS[0].stacked_image);
+        rerender(<StackedImagePanel stack={ZWO_STACKS[2]} targetId="M 27" onView={onView}
             stacks={ALL_STACKS} onChooseStack={() => {}} />);
-        expect(screen.getByText('Spectral Stack:')).toBeTruthy();
-        expect(screen.queryByText('Final Stack:')).toBeNull();
+        await userEvent.click(screen.getByRole('button', { name: 'View' }));
+        expect(onView).toHaveBeenLastCalledWith(ZWO_STACKS[2].stacked_image);
     });
 });
 

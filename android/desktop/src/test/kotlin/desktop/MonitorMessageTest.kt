@@ -16,7 +16,7 @@ import org.junit.Test
 /** A status as telescope:status writes it. */
 private val STATUS = """
     {"ra":"16h 41m 14.40s","dec":"+36° 28′ 46.0″","altitude":"45° 30′ 0.0″","azimuth":"180° 15′ 0.0″",
-     "tracking_status":"Tracking","connection_status":"Connected","target_name":"M 13","parked":false,
+     "tracking_status":"Tracking","connection_status":"Connected","target_name":"M 13",
      "filter":"L","camera_status":"Exposing","camera_temperature":"-10.0°C","temperature":"4.5°C","humidity":"61%",
      "guiding_rms_total":0.5,"guiding_state":"guiding",
      "alignment_active":false,"alignment_attempts":[],"unasked_stop":{"kind":"tracking_ended","at_unix_ms":1800000000000}}
@@ -50,14 +50,13 @@ class MonitorMessageTest {
         assertEquals(61.0, telescope.humidityPercent!!, 1e-9)
         assertEquals(0.5, telescope.guidingRmsArcsec!!, 1e-9)
         assertEquals(DesktopStop("tracking_ended", 1_800_000_000_000), telescope.stop)
-        assertEquals(false, telescope.parked)
     }
 
     /** Placeholders are no readings. */
     @Test
     fun unknownValues() {
         val telescope = read(
-            """"target_name":"-","filter":"-","temperature":"-","humidity":"0.0","parked":null,"unasked_stop":null""",
+            """"target_name":"-","filter":"-","temperature":"-","humidity":"0.0","unasked_stop":null""",
         )
         assertEquals(DesktopTelescope(isConnected = true, alignmentActive = false), telescope)
     }
@@ -70,18 +69,21 @@ class MonitorMessageTest {
         assertNull(telescope.rightAscension)
     }
 
-    /** Only work of a known kind is told of, with its progress. A download is not. */
+    /** The desktop names each job and says which to tell of. A test run and its own download are not. */
     @Test
     fun jobs() {
         val jobs = listOf(
             job("stacking", "running", "M 13", "a", "Aligning").copy(progressDone = 3, progressTotal = 12),
             job("reindex", "queued", "global", "b"),
-            job("ingestion", "running", "M 31", "d"),
+            job("diagnostics", "failed", "M 31", "c", "The check did not finish."),
+            job("remote_sync", "running", "M 31", "d").copy(isListed = false),
+            job("remote_sync", "running", "logs", "e"),
         ).mapNotNull { it.toDesktopJob() }
         assertEquals(
             listOf(
                 DesktopJob("a", "Stacking", "M 13", "running", 3, 12, "Aligning"),
                 DesktopJob("b", "Library reindex", null, "queued"),
+                DesktopJob("e", "Download", null, "running"),
             ),
             jobs,
         )

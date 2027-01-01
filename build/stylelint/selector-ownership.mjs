@@ -51,6 +51,10 @@ export const OWNERSHIP = [
     match: (name) => /^checkbox($|--|__)/.test(name) },
   { component: 'CollapsibleColumn', ownerFile: 'ui/common/components/collapsibleColumn.css',
     match: (name) => /^collapsible-column($|--|__)/.test(name) },
+  { component: 'DetailList', ownerFile: 'ui/common/components/DetailList.css',
+    match: (name) => /^detail-list($|--|__)/.test(name) },
+  { component: 'WarningList', ownerFile: 'ui/common/components/WarningList.css',
+    match: (name) => /^warning-list($|--|__)/.test(name) },
   { component: 'ExternalLink', ownerFile: 'ui/common/components/externalLink.css',
     match: (name) => /^external-link($|--|__)/.test(name) },
 ];

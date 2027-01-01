@@ -1,0 +1,228 @@
+# ==============================================================================
+# Purpose: One short simulated evening with the real programs, to prove that
+#          Astrometrics, KStars (Ekos), PHD2, INDI and Siril work together,
+#          from the plan to the stacks and measurements
+#          (simulator/test/test_integration_night_live.py).
+#
+#          The evening takes about 20 minutes, after the large installs, so it
+#          does not run on every change: once a week, by hand, and on a pull
+#          request that carries the label "Extra CI" or changes this file or
+#          the evening test. It is not meant to be a required check, so that a
+#          failure does not block a merge.
+# ==============================================================================
+
+name: integration night
+
+on:
+  schedule:
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+  # No `paths` here: it would keep the label from starting the job. The first
+  # job looks at the changed files instead.
+  pull_request:
+    types: [ opened, reopened, synchronize, labeled ]
+
+# A newer push cancels the older run. Another label than "Extra CI" gets a
+# group of its own, so that it cancels nothing.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.ref }}${{
+    github.event.action == 'labeled' && github.event.label.name != 'Extra CI'
+    && format('-label-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Siril, pinned as in integration-pictures.yml: the two change together.
+  SIRIL_VERSION: '1.4.6'
+  SIRIL_FLATHUB_COMMIT: '5c0acac2331ed7461e770aafdc29b60e88b5a61e0ad542a5b2661d1564f9ad5f'
+
+jobs:
+  changes:
+    name: Decide Whether the Evening Runs
+    if: github.event.action != 'labeled' || github.event.label.name == 'Extra CI'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The filter reads the pull request's file list.
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      evening: >-
+        ${{ github.event_name != 'pull_request'
+        || contains(github.event.pull_request.labels.*.name, 'Extra CI')
+        || steps.filter.outputs.evening == 'true' }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Filter Changed Paths
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            evening:
+              - '.github/workflows/integration-night.yml'
+              - 'simulator/test/test_integration_night_live.py'
+              - 'simulator/test/evening_processing.py'
+              - 'simulator/test/evening_isolation.py'
+              - 'simulator/test/evening_record.py'
+
+  evening:
+    name: One Evening with KStars, PHD2 and INDI
+    needs: changes
+    if: needs.changes.outputs.evening == 'true'
+    # ubuntu-26.04 for INDI, as in the simulator workflow.
+    runs-on: ubuntu-26.04
+    # About 15 minutes of installs and 40 at most for the evening.
+    timeout-minutes: 75
+    env:
+      # KStars 3.8.6 as Flathub built it on 2026-12-09, the build the evening
+      # was tried with. Change it here to try another one.
+      KSTARS_COMMIT: 71668cd54b8934fde45bb5e363d3b2a796c2e39bd635d0056adcb68c6cd0974a
+      # Where KStars looks for its star indexes, and where the test finds them.
+      INDEX_FOLDER: /home/runner/.var/app/org.kde.kstars/data/kstars/astrometry
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # M 13's sample frames, which the simulator delivers.
+      - name: Fetch the Sample Frames
+        timeout-minutes: 10
+        run: git lfs pull --include="documentation/notebooks/astrometrics/sample_data/**"
+
+      - name: Setup Python Environment
+        timeout-minutes: 15
+        uses: ./.github/actions/setup-python-env
+
+      # PHD2 from the Linux packages that openphdguiding.org names, and the
+      # star catalog from the INDI PPA that the setup added. Both PPAs build
+      # for plain amd64, so both are read and installed as that, as INDI is.
+      - name: Install PHD2, the Star Catalog and a Hidden Display
+        timeout-minutes: 10
+        run: |
+          sudo add-apt-repository -y ppa:pch/phd2
+          source_file="$(grep -rlE 'pch.*phd2' /etc/apt/sources.list.d/ | head -1)"
+          sudo sed -i '/^Suites:/a Architectures: amd64' "$source_file"
+          sudo apt-get update
+          sudo apt-get install -y phd2:amd64 gsc:amd64 xvfb flatpak dbus-daemon
+          command -v phd2 gsc xvfb-run busctl dbus-daemon
+
+      - name: Install KStars from Flathub
+        timeout-minutes: 15
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive flathub org.kde.kstars
+          flatpak update --user --noninteractive --commit="$KSTARS_COMMIT" org.kde.kstars
+          test "$(flatpak info --user --show-commit org.kde.kstars)" = "$KSTARS_COMMIT"
+
+      - name: Install Siril from Flathub
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          flatpak install --user --noninteractive flathub org.siril.Siril
+          flatpak update --user --noninteractive --commit="$SIRIL_FLATHUB_COMMIT" org.siril.Siril
+          flatpak run --command=siril-cli org.siril.Siril --version | grep -F "siril $SIRIL_VERSION"
+
+      # The star file of Siril's plate solver (1.5 GB). The setup script
+      # checks it, and downloads it only when it is not there.
+      - name: Restore Siril's Gaia Catalog
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 10
+        with:
+          path: ~/.local/share/astrometrics/siril/siril_cat_healpix8_astro.dat
+          key: siril-gaia-catalog-linux-1.0.0-2fa40c93fe115235d35c5050757f2ef60a326a6f3030f87be1598c016fcb2388 # betterleaks:allow (a public checksum)
+
+      - name: Set Up Siril's Gaia Catalog
+        timeout-minutes: 20
+        run: ./build/linux/setup_siril_catalog.sh
+
+      # The indexes for the simulator's field of 1.6 degrees, from their
+      # publisher. They never change, so they are kept between runs.
+      - name: Keep the Star Indexes
+        id: indexes
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.INDEX_FOLDER }}
+          key: astrometry-index-4208-4210
+
+      - name: Download the Star Indexes
+        if: steps.indexes.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        run: |
+          mkdir -p "$INDEX_FOLDER"
+          for number in 4208 4209 4210; do
+            curl --fail --location --retry 3 --output "$INDEX_FOLDER/index-$number.fits" \
+              "http://data.astrometry.net/4200/index-$number.fits"
+          done
+          cd "$INDEX_FOLDER"
+          sha256sum --check <<'EOF'
+          45ccff6021b9b6d0e65bd40a72ea0e824e09456243d2d032808ddaab725a1e2c  index-4208.fits
+          bcb236d49dd94fd1eaa33c271c74186785b75310179fd3311d7e716813ac1f4a  index-4209.fits
+          0a2149d84abda0dcce26a95b1e5600155addca60fc7b04192181803020ed4f76  index-4210.fits
+          EOF
+
+      # The evening gets a home folder of its own, as it asks for on any
+      # computer, and none of the runner's folder variables, which point at
+      # the runner's own. A test that is skipped has checked nothing, so it
+      # fails.
+      - name: Run the Evening
+        timeout-minutes: 40
+        env:
+          PYTHONPATH: .
+          ASTROMETRICS_TESTING: "1"
+          ASTROMETRICS_LONG_LIVE: "1"
+          PYTEST_DEBUG_TEMPROOT: ${{ runner.temp }}/evening
+          HOME: ${{ runner.temp }}/evening-home
+        run: |
+          set -o pipefail
+          mkdir -p "$PYTEST_DEBUG_TEMPROOT" "$HOME"
+          unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
+          nproc; free -m; df -h "$PYTEST_DEBUG_TEMPROOT"
+          # Flatpak needs a folder for its run-time files.
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$(mktemp -d)}"
+          .venv/bin/python -m pytest -o addopts="" -v -rfEs -s \
+            simulator/test/test_integration_night_live.py::test_one_short_evening 2>&1 | tee evening.log
+          if grep -q '^SKIPPED' evening.log; then
+            echo "::error::The evening was skipped, so nothing was proven."
+            exit 1
+          fi
+
+      # Whether the computer ran out of memory or disk.
+      - name: Note What the Computer Did
+        if: failure() || cancelled()
+        run: |
+          {
+            free -m
+            df -h
+            sudo dmesg --ctime | grep -iE "out of memory|oom-kill|killed process" || echo "Nothing was killed."
+          } > "$RUNNER_TEMP/computer.txt" 2>&1 || true
+
+      # Everything a failed evening can tell, so that none of it has to be run
+      # again elsewhere: the steps and their times (evening.log), the memory
+      # and what the screens last showed (records), the app's, its jobs' and
+      # the programs' logs, and the plan files. The simulated telescope
+      # computer's keys and the pictures stay behind. The site is made up.
+      - name: Keep the Logs of a Failed Evening
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: integration-night-logs
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            evening.log
+            ${{ runner.temp }}/computer.txt
+            ${{ runner.temp }}/evening/**/records/*.json
+            ${{ runner.temp }}/evening/**/world/logs/*.log
+            ${{ runner.temp }}/evening/**/world/xdg_state/astrometrics/logs/**
+            ${{ runner.temp }}/evening/**/world/standin/home/PHD2/*.txt
+            ${{ runner.temp }}/evening/**/world/standin/home/Pictures/.astrometrics-plans/**/*.es[lq]
+            ${{ runner.temp }}/evening/**/world/standin/home/Pictures/.astrometrics-plans/**/*.json
+            ${{ runner.temp }}/evening/**/home/.var/app/org.kde.kstars/data/kstars/analyze/*.analyze
+            ${{ runner.temp }}/evening/**/home/.var/app/org.kde.kstars/data/kstars/logs/**

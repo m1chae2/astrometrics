@@ -59,8 +59,10 @@ class PlannerSky:
         ----------
         objects : `list` [`Target`, `StellarObject` or `SkyPosition`], optional
             The objects. ``astrometrics.targets.resolve(name)`` turns a name
-            into one; a `SkyPosition` stands for any point. Every library
-            target, highest first, when omitted.
+            into one; a `SkyPosition` stands for any point. A `Target` with no
+            position that names the Sun, the Moon or a planet, such as
+            ``Target(id="Sun")``, stands where the body is at ``time``. Every
+            library target, highest first, when omitted.
         time : `str`, `datetime` or `Time`, optional
             The moment, or the start of the span. Now when omitted. A time
             without a zone is UTC.

@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ImageQualityPanel } from '../ImageQualityPanel';
 import { callBackend } from '../../common/services/backendApi';
@@ -51,6 +51,49 @@ describe('ImageQualityPanel', () => {
         await waitFor(() => expect(callBackend).toHaveBeenCalledTimes(2));
         expect(values()).toEqual(['–', '–', '–', '–']);
         expect(screen.queryByText('Good')).not.toBeInTheDocument();
+    });
+
+    it('says Processing until the new picture has its values', async () => {
+        vi.mocked(callBackend).mockResolvedValue({ path: '/a.fits', is_spectral: false } as never);
+        const queries = new QueryClient();
+        const { rerender } = render(panel('/a.fits', queries));
+        await waitFor(() => expect(callBackend).toHaveBeenCalledTimes(1));
+        expect(screen.getByText('Processing')).toBeInTheDocument();
+        vi.mocked(callBackend).mockResolvedValue({
+            path: '/b.fits', is_spectral: true, spectrum_brightness_percent: 65,
+        } as never);
+        rerender(panel('/b.fits', queries));
+        expect(screen.getByText('Processing')).toBeInTheDocument();
+        expect(await screen.findByText('65%')).toBeInTheDocument();
+        expect(screen.queryByText('Processing')).not.toBeInTheDocument();
+        // The rows of a spectrum stay while the next picture is measured.
+        vi.mocked(callBackend).mockResolvedValue({ path: '/c.fits', is_spectral: false } as never);
+        rerender(panel('/c.fits', queries));
+        expect(screen.getByText('Processing')).toBeInTheDocument();
+        expect(screen.getByText('Spectrum brightness')).toBeInTheDocument();
+    });
+
+    it('stops saying Processing for a picture that is never measured, and says nothing without one', () => {
+        vi.useFakeTimers();
+        try {
+            vi.mocked(callBackend).mockResolvedValue({ path: '/dark.fits' } as never);
+            const queries = new QueryClient();
+            const { rerender } = render(panel(null, queries));
+            expect(screen.queryByText('Processing')).not.toBeInTheDocument();
+            rerender(panel('/dark.fits', queries));
+            expect(screen.getByText('Processing')).toBeInTheDocument();
+            act(() => { vi.advanceTimersByTime(60_000); });
+            expect(screen.queryByText('Processing')).not.toBeInTheDocument();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('stays empty for a dark, which has no stars to measure', async () => {
+        vi.mocked(callBackend).mockResolvedValue({ path: '/dark.fits', is_measurable: false } as never);
+        render(panel('/dark.fits', new QueryClient()));
+        await waitFor(() => expect(screen.queryByText('Processing')).not.toBeInTheDocument());
+        expect(values()).toEqual(['–', '–', '–', '–']);
     });
 
     it('asks a backend without the method only once, and shows dashes', async () => {

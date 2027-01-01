@@ -67,11 +67,3 @@ def test_saving_does_not_read_or_rewrite_the_catalog() -> None:
 
     assert result == "stellar catalog saved"
     assert stars.calls == []
-
-
-def test_the_list_of_stars_with_spectra_comes_from_the_library() -> None:
-    """The spectra list is answered from one filtered library query."""
-    stars = _Stars()
-    stars.spectrum_ids = ["Vega", "Deneb"]
-
-    assert _make_service(stars).get_spectroscopy_list() == ["Vega", "Deneb"]

@@ -24,6 +24,8 @@
   font-size: var(--base-font-size); /* match app's base font size */
   text-align: center; /* center the text */
   pointer-events: auto; /* allow interactions with the toast itself */
+  /* A toast lies over the title bar, which drags the window and would take the clicks. */
+  -webkit-app-region: no-drag;
 }
 
 .toast__message {

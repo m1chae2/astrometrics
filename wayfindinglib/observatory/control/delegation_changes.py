@@ -42,7 +42,7 @@ def set_mode(
     Parameters
     ----------
     context : `ControlContext`
-        Supplies the storage and the saved guider and focus models.
+        Supplies the storage.
     mode : `str`
         One of `MODES`.
     capabilities : `~collections.abc.Sequence` [`str`], optional
@@ -72,8 +72,6 @@ def set_mode(
             MODES[mode],
             capabilities=list(ObservatoryCapability) if capabilities is None else chosen,
             evidence_note=reason,
-            has_guider_calibration=context.active_guider_calibration() is not None,
-            has_focus_model=context.active_focus_model() is not None,
         )
     finally:
         # A failure half way leaves the changes before it in place.

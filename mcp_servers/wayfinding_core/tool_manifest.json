@@ -2,12 +2,19 @@
   "server": "wayfindinglib-core",
   "generated_by": "python -m mcp_servers.inventory --write-runtime-manifests",
   "tools": {
-    "observatory_equipment_connect": {
+    "observatory_equipment_computer_setup_command": {
+      "tool_class": "unclassified",
+      "category": "observatory-status",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "Gives a command that changes the telescope computer. The AI is read-only."
+    },
+    "observatory_equipment_connect_after_start": {
       "tool_class": "actuate",
       "category": "observatory-control",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Switches the devices on, which is a command. The AI is read-only."
+      "note": "Starts Ekos and connects the devices, which is a command. The AI is read-only."
     },
     "observatory_equipment_get_settings": {
       "tool_class": "observe",
@@ -80,6 +87,13 @@
       "note": "Commanding a device (mount, cameras, focuser, filter wheel, enclosure) is out of scope."
     },
     "observatory_imaging_stop": {
+      "tool_class": "actuate",
+      "category": "observatory-control",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "Commanding a device (mount, cameras, focuser, filter wheel, enclosure) is out of scope."
+    },
+    "observatory_imaging_warm_camera": {
       "tool_class": "actuate",
       "category": "observatory-control",
       "disposition": "drop",
@@ -199,6 +213,13 @@
       "note": "Commands the telescope and the camera. The AI is read-only."
     },
     "observatory_stop": {
+      "tool_class": "actuate",
+      "category": "observatory-control",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "Commands the telescope and the camera. The AI is read-only."
+    },
+    "observatory_take_darks": {
       "tool_class": "actuate",
       "category": "observatory-control",
       "disposition": "drop",

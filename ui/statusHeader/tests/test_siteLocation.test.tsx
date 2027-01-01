@@ -13,6 +13,7 @@ const app = vi.hoisted(() => ({ session: null as { controls_locked: boolean } | 
 vi.mock('../../common/context/AstrometricsContext', () => ({ useAstrometrics: () => ({ session: app.session }) }));
 vi.mock('../settings/components/ObservatorySourceControl', () => ({ ObservatorySourceControl: () => null }));
 vi.mock('../settings/components/UseCurrentLocation', () => ({ UseCurrentLocation: () => null }));
+vi.mock('../settings/components/TelescopeComputerSetup', () => ({ TelescopeComputerSetup: () => null }));
 
 const at = (values: Record<string, string>) => ({ 'Observatory.Location': values });
 /** The errors after the user typed these values over an empty site. */
@@ -55,9 +56,6 @@ describe('ObservatoryForm location', () => {
         <ObservatoryForm
             configData={at({ latitude: '10.5', longitude: '-20.25', elevation: '30' })}
             handleConfigChange={vi.fn()}
-            controllerModeEnabled={false}
-            isChangingControlMode={false}
-            onSetControlMode={vi.fn()}
         />
     );
 

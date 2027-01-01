@@ -9,6 +9,8 @@ export interface IndiSwitchPropertyProps {
     perm?: string;
     /** True while the app may not command the equipment, or while a past night is shown. */
     disabled?: boolean;
+    /** The one switch that stays on while the others are greyed, such as CONNECT during a session. */
+    enabledElement?: string;
     onApply: (elName: string, val: string) => void;
 }
 
@@ -24,6 +26,7 @@ export const IndiSwitchProperty: React.FC<IndiSwitchPropertyProps> = ({
     elements,
     perm,
     disabled = false,
+    enabledElement,
     onApply,
 }) => {
     const canEdit = perm !== 'ro';
@@ -37,14 +40,15 @@ export const IndiSwitchProperty: React.FC<IndiSwitchPropertyProps> = ({
                 {elKeys.map(el => {
                     const isOn = elements![el] === 'On' || elements![el] === true;
                     const safeEl = el.replace(/\s+/g, '-');
+                    const isOff = disabled && el !== enabledElement;
                     return (
                         <Button
                             key={el}
                             id={`btn-switch-${safeName}-${safeEl}`}
                             variant={isOn ? 'primary' : 'secondary'}
                             size="small"
-                            onClick={() => canEdit && !disabled && onApply(el, 'On')}
-                            disabled={disabled}
+                            onClick={() => canEdit && !isOff && onApply(el, 'On')}
+                            disabled={isOff}
                         >
                             {el}
                         </Button>

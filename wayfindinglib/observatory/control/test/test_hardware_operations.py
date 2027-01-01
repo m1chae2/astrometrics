@@ -91,6 +91,7 @@ class _FakeManager:
     ) -> None:
         """Hold the given drivers, configuration and policy."""
         self.motion_stop = MotionStop()
+        self.has_guiding_driver = False
         self.mount_commands = 0
         self.park_watch = MagicMock()
         self.capture_runs = CaptureRuns()
@@ -150,7 +151,6 @@ class _FakeMountStatus:
         connection_status: str = "Connected",
         target_name: str | None = None,
         pier_side: str | None = "WEST",
-        parked: bool | None = False,
         track_mode: str | None = "SIDEREAL",
     ) -> None:
         """Hold the mount status fields."""
@@ -162,7 +162,6 @@ class _FakeMountStatus:
         self.connection_status = connection_status
         self.target_name = target_name
         self.pier_side = pier_side
-        self.parked = parked
         self.track_mode = track_mode
 
 
@@ -221,7 +220,6 @@ def test_mount_status_reads_the_mount_and_the_ambient_values(mocker: MockerFixtu
         "connectionStatus": "Connected",
         "targetName": None,
         "pierSide": "WEST",
-        "parked": False,
         "trackMode": "SIDEREAL",
         "polarAlignment": None,
         "lastAlignmentAt": None,

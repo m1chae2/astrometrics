@@ -202,7 +202,7 @@ class SuggestionRefreshWorker:
                 return
             try:
                 with background_log_context("suggestion-refresh"):
-                    counts, checklist_schedule = self._suggest(self._targets(target_ids))
+                    counts, changed_schedule = self._suggest(self._targets(target_ids))
             except ConfigurationError as error:
                 # Such as no site set: a retry would not help; nothing failed.
                 if str(error) != self._said:
@@ -220,7 +220,7 @@ class SuggestionRefreshWorker:
                 continue
             delay_s = 0.0
             try:
-                self._announce(counts, checklist_schedule)
+                self._announce(counts, changed_schedule)
             except Exception:  # an announcement must never stop the worker
                 logger.exception("Could not announce the suggestion refresh")
 
@@ -316,10 +316,11 @@ class SuggestionRefreshWorker:
 
         Returns
         -------
-        counts, checklist_schedule : `dict` [`str`, `Any`],
+        counts, changed_schedule : `dict` [`str`, `Any`],
         `ObservationSchedule`
             The counts of the event with the removed ids, and tonight's
-            schedule if its checklist grew (else `None`).
+            schedule if its checklist grew or darks moved onto it (else
+            `None`).
         """
         night = observing_night_id(time.time())
         before, schedule_before = self._stored(night)
@@ -335,6 +336,8 @@ class SuggestionRefreshWorker:
         ]
         items_before = 0 if schedule_before is None else len(schedule_before.checklist)
         items_added = 0 if schedule is None else max(0, len(schedule.checklist) - items_before)
+        # Darks that an earlier night did not finish move onto tonight's.
+        darks_moved = getattr(schedule, "calibration", []) != getattr(schedule_before, "calibration", [])
         counts = {
             "added": len(after.keys() - before.keys()),
             "updated": sum(before[key] != after[key] for key in before.keys() & after.keys()),
@@ -344,30 +347,32 @@ class SuggestionRefreshWorker:
             "checklist_items_added": items_added,
             "deleted_observation_ids": sorted(deleted),
         }
-        return counts, schedule if items_added else None
+        return counts, schedule if items_added or darks_moved else None
 
-    def _announce(self, counts: dict[str, Any], checklist_schedule: Any) -> None:
+    def _announce(self, counts: dict[str, Any], changed_schedule: Any) -> None:
         """Send the events for one finished refresh.
 
         Parameters
         ----------
         counts : `dict` [`str`, `Any`]
             What changed.
-        checklist_schedule : `ObservationSchedule` or `None`
-            Tonight's schedule, if its checklist grew.
+        changed_schedule : `ObservationSchedule` or `None`
+            Tonight's schedule, if its checklist grew or darks moved onto it.
         """
-        if self._socket_manager is None or not any(counts.values()):
+        if self._socket_manager is None or not (any(counts.values()) or changed_schedule is not None):
             return
-        self._socket_manager.broadcast_ui_event_sync(
-            "observations:changed",
-            {"observation_id": None, "target_id": None, "kind": "refreshed", **counts},
-        )
-        if checklist_schedule is not None:
+        if any(counts.values()):
+            self._socket_manager.broadcast_ui_event_sync(
+                "observations:changed",
+                {"observation_id": None, "target_id": None, "kind": "refreshed", **counts},
+            )
+        if changed_schedule is not None:
+            what = "checklist_added" if counts["checklist_items_added"] else "observations_changed"
             self._socket_manager.broadcast_ui_event_sync(
                 "plan:changed",
                 {
-                    "schedule_id": checklist_schedule.id,
-                    "revision": checklist_schedule.revision,
-                    "changed": ["checklist_added"],
+                    "schedule_id": changed_schedule.id,
+                    "revision": changed_schedule.revision,
+                    "changed": [what],
                 },
             )

@@ -60,6 +60,7 @@ SERVICE_COMMANDS: dict[str, dict[str, Any]] = {
     "telescope:focus_move": {"steps": 10},
     "telescope:refocus": {},
     "telescope:set_filter": {"filter": "L"},
+    "telescope:warm_camera": {},
     "guiding:start": {},
     "telescope:slew_coordinates": {"ra": 1.0, "dec": 20.0},
     "telescope:slew_target": {"target_id": "M 81"},
@@ -71,6 +72,7 @@ SERVICE_COMMANDS: dict[str, dict[str, Any]] = {
     "sequencer:pause": {},
     "sequencer:skip": {},
     "sequencer:stop": {"park": True},
+    "sequencer:take_darks": {},
     # A script's call through `app.wayfinder` reaches the same library command.
     "library:call": {"library": "wayfinder", "path": "observatory.mount.park"},
 }
@@ -119,15 +121,19 @@ READ_ONLY_METHODS = frozenset({
     "mosaic:preview",
     "observatory:get_equipment_configuration",
     "observatory:get_active_telescope",
+    "observatory:get_horizon_zones",
+    "observatory:get_skyline_map",
     "observatory:list_cameras",
     "observatory:list_configurations",
     "observatory:get_source",
+    "observatory:get_computer_setup",
     "observatory:safety_status",
     "phone:get_access",
     "processing:stack_summary",
     # Reads frames and calibration choices as a background job; stacks, moves
     # and stores nothing.
     "processing:check_stack",
+    "processing:stacking_gain",
     "quality:set_aside_frames",
     "quality:choose_blink_pair",
     "performance:get",
@@ -151,6 +157,7 @@ READ_ONLY_METHODS = frozenset({
     "planetarium:get_stack_pictures",
     "planetarium:get_targets",
     "planetarium:get_visibility",
+    "planetarium:get_sun",
     "jobs:query",
     "processing:status",
     "quality:query",
@@ -181,6 +188,9 @@ READ_ONLY_METHODS = frozenset({
 no device."""
 
 LOCAL_WRITE_METHODS = frozenset({
+    # Changes the stored plan. While a session runs it first skips the target,
+    # which the library refuses in monitor mode.
+    "sequencer:finish",
     "analysis:analyze_image",
     "analysis:cancel",
     "analysis:identify_stack",
@@ -204,10 +214,16 @@ LOCAL_WRITE_METHODS = frozenset({
     # command (a simulator source starts only local stand-ins).
     "observatory:set_source",
     "observatory:set_up_simulator",
+    # Opens a terminal on this computer; the telescope computer changes only
+    # after you type there.
+    "observatory:open_computer_setup",
     # Saves the telescope's safety limits to the config file; no device
     # command. The screen greys Apply while Ekos controls, but that is a
     # screen rule (user decision), not a backend one.
     "observatory:set_active_telescope",
+    # Saves the keep-out zones to the config file; no device command.
+    "observatory:set_horizon_zones",
+    "observatory:clear_horizon_zones",
     "plan:edit_schedule",
     "plan:add_to_tonight",
     "plan:arrange_schedule",
@@ -217,7 +233,6 @@ LOCAL_WRITE_METHODS = frozenset({
     "processing:cancel",
     "processing:remake_preview",
     "quality:measure_stack",
-    "processing:siril_open",
     "processing:stack",
     "system:frontend_log",
     "system:save",

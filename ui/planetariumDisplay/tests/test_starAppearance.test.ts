@@ -10,7 +10,9 @@ import {
   STAR_MARKER_RADIUS_PX, STAR_MAX_BRIGHTNESS, STAR_MIN_BRIGHTNESS, starMarkerRadius,
 } from '../layers/StarOverlay';
 import type { DrawableStar } from '../layers/StarOverlay';
-import { dropCatalogStarsOnLibraryStars, LIBRARY_STAR_MATCH_RADIUS_ARCSEC } from '../utils/starDedupe';
+import {
+  dropCatalogStarsOnLibraryStars, dropDeepStarsOnBrightStars, LIBRARY_STAR_MATCH_RADIUS_ARCSEC,
+} from '../utils/starDedupe';
 import type { PlanetariumSource } from '../../common/types/planetariumTypes';
 
 /**
@@ -173,5 +175,44 @@ describe('a catalog star is dropped only when its library twin is drawn', () => 
   it('keeps every star when no library star is in the list', () => {
     const only: DrawableStar[] = [{ source: star('hip', { catalog_source: 'hipparcos' }), x: 1, y: 1 }];
     expect(dropShadowedCatalogStars(only)).toBe(only);
+  });
+});
+
+describe('a bright star in the deep catalog too', () => {
+  const arcsec = 1 / 3600;
+
+  /**
+   * Makes a star of a catalog layer.
+   * @param id The id.
+   * @param catalog The catalog driver.
+   * @param magnitude The magnitude.
+   * @param offsetArcsec How far north of the first star it lies.
+   * @returns The source.
+   */
+  const catalogStar = (id: string, catalog: string, magnitude: number, offsetArcsec = 0): PlanetariumSource =>
+    star(id, { dec: 20 + offsetArcsec * arcsec, magnitude, catalog_source: catalog });
+
+  /** The bright star is kept, also when the star has moved since its position was measured. */
+  it('drops the deep twin and keeps the bright star', () => {
+    const bright = catalogStar('HIP_1', 'hipparcos', 5.2);
+    const twin = catalogStar('Gaia DR3 1', 'deep_stars', 4.9, 40);
+    const other = catalogStar('Gaia DR3 2', 'deep_stars', 12, 1);
+    expect(dropDeepStarsOnBrightStars([twin, other], [bright]).map((entry) => entry.id)).toEqual(['Gaia DR3 2']);
+  });
+
+  /** Of a close pair with one bright entry, only the nearer of the brighter star goes. */
+  it('takes away one deep star for one bright star', () => {
+    const bright = catalogStar('HIP_1', 'hipparcos', 3);
+    const fainter = catalogStar('Gaia DR3 2', 'deep_stars', 4.5, 2);
+    const twin = catalogStar('Gaia DR3 1', 'deep_stars', 3, 8);
+    expect(dropDeepStarsOnBrightStars([fainter, twin], [bright]).map((entry) => entry.id)).toEqual(['Gaia DR3 2']);
+  });
+
+  /** A star too far off, or too faint to be the bright star, is another star. */
+  it('keeps a distant or much fainter neighbor, in the same list', () => {
+    const bright = catalogStar('HIP_1', 'hipparcos', 3);
+    const deep = [catalogStar('Gaia DR3 1', 'deep_stars', 3, 61), catalogStar('Gaia DR3 2', 'deep_stars', 5.6, 5)];
+    expect(dropDeepStarsOnBrightStars(deep, [bright])).toBe(deep);
+    expect(dropDeepStarsOnBrightStars(deep, [])).toBe(deep);
   });
 });

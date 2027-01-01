@@ -12,6 +12,7 @@ from astrometricslib._internal.drivers import default_configuration
 from astrometricslib._internal.testing import astrometrics_with_drivers
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.models.target import Target
+from astrometricslib.pipelines.astrometry.processing import gaia_tile_queries
 from astrometricslib.pipelines.astrometry.utilities import catalog_seeding, tile_download
 from astrometricslib.pipelines.shared import target_records
 
@@ -77,6 +78,24 @@ def test_a_failed_download_is_only_a_note_in_the_log(
         tile_download.download_tiles_around(None, "M 57", 283.4, 33.0)
     assert "the next run fetches them" in caplog.text
     assert all(record.levelno <= logging.INFO for record in caplog.records)
+
+
+def test_an_earlier_failure_does_not_stop_the_next_download(
+    asked: list[tuple], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each new target's download is a new try of the services."""
+    state: list[bool] = []
+    failed = gaia_tile_queries._GaiaRunState(circuit_open=True)
+    gaia_tile_queries._current_gaia_state.set(failed)
+    monkeypatch.setattr(
+        catalog_seeding,
+        "seed_field_tiles",
+        lambda *circle: state.append(gaia_tile_queries._gaia_remote_queries_disabled()) or 10,
+    )
+
+    tile_download.download_tiles_around(None, "M 57", 283.4, 33.0)
+
+    assert state == [False]
 
 
 def test_nothing_is_downloaded_without_default_equipment(

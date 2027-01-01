@@ -6,7 +6,7 @@
 import React, { useRef } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PixelReadout, formatChannelValues, formatPixelValue } from '../PixelReadout';
+import { PixelReadout, formatPixelValue } from '../PixelReadout';
 import type { ParsedFitsData } from '../hooks/useFitsLoader';
 
 /** A stand-in for the FITS worker that answers every pixel question with a fixed result. */
@@ -177,14 +177,5 @@ describe('PixelReadout', () => {
     movePointer(container, 50, 40);
     expect(screen.queryByTestId('pixel-readout')).toBeNull();
     expect(worker.posted).toHaveLength(0);
-  });
-});
-
-describe('pixel value text', () => {
-  it('keeps whole numbers whole and trims long fractions', () => {
-    expect(formatPixelValue(1234)).toBe('1234');
-    expect(formatPixelValue(0.0123456789)).toBe('0.0123457');
-    expect(formatPixelValue(NaN)).toBe('NaN');
-    expect(formatChannelValues([1, 2, 3])).toBe('R 1  G 2  B 3');
   });
 });

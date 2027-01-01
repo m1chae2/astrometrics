@@ -18,6 +18,36 @@ data class AnalysisStart(
     val configuration: String? = null,
 )
 
+/** A job as the apps show it. */
+@Serializable
+data class AppJob(
+    val id: String,
+    @SerialName("job_type") val jobType: String,
+    @SerialName("target_id") val targetId: String?,
+    val status: String,
+    @SerialName("progress_done") val progressDone: Long,
+    @SerialName("progress_total") val progressTotal: Long,
+    val message: String,
+    @SerialName("created_at") val createdAt: String?,
+    @SerialName("updated_at") val updatedAt: String?,
+    @SerialName("completed_at") val completedAt: String?,
+    @SerialName("is_active") val isActive: Boolean,
+    @SerialName("looks_stale") val looksStale: Boolean,
+    @SerialName("idle_min") val idleMin: Long?,
+    @SerialName("input_metrics") val inputMetrics: Map<String, JsonElement>?,
+    @SerialName("output_metrics") val outputMetrics: Map<String, JsonElement>?,
+    @SerialName("log_file_path") val logFilePath: String?,
+    @SerialName("pipeline_version") val pipelineVersion: String?,
+    @SerialName("library_version") val libraryVersion: String?,
+    val parameters: Map<String, JsonElement>,
+    @SerialName("camera_profile") val cameraProfile: AppliedCameraProfile?,
+    val catalogs: Map<String, String?>,
+    val kind: String?,
+    val label: String,
+    @SerialName("is_listed") val isListed: Boolean,
+    @SerialName("error_detail") val errorDetail: String?,
+)
+
 /** Which camera profile a pipeline run used, and the numbers from it. */
 @Serializable
 data class AppliedCameraProfile(
@@ -154,15 +184,19 @@ data class ChecklistItem(
     val label: String,
 )
 
-/** Dark frames the session takes after all the targets. */
+/** Calibration frames the session takes after all the targets. */
 @Serializable
 data class DarkRow(
-    /** The exposure of one frame, in seconds. */
-    @SerialName("exposure_s") val exposureS: Double,
+    /** The kind of frame. */
+    @SerialName("frame_type") val frameType: String,
+    /** A flat's filter; none for the others. */
+    val filter: String,
+    /** The exposure of one frame, in seconds. `None` for a bias, and for a flat whose exposure is found automatically. */
+    @SerialName("exposure_s") val exposureS: Double?,
     val gain: Long?,
     val offset: Long?,
     val binning: Long?,
-    /** Frames asked for: the largest count of any observation. */
+    /** Frames asked for: the largest count asked for this setting. */
     val count: Long,
     /** Frames taken tonight. */
     @SerialName("frames_taken") val framesTaken: Long,
@@ -203,7 +237,8 @@ data class Enclosure(
 data class ExposureRequest(
     @SerialName("frame_type") val frameType: String,
     val filter: String,
-    @SerialName("exposure_s") val exposureS: Double,
+    /** The exposure of one frame, in seconds. `None` only for a flat, whose exposure is then found automatically, and for a bias, which is taken with the camera's shortest. */
+    @SerialName("exposure_s") val exposureS: Double?,
     val count: Long,
     @SerialName("delay_s") val delayS: Double,
     /** The camera's gain setting (a unitless index, not electrons per ADU). None: not set. */
@@ -290,8 +325,8 @@ data class JobQueryResult(
     val count: Long?,
     val offset: Long?,
     val truncated: Boolean?,
-    val jobs: List<JobSummary>?,
-    val job: JobSummary?,
+    val jobs: List<AppJob>?,
+    val job: AppJob?,
     @SerialName("log_lines") val logLines: List<JobLogLine>?,
     @SerialName("log_lines_total") val logLinesTotal: Long?,
     @SerialName("log_lines_shown") val logLinesShown: Long?,
@@ -301,39 +336,6 @@ data class JobQueryResult(
     @SerialName("check_count") val checkCount: Long?,
     @SerialName("checks_not_run_count") val checksNotRunCount: Long?,
     @SerialName("parameter_defaults") val parameterDefaults: List<String>?,
-)
-
-/** One job in a few fields. */
-@Serializable
-data class JobSummary(
-    val id: String,
-    @SerialName("job_type") val jobType: String,
-    @SerialName("target_id") val targetId: String?,
-    val status: String,
-    @SerialName("progress_done") val progressDone: Long,
-    @SerialName("progress_total") val progressTotal: Long,
-    val message: String,
-    @SerialName("created_at") val createdAt: String?,
-    @SerialName("updated_at") val updatedAt: String?,
-    @SerialName("completed_at") val completedAt: String?,
-    @SerialName("is_active") val isActive: Boolean,
-    @SerialName("looks_stale") val looksStale: Boolean,
-    @SerialName("idle_min") val idleMin: Long?,
-    @SerialName("input_metrics") val inputMetrics: Map<String, JsonElement>?,
-    @SerialName("output_metrics") val outputMetrics: Map<String, JsonElement>?,
-    @SerialName("log_file_path") val logFilePath: String?,
-    @SerialName("pipeline_version") val pipelineVersion: String?,
-    @SerialName("library_version") val libraryVersion: String?,
-    val parameters: Map<String, JsonElement>,
-    @SerialName("camera_profile") val cameraProfile: AppliedCameraProfile?,
-    val catalogs: Map<String, String?>,
-)
-
-/** The textbook section that explains a kind of object. */
-@Serializable
-data class KindLink(
-    val title: String,
-    val url: String,
 )
 
 /** Who may write the library: this backend, or another program. */
@@ -533,6 +535,10 @@ data class ObservationSchedule(
     /** Why it has this status, in one sentence. */
     val reason: String,
     val observations: List<Observation>,
+    /** The night's own calibration frames, which belong to no target: dark, flat and bias rows. They are taken after the targets, together with those of the observations, equal ones once: flats first, then darks and biases. */
+    val calibration: List<ExposureRequest>,
+    /** Of each row of `calibration`, in order, the frames taken: the library's frames of the night at its settings, at most its count. Worked out when the schedule is read and not stored, so `update` does not take it. `None` in a list of schedules. */
+    @SerialName("calibration_taken") val calibrationTaken: List<Long>?,
     val checklist: List<ChecklistItem>,
     val weather: List<WeatherSample>,
     val faults: List<Fault>,
@@ -559,9 +565,9 @@ data class ObservationSchedule(
     @SerialName("dark_ends_utc") val darkEndsUtc: String?,
     /** When the Sun rises after this night. */
     @SerialName("sunrise_utc") val sunriseUtc: String?,
-    /** The dark frames of all observations, equal rows merged. */
+    /** The night's own calibration frames and those of its observations, equal rows merged, in the order they are taken: flats, then darks, then biases. */
     @SerialName("night_darks") val nightDarks: List<DarkRow>,
-    /** The night in running order: before each target its gap and setup, the darks last. */
+    /** The night in running order: before each target its gap and setup, the calibration frames last. */
     @SerialName("night_events") val nightEvents: List<NightEvent>,
 )
 
@@ -667,6 +673,7 @@ data class SessionActions(
     val skip: Boolean,
     val stop: Boolean,
     val park: Boolean,
+    @SerialName("take_darks") val takeDarks: Boolean,
 )
 
 /** The row of the plan being taken. */
@@ -690,7 +697,9 @@ data class SessionState(
     @SerialName("next_target_name") val nextTargetName: String?,
     val message: String?,
     val failed: Boolean,
+    val refused: Boolean,
     @SerialName("step_label") val stepLabel: String?,
+    @SerialName("step_is_held") val stepIsHeld: Boolean,
     val since: String,
     val can: SessionActions,
     @SerialName("start_needs_daylight") val startNeedsDaylight: Boolean,
@@ -782,6 +791,8 @@ data class StackingStart(
     @SerialName("job_id") val jobId: String,
     @SerialName("expected_output") val expectedOutput: String,
     @SerialName("log_file") val logFile: String,
+    /** The job of the spectra, when the Luminance is stacked first in ``job_id``. */
+    @SerialName("spectra_job_id") val spectraJobId: String? = null,
 )
 
 /** Why the library suggests an observation. */
@@ -817,7 +828,7 @@ data class SystemAlert(
 data class SystemState(
     val telescope: TelescopeStatus,
     /** The jobs that run now. */
-    val processing: List<JobSummary>,
+    val processing: List<AppJob>,
     val health: Map<String, JsonElement>,
     val library: LibraryClaimStatus,
     /** What the user must act on now. `None` until the telescope was read. */
@@ -887,8 +898,6 @@ data class TargetTransfer(
     @SerialName("position_angle_deg") val positionAngleDeg: Double?,
     /** What the object is, in plain words. Absent when it is not known. */
     val kind: String?,
-    /** The textbook section that explains the kind, when there is one. */
-    @SerialName("kind_link") val kindLink: KindLink?,
     val stacks: List<StackTransfer>,
     @SerialName("exposure_s") val exposureS: Double,
     val frames: List<FrameTransfer>,
@@ -907,7 +916,6 @@ data class TelescopeStatus(
     val humidity: String? = null,
     @SerialName("tracking_status") val trackingStatus: String,
     @SerialName("connection_status") val connectionStatus: String,
-    val parked: Boolean? = null,
     @SerialName("track_mode") val trackMode: String? = null,
     @SerialName("pier_side") val pierSide: String? = null,
     @SerialName("target_name") val targetName: String? = null,
@@ -933,6 +941,10 @@ data class TelescopeStatus(
     @SerialName("frame_copy") val frameCopy: Map<String, JsonElement>? = null,
     /** A stop of the tracking that nobody asked for. */
     @SerialName("unasked_stop") val unaskedStop: UnaskedStop? = null,
+    /** Words to show in place of "Not connected", such as "Connecting". */
+    @SerialName("connection_note") val connectionNote: String? = null,
+    /** Words to show where there is no guiding error. */
+    @SerialName("guiding_note") val guidingNote: String? = null,
 )
 
 /** A stop of the tracking that nobody asked for. */
@@ -952,6 +964,7 @@ data class ViewerImage(
     val headers: List<Map<String, String>>,
     val path: String?,
     @SerialName("stretch_parameters") val stretchParameters: Map<String, Double>?,
+    @SerialName("tonight_until") val tonightUntil: String?,
 )
 
 /** The weather at one moment, as the equipment reported it. */

@@ -233,6 +233,9 @@ intersphinx_mapping = {
 
 # MyST-NB Execution Configuration
 nb_execution_mode = "off"  # Set to auto for live dynamic generation
+# Results that a notebook writes as Markdown are read like the pages, so that
+# their tables and formulas show.
+nb_render_markdown_format = "myst"
 
 # Tutorial notebooks intentionally carry no `kernelspec` metadata. myst-nb then
 # cannot pick a Pygments lexer for their code cells and emits a "No source code
@@ -369,7 +372,29 @@ class _OtherSectionLinksToWebsite(SphinxPostTransform):
 
 
 class _AstrometricsLaTeXTranslator(LaTeXTranslator):
-    """LaTeX writer that gives the "In Python" box its own color."""
+    """LaTeX writer with a color for "In Python" boxes and equation numbers."""
+
+    def visit_math_block(self, node: nodes.Element) -> None:
+        r"""Write a displayed equation, keeping a number given with ``\tag``.
+
+        Sphinx puts each equation inside ``split``, where LaTeX allows no
+        ``\tag``. An equation that brings its own number is written without
+        it.
+
+        Parameters
+        ----------
+        node : `docutils.nodes.Element`
+            The equation being written.
+
+        Raises
+        ------
+        docutils.nodes.SkipNode
+            Raised always, because the equation has no children to write.
+        """
+        if r"\tag{" not in node.astext():
+            super().visit_math_block(node)
+        self.body.append(f"\\begin{{equation*}}\n{node.astext().strip()}\n\\end{{equation*}}")
+        raise nodes.SkipNode
 
     def visit_admonition(self, node: nodes.Element) -> None:
         """Open a box, using the hint style for an "In Python" box.

@@ -129,9 +129,9 @@ def decide_remove_green(is_colour: bool, switch_on: bool, colours_calibrated: bo
 def online_catalog_reachable() -> bool:
     """Say whether the server that Siril asks for Gaia stars answers.
 
-    The check goes through the outside-services gateway, so a timeout pauses
-    the server for every process: the next preview gets its answer at once,
-    with no waiting. Without this check, a server that does not answer keeps
+    The check goes through the outside-services gateway, which tries once with
+    a short time limit, and no more in the same run after a failure. Without
+    this check, a server that does not answer keeps
     Siril waiting for about two minutes, and the other stacks wait behind it
     for the one Siril slot.
 
@@ -139,8 +139,8 @@ def online_catalog_reachable() -> bool:
     -------
     reachable : `bool`
         `True` if a connection to the server was made in time. `False` if it
-        failed, timed out, is paused after earlier trouble, or this launch
-        sends nothing off the computer.
+        failed, timed out, failed earlier in this run, or this launch sends
+        nothing off the computer.
     """
     try:
         outside_services.check_siril_gaia_catalog_server()

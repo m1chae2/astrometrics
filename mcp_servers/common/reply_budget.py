@@ -163,9 +163,6 @@ HEAVY_LISTS: tuple[HeavyList, ...] = (
         "tracking points",
         "The jitter and drift of each alignment are worked out from all of them.",
     ),
-    HeavyList(
-        "TrackingRiskMap", ("scores",), 0, "rows of the sky map", "The app's Planetarium draws the map."
-    ),
     HeavyList("FrameStatusReport", ("frames",), 50, "frames", "Ask about fewer frames."),
 )
 """The heavy lists of the replies, by model. ``test_reply_shaper.py`` checks

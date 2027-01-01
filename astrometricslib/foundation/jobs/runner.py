@@ -46,6 +46,7 @@ from astrometricslib.foundation.logging import (
     log_context,
 )
 from astrometricslib.foundation.parameter_context import collect_default_notices
+from astrometricslib.foundation.service_run import service_run
 from astrometricslib.foundation.storage.process_locks import claim_library, claim_scope, library_holder
 from astrometricslib.foundation.unsaved_run import in_unsaved_run
 
@@ -764,6 +765,9 @@ def registered_job(
     can finish cleanly but still produce no image) should call
     `handle.mark(...)` itself; that choice is respected.
 
+    A job is one run toward the outside services: a service that fails in
+    it is not asked again until it ends (see `foundation.service_run`).
+
     A job claims the library first. If another process holds the claim, this
     raises `LibraryInUseError` before anything is written and the work does
     not run.
@@ -795,31 +799,32 @@ def registered_job(
         Used to log messages and report progress.
 
     """
-    running_job = _current_job.get()
-    if running_job is not None and running_job.job_id is not None:
-        # The work already runs as a job, for example a stage of a target's
-        # analysis or a call the backend or the MCP server runs as its own
-        # job. Join it instead of listing the same work twice. The outer
-        # owner decides how the job ends.
-        try:
-            yield running_job
-        except Exception:
-            if failed_message:
-                running_job.error(failed_message)
-            raise
-        else:
-            if completed_message:
-                running_job.info(completed_message)
-        return
+    with service_run():
+        running_job = _current_job.get()
+        if running_job is not None and running_job.job_id is not None:
+            # The work already runs as a job, for example a stage of a target's
+            # analysis or a call the backend or the MCP server runs as its own
+            # job. Join it instead of listing the same work twice. The outer
+            # owner decides how the job ends.
+            try:
+                yield running_job
+            except Exception:
+                if failed_message:
+                    running_job.error(failed_message)
+                raise
+            else:
+                if completed_message:
+                    running_job.info(completed_message)
+            return
 
-    with _new_job(
-        job_type=job_type,
-        target_id=target_id,
-        log_file=log_file,
-        completed_message=completed_message,
-        failed_message=failed_message,
-    ) as handle:
-        yield handle
+        with _new_job(
+            job_type=job_type,
+            target_id=target_id,
+            log_file=log_file,
+            completed_message=completed_message,
+            failed_message=failed_message,
+        ) as handle:
+            yield handle
 
 
 @contextmanager
@@ -1056,7 +1061,8 @@ def running_as_job(
     )
     token = _current_job.set(handle)
     try:
-        yield handle
+        with service_run():
+            yield handle
     finally:
         _current_job.reset(token)
 

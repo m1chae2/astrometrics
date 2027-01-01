@@ -5,6 +5,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import org.astrometrics.remote.desktop.wire.AppJob
 import org.astrometrics.remote.desktop.wire.CapabilityDelegation
 import org.astrometrics.remote.desktop.wire.CapturedFrames
 import org.astrometrics.remote.desktop.wire.DarkRow
@@ -12,7 +13,6 @@ import org.astrometrics.remote.desktop.wire.DelegationPolicy
 import org.astrometrics.remote.desktop.wire.ExposureRequest
 import org.astrometrics.remote.desktop.wire.HandoffState
 import org.astrometrics.remote.desktop.wire.JobQueryResult
-import org.astrometrics.remote.desktop.wire.JobSummary
 import org.astrometrics.remote.desktop.wire.LibraryClaimStatus
 import org.astrometrics.remote.desktop.wire.NightEvent
 import org.astrometrics.remote.desktop.wire.Observation
@@ -50,9 +50,10 @@ private fun over(base: JsonElement, changes: JsonElement): JsonElement {
 internal fun sessionJson(changes: String): String = changed(
     json(
         SessionState(
-            state = "idle", targetId = null, targetName = null, step = null, exposure = null, remainingS = null,
-            nextTargetName = null, message = null, failed = false, stepLabel = null, since = "",
-            can = WireActions(start = false, pause = false, skip = false, stop = false, park = false),
+            state = "idle", targetId = null, targetName = null, step = null, stepIsHeld = false, exposure = null,
+            remainingS = null, nextTargetName = null, message = null, failed = false, stepLabel = null, since = "",
+            refused = false,
+            can = WireActions(start = false, pause = false, skip = false, stop = false, park = false, takeDarks = false),
             startNeedsDaylight = false, startNeedsSolarFilter = false, startNearSun = emptyList(), controlsLocked = false,
             nightExposureS = null, nightLeftS = null, nightSetupS = null, nightEndsAt = null, alignedTargets = emptyList(),
         ),
@@ -94,14 +95,16 @@ internal fun observation(id: String, target: String, status: String, fraction: D
 /** A night's schedule with these observations. */
 internal fun schedule(vararg observations: Observation) = ObservationSchedule(
     id = "n", night = "2026-12-25", configurationId = "c", status = "planned", reason = "",
-    observations = observations.toList(), checklist = emptyList(), weather = emptyList(), faults = emptyList(), jobId = null,
+    observations = observations.toList(), calibration = emptyList(), calibrationTaken = null, checklist = emptyList(),
+    weather = emptyList(),
+    faults = emptyList(), jobId = null,
     createdAt = "", revision = 0, moon = null, lightFrames = 0, lightFramesTaken = 0, lightLeftS = 0.0,
     nightStartsUtc = null, sunsetUtc = null, darkStartsUtc = null, darkEndsUtc = null, sunriseUtc = null,
     nightDarks = emptyList(), nightEvents = emptyList(),
 )
 
-internal fun darkRow(seconds: Double, count: Long, taken: Long) =
-    DarkRow(seconds, gain = null, offset = null, binning = null, count = count, framesTaken = taken)
+internal fun darkRow(seconds: Double?, count: Long, taken: Long, kind: String = "DARK", filter: String = "None") =
+    DarkRow(kind, filter, seconds, gain = null, offset = null, binning = null, count = count, framesTaken = taken)
 
 /** An event of the night, from one minute after 1970 to another. */
 internal fun nightEvent(kind: String, state: String, start: Int, end: Int, id: String?) = NightEvent(
@@ -118,11 +121,11 @@ internal fun nightEvent(kind: String, state: String, start: Int, end: Int, id: S
 /** A telescope that is connected and does nothing. */
 private val idleTelescope = TelescopeStatus(
     ra = "00h 00m 00s", dec = "+00° 00′ 00″", altitude = "0.0", azimuth = "0.0",
-    trackingStatus = "Idle", connectionStatus = "Connected", parked = false,
+    trackingStatus = "Idle", connectionStatus = "Connected",
 )
 
 /** A report of the desktop. */
-internal fun systemState(processing: List<JobSummary> = emptyList(), alerts: List<SystemAlert>? = null) = SystemState(
+internal fun systemState(processing: List<AppJob> = emptyList(), alerts: List<SystemAlert>? = null) = SystemState(
     telescope = idleTelescope,
     processing = processing,
     health = emptyMap(),
@@ -131,15 +134,26 @@ internal fun systemState(processing: List<JobSummary> = emptyList(), alerts: Lis
     session = null,
 )
 
-internal fun job(type: String, status: String, target: String? = "M 1", id: String = "7", message: String = "") = JobSummary(
+/** The names the desktop gives the kinds of job used here. */
+private val JOB_LABELS = mapOf(
+    "analysis" to "Analysis",
+    "diagnostics" to "Check",
+    "ingestion" to "Import",
+    "reindex" to "Library reindex",
+    "remote_sync" to "Download",
+    "stacking" to "Stacking",
+)
+
+internal fun job(type: String, status: String, target: String? = "M 1", id: String = "7", message: String = "") = AppJob(
     id = id, jobType = type, targetId = target, status = status, progressDone = 0, progressTotal = 0, message = message,
     createdAt = null, updatedAt = null, completedAt = null, isActive = true, looksStale = false, idleMin = null,
     inputMetrics = null, outputMetrics = null, logFilePath = null, pipelineVersion = null, libraryVersion = null,
     parameters = emptyMap(), cameraProfile = null, catalogs = emptyMap(),
+    kind = null, label = JOB_LABELS[type] ?: type, isListed = type != "diagnostics", errorDetail = null,
 )
 
 /** The answer of jobs:query for one job. */
-internal fun jobQuery(job: JobSummary) = JobQueryResult(
+internal fun jobQuery(job: AppJob) = JobQueryResult(
     detail = "summary", note = "", count = null, offset = null, truncated = null, jobs = null, job = job,
     logLines = null, logLinesTotal = null, logLinesShown = null, inputMetrics = null, outputMetrics = null,
     warnings = null, checkCount = null, checksNotRunCount = null, parameterDefaults = null,
@@ -167,7 +181,7 @@ internal fun handoff(target: String?) = HandoffState("", target, null, emptyMap(
 
 internal fun target(id: String) = TargetTransfer(
     id = id, commonName = "", ra = "", dec = "", positionUnverified = false, simbadObjectType = null,
-    majorAxisArcmin = null, minorAxisArcmin = null, positionAngleDeg = null, kind = null, kindLink = null,
+    majorAxisArcmin = null, minorAxisArcmin = null, positionAngleDeg = null, kind = null,
     stacks = emptyList(), exposureS = 0.0, frames = emptyList(), objectType = "star",
 )
 
@@ -184,4 +198,7 @@ internal fun targetPicture(path: String) = TargetPicture(
 
 /** A drawn picture whose bytes are these, in Base64. */
 internal fun viewerImage(data: String, headers: List<Map<String, String>> = emptyList(), id: String = "M 45") =
-    ViewerImage(id, 0.0, 1.0, "data:image/png;base64,$data", headers, path = null, stretchParameters = null)
+    ViewerImage(
+        id, 0.0, 1.0, "data:image/png;base64,$data", headers, path = null, stretchParameters = null,
+        tonightUntil = null,
+    )

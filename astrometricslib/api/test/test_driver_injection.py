@@ -37,8 +37,6 @@ from astrometricslib.models.target import FrameCapture
 from astrometricslib.test.synthetic import SyntheticStar, make_photometry_fits
 from astrometricslib.test.synthetic.fake_simbad import FakeSimbad
 from astrometricslib.test.synthetic.sky_map import tan_sky_map
-from astrometricslib.test.synthetic.spectral_frame import make_spectral_frame
-from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 
 # The size of the spectral frame the tuner test uses, (rows, columns).
 SPECTRAL_SHAPE = (400, 1100)
@@ -457,53 +455,6 @@ def record_pipeline_drivers(monkeypatch: pytest.MonkeyPatch, pipeline_class: typ
     return seen
 
 
-def test_the_calibration_tuner_finds_its_star_without_a_plate_solve() -> None:
-    """The tuner takes the bright zero order that has a trail."""
-    from astrometricslib.pipelines.spectroscopy.utilities.calibration_tuner import (
-        SpectroscopyCalibrationTuner,
-    )
-
-    drivers = Drivers(plate_solve=FakePlateSolver(), simbad=field_simbad())
-
-    # A real spectral frame: a zero order with a trail that starts 100 px
-    # away, which is what the tuner's quick trail check looks for.
-    spectral_truth = make_spectral_frame(
-        zero_order_xy=(200.0, 200.0),
-        angle_deg=0.0,
-        trail_length_px=343,
-        continuum_adu=250.0,
-        lines=(),
-        zero_order_flux_adu=4.0e5,
-        sky_adu=150.0,
-        seed=1,
-        shape=SPECTRAL_SHAPE,
-    )
-    spectral_truth.image[:, 212:300] = 0.0
-    spectral_configuration = SpectroscopyConfig(
-        camera=CameraConfig(
-            name="TestCam",
-            pixel_size_um=3.76,
-            sensor_width_px=SPECTRAL_SHAPE[1],
-            sensor_height_px=SPECTRAL_SHAPE[0],
-            sensor_min_wavelength=350.0,
-            sensor_max_wavelength=900.0,
-        ),
-        grating_lines_per_mm=100.0,
-        grating_distance_mm=16.5,
-        dispersion_orientation="horizontal",
-        dispersion_direction="positive",
-        dispersion_start_px=100.0,
-        dispersion_angle_degrees=0.0,
-    )
-    tuner = SpectroscopyCalibrationTuner(AppConfiguration(), drivers=drivers)
-    star_x, star_y = tuner._resolve_calibration_star_position(
-        SimpleNamespace(data=spectral_truth.image), spectral_configuration, None
-    )
-
-    assert abs(star_x - spectral_truth.zero_order_xy[0]) < 3
-    assert abs(star_y - spectral_truth.zero_order_xy[1]) < 3
-
-
 def test_the_stack_noise_plate_solve_uses_the_injected_solver(field_image: str) -> None:
     """Solving a stack for its noise uses the fake solver and SIMBAD."""
     from astrometricslib.pipelines.stacking.post_processing import stack_noise
@@ -570,11 +521,10 @@ def test_a_given_driver_is_used_and_the_others_stay_default() -> None:
 
 
 def test_the_public_stacking_driver_is_the_built_in_one() -> None:
-    """`drivers.get_stacking_driver` gives Siril, which opens and stops."""
+    """`drivers.get_stacking_driver` gives Siril, which can be stopped."""
     from astrometricslib._internal.drivers.siril.stacking.stacking_driver import SirilStackingDriver
     from astrometricslib.drivers import get_stacking_driver
 
     engine = get_stacking_driver()
     assert isinstance(engine, SirilStackingDriver)
-    assert callable(engine.open_in_viewer)
     assert callable(engine.stop_running_programs)

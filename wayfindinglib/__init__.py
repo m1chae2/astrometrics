@@ -223,6 +223,10 @@ class Wayfinder:
         self.planner._context.telescope_night = lambda: session.reading
         # And it times the targets by what the telescope was last seen to do.
         self.planner._context.run_progress = lambda: session.progress
+        # Darks alone name no target, and tonight's plan is still in use.
+        self.planner._context.holds_darks = lambda: session.holds_darks or session.darks_starting
+        # Unfinished darks move on only once the telescope was looked at.
+        self.planner._context.session_seen = lambda: bool(session.state)
         # Starting an observation puts it on tonight's schedule first.
         planning = self.planner._context
 

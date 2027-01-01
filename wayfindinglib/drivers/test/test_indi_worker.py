@@ -37,6 +37,7 @@ from wayfindinglib.drivers.indi_worker import (
     serve_requests,
 )
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
+from wayfindinglib.observatory.control import hardware_operations
 
 
 class _DummySession:
@@ -622,7 +623,7 @@ def test_a_wayfinder_runs_the_simulated_session_in_a_separate_process(
     context = wayfinder.observatory._context
     assert context._worker_client is None  # nothing starts until INDI is needed
     try:
-        assert wayfinder.observatory.equipment.connect() is None
+        assert hardware_operations.connect(wayfinder.observatory.equipment._context) is None
         assert isinstance(context.driver, IndiWorkerProxy)
         assert context._worker_client._process.is_alive()
         assert "RA" in wayfinder.observatory._driver.status

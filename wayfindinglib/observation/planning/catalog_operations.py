@@ -240,7 +240,7 @@ def astrometrics_catalog(
         If False, only targets are searched. The stars branch reads each
         star inside the circle in full, which is slow for a wide circle, so
         a caller that needs only a summary of each star (see
-        `resolution_operations.get_library_star_summaries`) skips it.
+        the library's star query) skips it.
 
     Returns
     -------

@@ -122,7 +122,8 @@ def kstars_command(root: Path) -> list[str]:
     Parameters
     ----------
     root : `pathlib.Path`
-        The simulator's root folder. KStars may use it, wherever it is.
+        The simulator's root folder. KStars may use it, wherever it is, and
+        none of this computer's other files.
 
     Returns
     -------
@@ -145,6 +146,7 @@ def kstars_command(root: Path) -> list[str]:
         "--env=http_proxy=http://127.0.0.1:9",
         "--env=https_proxy=http://127.0.0.1:9",
         "--env=no_proxy=localhost,127.0.0.1",
+        "--nofilesystem=host",
         f"--filesystem={root}",
         "--command=sh",
         APPLICATION,

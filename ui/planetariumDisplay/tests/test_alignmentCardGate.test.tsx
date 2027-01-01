@@ -2,7 +2,6 @@
  * @fileoverview Tests that the Planetarium shows a session's alignment content only when a session is
  * chosen in the toolbar: with No Night Selected, a picked object shows just its own info, even when
  * the target has alignment data; with a session chosen, the same card gains the alignment section.
- * A clicked session marker opens the one card of the matching object, or a card of its own.
  * The sky map, the cards and the data hooks are fakes.
  */
 
@@ -15,7 +14,6 @@ const mapProps: { current: Record<string, any> } = { current: {} };
 const callBackendMock = vi.fn();
 const targetListLogic: { current: Record<string, any> } = { current: {} };
 const sessionState: { selected: string | null } = { selected: null };
-const otherSession = { id: 'sess-x', target_name: 'Unknown', mean_ra_deg: 100, mean_dec_deg: 5, frame_count: 2, attempts: [] };
 const m31Session = { id: 'sess-m31', target_name: 'M 31', mean_ra_deg: 10.7, mean_dec_deg: 41.3, frame_count: 5, attempts: [] };
 
 vi.mock('../../common/queries/usePlanetariumCountsQuery', () => ({
@@ -39,9 +37,6 @@ vi.mock('../components/PlanetariumInfoCard', () => ({
 vi.mock('../components/FramingPanel', () => ({
   FramingPanel: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div data-testid="framing">framing</div> : null),
 }));
-vi.mock('../components/AlignmentPointCard', () => ({
-  AlignmentPointCard: ({ source }: { source: { name: string } }) => <div data-testid="alignment-card">{source.name}</div>,
-}));
 vi.mock('../components/PlanetariumToolbar', () => ({ PlanetariumToolbar: () => null }));
 vi.mock('../components/PlanetariumContextMenu', () => ({ PlanetariumContextMenu: () => null }));
 vi.mock('../components/PlanetariumDateTimeModal', () => ({ PlanetariumDateTimeModal: () => null }));
@@ -64,10 +59,9 @@ vi.mock('../hooks/useAlignmentSessionData', () => ({
   useAlignmentSessionData: () => ({
     availableSessions: [], selectedSessionId: sessionState.selected, setSelectedSessionId: vi.fn(),
     // The real hook gives no alignment points with No Night Selected.
-    activeAlignmentTargets: sessionState.selected ? [m31Session, otherSession] : [], activePolarAlignment: null,
+    activeAlignmentTargets: sessionState.selected ? [m31Session] : [],
   }),
 }));
-vi.mock('../hooks/useTrackingRiskMap', () => ({ useTrackingRiskMap: () => ({ trackingRisk: null }) }));
 
 vi.mock('../hooks/useSourceMerging', () => ({
   useSourceMerging: () => ({
@@ -152,7 +146,6 @@ describe('Planetarium alignment content follows the Night menu', () => {
     renderPlanetarium();
     pick(picked);
     expect(screen.getByTestId('info-card').getAttribute('data-alignment')).toBe('');
-    expect(screen.queryByTestId('alignment-card')).toBeNull();
   });
 
   /** A session chosen: the same target's card gets the alignment section. */
@@ -161,7 +154,6 @@ describe('Planetarium alignment content follows the Night menu', () => {
     renderPlanetarium();
     pick({ ...picked, id: 'M31', name: 'M31' });
     expect(screen.getByTestId('info-card').getAttribute('data-alignment')).toBe('sess-m31');
-    expect(screen.queryByTestId('alignment-card')).toBeNull();
   });
 
   /** A session chosen, but another object picked: no alignment section. */
@@ -170,23 +162,5 @@ describe('Planetarium alignment content follows the Night menu', () => {
     renderPlanetarium();
     pick({ ...picked, id: 'M 81', name: 'M 81' });
     expect(screen.getByTestId('info-card').getAttribute('data-alignment')).toBe('');
-  });
-
-  /** A session marker with no matching sky object opens an alignment-only card. */
-  it('opens an alignment-only card for a marker without a matching object', () => {
-    sessionState.selected = '2026-09-24';
-    renderPlanetarium();
-    pick({ ...picked, id: 'sess-x', name: 'Sync: Unknown', type: 'alignment', alignmentSession: otherSession });
-    expect(screen.getByTestId('alignment-card')).toBeTruthy();
-    expect(screen.queryByTestId('info-card')).toBeNull();
-  });
-
-  /** A session marker whose target is a sky object opens the one combined card. */
-  it('joins a clicked session marker to the matching object card', () => {
-    sessionState.selected = '2026-09-24';
-    renderPlanetarium();
-    pick({ ...picked, id: 'sess-m31', name: 'Sync: M 31', type: 'alignment', alignmentSession: m31Session });
-    expect(screen.getByTestId('info-card').getAttribute('data-alignment')).toBe('sess-m31');
-    expect(screen.queryByTestId('alignment-card')).toBeNull();
   });
 });

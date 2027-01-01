@@ -312,7 +312,8 @@ class AlignmentService:
             `False` as well when the mount does not answer.
         """
         try:
-            return self._observatory.get_status(parts=["mount"]).mount.tracking_status == "Slewing"
+            mount = self._observatory.get_status(parts=["mount"]).mount
+            return mount.tracking_status in ("Slewing", "Parking")
         except AstrometricsError:
             return False
 

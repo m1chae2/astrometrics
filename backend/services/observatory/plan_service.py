@@ -48,8 +48,10 @@ from backend.services.observatory.plan_views import (
     Observation,
     ObservationSchedule,
     add_chips,
+    end_by,
     label_observation,
     label_schedule,
+    line_key,
     night_start,
 )
 from backend.services.observatory.target_facts import TargetFacts
@@ -84,6 +86,10 @@ def _night_moon(schedule: Any) -> NightMoon | None:
         set_utc=moon.set_at,
     )
 
+
+_SAVING_S = 60.0
+"""How much longer than one exposure the times may be off while a picture is
+saved and counted."""
 
 TOLD_AGAIN_S = 60.0
 """A start that moved by this much is announced, at most this often."""
@@ -141,9 +147,14 @@ class PlanService:
         self._refresh_worker = refresh_worker
         self.step_label: Callable[[], str | None] = lambda: None
         """Set by the session, which knows how far the run is."""
-        self.darks_live: Callable[[], dict[float, int]] = dict
-        """Set by the session: by exposure, the darks it has seen taken
+        self.darks_live: Callable[[], dict[tuple[str, str, float | None], int]] = dict
+        """Set by the session: by line (`line_key`), the frames seen taken
         tonight, which are counted before they are downloaded."""
+        self.night_end_live: Callable[[], tuple[datetime, float] | None] = lambda: None
+        # Gives a running night what was changed, in its own time.
+        self.tonight_changed: Callable[[], None] = lambda: None
+        """Set by the session: when what is under way ends, worked out from the
+        picture being taken, and that picture's length in seconds."""
         # The Moon of each night in `_nights`, and each target's sky tonight.
         logs = getattr(getattr(wayfinder, "config", None), "get_logs_db_path", lambda: None)()
         self._kept = KeptReads(
@@ -196,7 +207,13 @@ class PlanService:
                 raise ValueError("The kept schedule is not tonight's.")
             return ObservationSchedule.model_validate(data["schedule"])
 
-        return self._kept.read("schedule", self.current_schedule, dump, load)
+        schedule = self._kept.read("schedule", self.current_schedule, dump, load)
+        live = self.night_end_live()
+        if schedule is None or live is None:
+            return schedule
+        # The cards end where the session's "done about" does.
+        end, exposure_s = live
+        return end_by(schedule, end, exposure_s + _SAVING_S)
 
     def read_observations(
         self,
@@ -427,7 +444,7 @@ class PlanService:
         labeled.moon = _night_moon(schedule)
         live = self.darks_live()
         for row in labeled.night_darks:
-            row.frames_taken = max(row.frames_taken, min(live.get(row.exposure_s, 0), row.count))
+            row.frames_taken = max(row.frames_taken, min(live.get(line_key(row), 0), row.count))
         # A wait stands before the next observation that is set up or taken.
         gaps: dict[str, float] = {}
         waited: float | None = None
@@ -481,6 +498,19 @@ class PlanService:
         """
         return _night_moon(self.wayfinder.planner.schedules.get(observing_night_id(time.time())))
 
+    def tonight_start(self) -> datetime | None:
+        """Give the telescope's noon with which the present night began.
+
+        A picture taken from then on is from tonight, on every screen
+        (`night_starts_utc` of the schedule).
+
+        Returns
+        -------
+        noon : `datetime` or `None`
+            `None` when the site is not known.
+        """
+        return night_start(self.wayfinder.planner.schedules.get(observing_night_id(time.time())))
+
     def night_times(self) -> dict[str, datetime]:
         """Give the Sun's times of the night that the plan shows.
 
@@ -524,7 +554,12 @@ class PlanService:
             for schedule in self.wayfinder.planner.schedules.query(status=PLANNED_STATUSES)
             if schedule.night <= tonight
         ]
-        return label_schedule(max(schedules, key=lambda item: item.night)) if schedules else None
+        if not schedules:
+            return None
+        # A listed schedule comes without what is worked out, such as the
+        # darks taken.
+        night = max(schedules, key=lambda item: item.night).night
+        return label_schedule(self.wayfinder.planner.schedules.get(night))
 
     def _tonight(self) -> LibrarySchedule | None:
         """Read tonight's schedule as the library gives it.
@@ -671,7 +706,7 @@ class PlanService:
         return label_observation(observation)
 
     def plan_again(self, observation_id: str) -> Observation:
-        """Plan a target again, with the plan of an earlier observation.
+        """Plan a target again, with the plan and note of an earlier one.
 
         Parameters
         ----------
@@ -702,6 +737,7 @@ class PlanService:
             dither=plan.dither,
             minimum_altitude_deg=plan.minimum_altitude_deg,
             framing=plan.framing,
+            notes=earlier.notes,
         )
         self._announce_observation(observation, "created")
         return label_observation(observation)
@@ -716,7 +752,7 @@ class PlanService:
         timing_at: str | None = None,
         framing: Framing | None = None,
         notes: str | None = None,
-        status: Literal["planned", "dismissed", "suggested"] | None = None,
+        status: Literal["planned", "dismissed", "suggested", "complete"] | None = None,
         delete: bool = False,
         expected_revision: int | None = None,
     ) -> Observation:
@@ -742,7 +778,8 @@ class PlanService:
             The new free text.
         status : `str`, optional
             ``"planned"`` accepts a suggestion, ``"dismissed"`` hides it
-            until its evidence changes, and ``"suggested"`` brings it back.
+            until its evidence changes, ``"suggested"`` brings it back, and
+            ``"complete"`` marks one of a night finished.
         delete : `bool`, optional
             Remove the observation. It stands alone.
         expected_revision : `int`, optional
@@ -770,9 +807,11 @@ class PlanService:
         if delete:
             observations.delete(observation)
             self._announce_observation(observation, "deleted")
+            self.tonight_changed()
             return label_observation(observation)
         observation = observations.update(observation, **changes)
         self._announce_observation(observation, status or "edited")
+        self.tonight_changed()
         return label_observation(observation)
 
     def add_to_tonight(self, observation_id: str) -> ObservationSchedule:
@@ -803,6 +842,7 @@ class PlanService:
             schedule = schedules.update(current, observations=[*current.observations, observation])
         self._announce_schedule(schedule, "observations_changed")
         self._announce_observation(schedule.observations[-1], "planned")
+        self.tonight_changed()
         return self._as_the_apps_read(schedule)
 
     def arrange_schedule(self) -> ObservationSchedule:
@@ -818,19 +858,31 @@ class PlanService:
         return self._as_the_apps_read(schedule)
 
     def edit_schedule(
-        self, night: str, observation_ids: list[str], expected_revision: int | None = None
+        self,
+        night: str | None = None,
+        observation_ids: list[str] | None = None,
+        expected_revision: int | None = None,
+        calibration: list[ExposureRequest] | None = None,
     ) -> ObservationSchedule:
-        """Reorder a schedule, or take observations out, and announce it.
+        """Reorder a schedule, take observations out or set its calibration.
+
+        The change is announced.
 
         Parameters
         ----------
-        night : `str`
-            The observing night of the schedule to change.
-        observation_ids : `list` [`str`]
-            The observations to keep, in the new order. One left out stays
-            planned, with no night.
+        night : `str`, optional
+            The observing night of the schedule to change. Tonight when left
+            out.
+        observation_ids : `list` [`str`], optional
+            The observations to keep, in the new order. One left out loses
+            its night: it stays planned, or is a suggestion again when Auto
+            schedule put it in and nobody changed it. Left out, they stay.
         expected_revision : `int`, optional
             The revision the caller last read.
+        calibration : `list` [`ExposureRequest`], optional
+            The whole new list of the night's own calibration frames, with
+            no target: dark, flat and bias rows. Left out, they stay.
+            Tonight's schedule is made for them when it has none.
 
         Returns
         -------
@@ -841,21 +893,46 @@ class PlanService:
         ------
         NotFoundError
             If an id is not in the schedule.
+        InvalidArgumentError
+            If there is nothing to change.
         """
+        if observation_ids is None and calibration is None:
+            raise InvalidArgumentError("Give observation_ids or calibration to change.")
+        tonight = observing_night_id(time.time())
+        night = night or tonight
+        schedules = self.wayfinder.planner.schedules
+        if calibration and night == tonight and not schedules.get(night).id:
+            schedules.create(night)
+            expected_revision = None
         schedule = self._schedule(night, expected_revision)
         members = {observation.id: observation for observation in schedule.observations}
-        missing = [key for key in observation_ids if key not in members]
+        kept = list(members) if observation_ids is None else observation_ids
+        missing = [key for key in kept if key not in members]
         if missing:
             raise NotFoundError(
                 "Those observations are not in the schedule.", details={"observation_ids": missing}
             )
-        changed = self.wayfinder.planner.schedules.update(
-            schedule, observations=[members[key] for key in observation_ids]
-        )
+        changes: dict[str, Any] = {}
+        if observation_ids is not None:
+            changes["observations"] = [members[key] for key in observation_ids]
+        if calibration is not None:
+            changes["calibration"] = calibration
+        changed = schedules.update(schedule, **changes)
         self._announce_schedule(changed, "observations_changed")
-        for key in members.keys() - set(observation_ids):
+        for key in members.keys() - set(kept):
             self._announce_observation(members[key], "edited")
+        if night == tonight:
+            self.tonight_changed()
         return self._as_the_apps_read(changed)
+
+    def note_sent(self) -> None:
+        """Have the screens read tonight again once the telescope got the plan.
+
+        Sending marks what is new on the telescope, which changes its revision.
+        """
+        schedule = self._tonight()
+        if schedule is not None and schedule.observations:
+            self._announce_observation(schedule.observations[-1], "edited")
 
     def _announce_schedule(self, schedule: ObservationSchedule, change: str) -> None:
         """Announce one successful write of a schedule.

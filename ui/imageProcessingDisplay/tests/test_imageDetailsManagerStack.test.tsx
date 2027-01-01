@@ -228,6 +228,24 @@ describe('ImageDetailsManager Stack Frames split button', () => {
         expect(callBackendMock).not.toHaveBeenCalled();
     });
 
+    /** Comparing is a menu entry, offered only when the panel says a previous stack is kept. */
+    it('lists the comparison only when it can be run, and starts it', async () => {
+        const user = userEvent.setup();
+        const onCompare = vi.fn();
+        setup({ onCompare });
+        await openMenu(user);
+        await user.click(screen.getByRole('menuitem', { name: 'Compare with the previous stack' }));
+        expect(onCompare).toHaveBeenCalledTimes(1);
+    });
+
+    /** With no previous stack the menu has only its two actions. */
+    it('has no comparison entry without a previous stack', async () => {
+        const user = userEvent.setup();
+        setup();
+        await openMenu(user);
+        expect(screen.queryByRole('menuitem', { name: 'Compare with the previous stack' })).toBeNull();
+    });
+
     /** A failed check shows its message. */
     it('shows the error of a failed check', async () => {
         const user = userEvent.setup();

@@ -28,8 +28,10 @@ __all__ = ["PeriodicitySearch", "StarOverlay", "StarSummary"]
 class StarSummary(BaseModel):
     """The few facts a list of stars needs about one star.
 
-    It is read from the catalog's indexed columns, so no star record is
-    decoded to make it. Read the whole star with `StellarCatalog.get`.
+    It is read from the catalog's indexed columns, and the star's other names
+    and Gaia number from its stored record inside the database, so no star
+    record is decoded to make it. Read the whole star with
+    `StellarCatalog.get`.
 
     Attributes
     ----------
@@ -37,6 +39,12 @@ class StarSummary(BaseModel):
         The star's id.
     name : `str`
         The name the catalog or the user gave; empty when there is none.
+    aliases : `list` [`str`]
+        The star's other names, as the catalog gave them (the ``aliases`` of
+        `StellarObject.catalog`); empty when there are none.
+    gaia_source_id : `str` or `None`
+        The number of the star's Gaia DR3 source, as text; `None` when no
+        Gaia match is stored.
     ra_deg, dec_deg : `float` or `None`
         Where we measured the star (ICRS, degrees); `None` when it has no
         position. These are the cheap way to read the position of many
@@ -68,6 +76,8 @@ class StarSummary(BaseModel):
 
     id: str
     name: str = ""
+    aliases: list[str] = Field(default_factory=list)
+    gaia_source_id: str | None = None
     ra_deg: float | None = None
     dec_deg: float | None = None
     magnitude: float | None = None

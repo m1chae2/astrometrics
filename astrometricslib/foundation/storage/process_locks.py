@@ -24,7 +24,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 
 import filelock
 import psutil
@@ -280,6 +280,7 @@ def acquire_resource_slot(
     poll_interval_seconds: float = 0.5,
     work_name: str = "",
     wait_logger: logging.Logger | None = None,
+    on_wait: Callable[[], None] | None = None,
 ) -> Generator[None]:
     """Acquire one of a limited number of OS-level slots for a resource.
 
@@ -312,6 +313,9 @@ def acquire_resource_slot(
     wait_logger : `logging.Logger`, optional
         Extra logger that receives the "still waiting" reports, besides this
         module's logger.
+    on_wait : `Callable`, optional
+        Called once, the first time every slot is found held, so a caller
+        can say that it waits. A free slot never calls it.
 
     Waiting has no time limit, except that a run given up on stops waiting
     (`RunAbandonedError`, see `run_abandonment`). The run is checked before
@@ -352,6 +356,7 @@ def acquire_resource_slot(
     work_name = work_name or threading.current_thread().name
     wait_started_at = time.monotonic()
     next_report_at = wait_started_at + HOLDER_REPORT_INTERVAL_SECONDS
+    has_waited = False
     while True:
         for slot_index in range(max_slots):
             lock_path = os.path.join(lock_folder, f"{resource_name}_slot_{slot_index}.lock")
@@ -370,6 +375,10 @@ def acquire_resource_slot(
                 return
             except DeviceInUseError:
                 continue
+        if not has_waited:
+            has_waited = True
+            if on_wait is not None:
+                on_wait()
         time.sleep(poll_interval_seconds)
         # A run given up on stops waiting for a slot it will not use.
         raise_if_abandoned()

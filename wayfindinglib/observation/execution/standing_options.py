@@ -1,8 +1,23 @@
-"""Purpose: Turn on the options of KStars that this app always wants.
+"""Purpose: Set the options of KStars that this app always wants.
 
 Description: Each time the app connects to Ekos, it looks at these options
 and sets those that differ. They stay as set, and nothing is put back. Ekos
 keeps every other setting as you have it.
+
+``StopEkosAfterShutdown`` is turned off. With it on, as KStars has it at
+first, Ekos disconnects the devices and stops itself after the closing tasks
+of a night. The end of a session must never do that.
+
+``PreemptiveShutdown`` is turned off. With it on, as KStars has it at
+first, a wait of more than two hours for a later target runs the closing
+tasks and stops the schedule until then, so the night reads as ended. With it
+off the schedule keeps running, and Ekos parks the mount while it waits
+longer than its lead time (5 minutes as KStars has it).
+
+``AstrometryUseRotator`` is turned off. It is "Automatic and Manual Rotator
+Control" in Ekos's Align options. With it on, Ekos takes the camera angle of
+the plan as one to be reached, so it stops after each alignment until someone
+has turned the camera. The app plans no camera angle and drives no rotator.
 
 ``SaveFailedAlignImages`` makes Ekos keep each picture that it could not
 solve, in the folder ``align/failed`` of KStars's data. The picture's header
@@ -28,7 +43,10 @@ logger = logging.getLogger(__name__)
 
 _KSTARS = ("org.kde.kstars", "/KStars", "org.kde.kstars")
 _STANDING = {
+    "AstrometryUseRotator": False,
+    "PreemptiveShutdown": False,
     "SaveFailedAlignImages": True,
+    "StopEkosAfterShutdown": False,
 }
 """The switches and how they shall stand. A new one is one line here."""
 

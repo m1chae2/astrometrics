@@ -19,6 +19,8 @@ export interface IndiStatusPanelProps {
     commandsDisabled: boolean;
     /** The reason, shown by the "Why unavailable?" button. */
     commandsDisabledReason: string;
+    /** Whether CONNECT of a disconnected device works although the rest is off, as during a session. */
+    connectAllowed?: boolean;
     /** The night picker, shown in the Performance panel. */
     nightPicker: ObservatoryNightPicker;
 }
@@ -33,7 +35,7 @@ const PICKED_DEVICE_POLL_INTERVAL_MS = 2000;
  * where the mount points or, once a device is picked, its settings. In Safe Mode the app sends
  * nothing to the equipment, so the properties can only be read then.
  */
-export const IndiStatusPanel: React.FC<IndiStatusPanelProps> = ({ commandsDisabled, commandsDisabledReason, nightPicker }) => {
+export const IndiStatusPanel: React.FC<IndiStatusPanelProps> = ({ commandsDisabled, commandsDisabledReason, connectAllowed, nightPicker }) => {
     const { data: devices = [], isPending: devicesLoading } = useIndiDevices();
     const [selectedDevice, setSelectedDevice] = useState<string>('');
     const properties = useIndiProperties(selectedDevice, PICKED_DEVICE_POLL_INTERVAL_MS);
@@ -76,6 +78,7 @@ export const IndiStatusPanel: React.FC<IndiStatusPanelProps> = ({ commandsDisabl
                             onApply={handleApply}
                             selectedDevice={selectedDevice}
                             disabled={commandsDisabled}
+                            connectAllowed={connectAllowed}
                         />
                     </CommandGate>
                 </SectionPanel>

@@ -20,7 +20,7 @@ from wayfindinglib.astronomy.coordinate_transforms import compute_altaz
 from wayfindinglib.data_access.site_profile_reader import configured_observer_location
 from wayfindinglib.models.planning.star_values import sky_from_degrees
 from wayfindinglib.observation.planning.catalog_operations import astrometrics_catalog
-from wayfindinglib.observation.planning.resolution_operations import get_library_star_summaries, get_sources
+from wayfindinglib.observation.planning.resolution_operations import get_sources
 from wayfindinglib.observation.planning.sky_engine import SkyEngine
 from wayfindinglib.observation.planning.visibility_operations import hour_angle_from_lst, rise_set_transit
 
@@ -164,49 +164,6 @@ def test_astrometrics_catalog_leaves_the_stars_alone_when_asked_not_to_load_them
     results = get_sources(fake_sky, 250.17, 36.46, 1.0, include_catalog=False, include_stars=False)
 
     assert [result.id for result in results] == ["T1"]
-
-
-def test_get_library_star_summaries_reads_the_region_summaries_from_astrometrics() -> None:
-    """Verifies the summaries come from one summary query of the library."""
-    fake_sky = MagicMock()
-    fake_sky._astrometrics.stars.query.return_value = [
-        SimpleNamespace(
-            id="S1",
-            name="Star one",
-            ra_deg=250.2,
-            dec_deg=36.5,
-            target_ids=["M 13"],
-            has_spectra=True,
-            has_photometry=False,
-            magnitude=9.5,
-            spectral_class="K",
-        )
-    ]
-
-    summaries = get_library_star_summaries(fake_sky, 250.17, 36.46, 2.0, (8.0, 10.0))
-
-    assert summaries == [
-        {
-            "id": "S1",
-            "name": "Star one",
-            "ra": 250.2,
-            "dec": 36.5,
-            "targetIds": ["M 13"],
-            "hasSpectra": True,
-            "hasPhotometry": False,
-            "magnitude": 9.5,
-            "hasCatalogMagnitude": True,
-            "spectralType": "K",
-        }
-    ]
-    # One read gives the stars and their data flags, so no star's light
-    # curve or spectra are loaded and no second query is made.
-    fake_sky._astrometrics.stars.query.assert_called_once()
-    kwargs = fake_sky._astrometrics.stars.query.call_args.kwargs
-    assert kwargs["near"].ra.deg == pytest.approx(250.17)
-    assert kwargs["near"].dec.deg == pytest.approx(36.46)
-    assert kwargs["radius"].to_value(u.deg) == pytest.approx(2.0)
-    assert kwargs["magnitude_max"] == pytest.approx(10.0)
 
 
 def test_meridian_status_and_flips() -> None:

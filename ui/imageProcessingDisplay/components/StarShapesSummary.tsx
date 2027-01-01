@@ -1,13 +1,13 @@
 /**
  * @file StarShapesSummary.tsx
  * @description The "Frame status timeline" block of the Frame Analysis Data tab. It shows when each frame
- * of the selected target was taken and what happened to it (included, flagged, or set aside and why), and
+ * of the selected target was taken and what happened to it (included, or set aside and why), and
  * nothing else. The times and statuses are those the File Browser lists. A target with nothing to show gets
  * a short status, not an error.
  */
 import React, { useMemo } from 'react';
 import type { FrameStatus, FrameStatusReport } from '../../common/types/backendTypes';
-import type { FrameStatusInfo } from '../utils/frameStatus';
+import type { FrameStatusInfo } from '../../common/utils/frameStatus';
 import { StarShapeChart, buildStarShapeChart } from './StarShapeChart';
 
 /** Said when the target has no frame with a time. */

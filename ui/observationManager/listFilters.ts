@@ -26,6 +26,11 @@ export const LIST_ORDERS: { id: ListOrder; label: string }[] = [
     { id: 'shortest', label: 'Least time needed' },
 ];
 
+/** The orders of the Complete tab. Its default is the order the backend gives: the newest night first. */
+export const PAST_LIST_ORDERS: typeof LIST_ORDERS = LIST_ORDERS.map(
+    (order) => (order.id === 'suggested' ? { id: order.id, label: 'Newest first' } : order)
+);
+
 /** What the user chose. */
 export interface ListFilters {
     search: string;
@@ -63,10 +68,11 @@ function upSeconds(times: TargetTimes): number {
  * @param items The tab's observations in today's order.
  * @param filters What the user chose.
  * @param timesOf Looks up where a target is tonight.
+ * @param isPast True for the Complete tab, where the default order leaves the nights as they come.
  * @return The ones that match, ordered. Equal ones keep today's order.
  */
 export function filterList(
-    items: ListedObservation[], filters: ListFilters, timesOf: (targetId: string) => TargetTimes
+    items: ListedObservation[], filters: ListFilters, timesOf: (targetId: string) => TargetTimes, isPast = false
 ): ListedObservation[] {
     const words = targetKey(filters.search);
     const matching = items.filter((item) => {
@@ -76,7 +82,9 @@ export function filterList(
         return !filters.isEmissionOnly || !!item.has_emission_star;
     });
     const compare: Record<ListOrder, (first: ListedObservation, second: ListedObservation) => number> = {
-        suggested: (first, second) => Number(second.status === 'suggested') - Number(first.status === 'suggested'),
+        // The same rule as the Suggested label: the app made it, whatever its status now. A past night
+        // keeps its place by date, whoever planned it.
+        suggested: (first, second) => (isPast ? 0 : Number(!!second.suggestion) - Number(!!first.suggestion)),
         name: (first, second) => first.target_id.localeCompare(second.target_id, 'en', { numeric: true }),
         longest: (first, second) => upSeconds(timesOf(second.target_id)) - upSeconds(timesOf(first.target_id)),
         shortest: (first, second) => neededSeconds(first) - neededSeconds(second) || 0,

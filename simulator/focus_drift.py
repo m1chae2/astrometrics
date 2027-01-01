@@ -19,8 +19,9 @@ What is not real:
   real telescope's grows in a straight line far from focus, so very distant
   positions give stars that are too wide.
 - A defocused star stays a round blur. A real one looks like a ring.
-- Every filter has the same best focus, unless the fault ``filter-focus`` is on
-  (`simulator.trouble`).
+- Only the Spectroscopy filter focuses elsewhere (``filter-focus`` of
+  `simulator.trouble`). No spectra are drawn, so its stars are sharpest where
+  the real spectra are.
 - The temperature falls at one steady rate.
 """
 
@@ -128,7 +129,8 @@ class FocusDriftSettings:
     speed_up : `float`, optional
         How many times faster than real time the temperature falls.
     spectroscopy_steps : `float`, optional
-        How much higher the Spectroscopy filter focuses than the others.
+        How much higher the Spectroscopy filter focuses than the others;
+        negative is lower.
     """
 
     steps_per_c: float

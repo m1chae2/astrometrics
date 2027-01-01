@@ -25,7 +25,7 @@ you are given for whether it can be built as described, safely, and tested.
 
 1. **Feasibility.** Do the classes, functions and mechanisms the change relies on exist and behave
    as it assumes? Storage (`astrometricslib/foundation/storage/`, `drivers/`), jobs
-   (`foundation/jobs/`), provenance (`drivers/provenance_store.py`), parallel workers.
+   (`foundation/jobs/`), parallel workers.
 2. **Blast radius.** Every importer, generated file (`build/codegen/`, `ui/common/types/backendTypes.ts`),
    generated document (`build/documentation/`), public-surface pin (`test_public_surface.py`),
    backend RPC (`backend/public_interface.py`) and MCP tool (`mcp_servers/`) the change touches.

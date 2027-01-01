@@ -8,4 +8,8 @@ if [ -z "${SSH_ORIGINAL_COMMAND:-}" ]; then
   echo "The simulated telescope computer runs commands only." >&2
   exit 255
 fi
+# Its own programs come first (computer_log.py and clock_fault.py).
+if [ -n "${ASTROMETRICS_SIMULATOR_CLOCK_BIN:-}" ]; then
+  PATH="$ASTROMETRICS_SIMULATOR_CLOCK_BIN:$PATH"
+fi
 exec sh -c "$SSH_ORIGINAL_COMMAND"

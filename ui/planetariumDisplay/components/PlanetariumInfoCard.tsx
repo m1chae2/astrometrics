@@ -362,7 +362,7 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
             <table className="data-table data-table--plain">
               <tbody>
                 <DetailRow label="RA">{formatRA(source.ra)}</DetailRow>
-                <DetailRow label="Dec">{formatDec(source.dec)}</DetailRow>
+                <DetailRow label="DEC">{formatDec(source.dec)}</DetailRow>
                 <DetailRow label="Altitude">{formatNumber(altitude, 1)}°</DetailRow>
                 <DetailRow label="Azimuth">{formatNumber(azimuth, 1)}°</DetailRow>
                 <DetailRow label="Rises">{riseOrSet(source.riseTime, 'Working out the rise')}</DetailRow>

@@ -598,15 +598,6 @@
   white-space: nowrap;
 }
 
-.stacked-image-panel__value {
-  color: var(--accent-blue, var(--accent-sky));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: inherit;
-}
-
-
 /* -------------------------------------------------------------------------- */
 /* Unified Frame Analysis                                                     */
 /* -------------------------------------------------------------------------- */
@@ -732,49 +723,11 @@
   flex-shrink: 0;
 }
 
-.stacked-image-panel__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 12px;
-  gap: 12px;
-  border-bottom: 1px solid var(--grey-medium, var(--text-darkest));
-}
-
-.stacked-image-panel__row:last-of-type {
-  border-bottom: none;
-}
-
-.stacked-image-panel__info {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  font-size: var(--section-label-size);
-}
-
 .stacked-image-panel__actions {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-}
-
-.stacked-image-panel__total {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-top: 1px solid var(--grey-medium, var(--text-darkest));
-  font-size: var(--section-label-size);
-}
-
-.stacked-image-panel__exposure-value {
-  color: var(--primary-blue, var(--accent-blue));
-  font-weight: bold;
-  font-size: var(--section-label-size);
 }
 
 .stacked-image-panel__badge {
@@ -963,17 +916,13 @@
   color: var(--text-muted);
 }
 
-.suggestion-row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: 6px var(--space-3);
-  border-top: 1px solid var(--grey-medium, var(--text-darkest));
-  font-size: var(--compact-font-size);
+/* "Signal and exposure" (StackingGainSection): its chart, or why there is none. */
+.stacking-gain__reason {
+  margin: 0;
 }
 
-.suggestion-row__text {
-  color: var(--text-muted);
+.stacking-gain__plot {
+  height: var(--stacking-gain-plot-height);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -988,23 +937,6 @@
   font-size: var(--compact-font-size);
 }
 
-.stack-summary__title {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  cursor: pointer;
-}
-
-.stack-summary__title:focus-visible {
-  outline: 2px solid var(--primary-blue, var(--accent-blue));
-  outline-offset: 2px;
-}
-
-.stack-summary[open] > .stack-summary__title {
-  margin-bottom: var(--space-2);
-}
-
-.stack-summary__made-at,
 .stack-summary--muted {
   color: var(--text-muted);
 }
@@ -1013,19 +945,22 @@
   color: var(--danger-red);
 }
 
-.stack-summary__list {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--space-1) var(--space-3);
-  margin: 0;
+/* The stack block follows the line of the panel above it. */
+.stack-summary--block {
+  border-top: none;
 }
 
-.stack-summary__list dt {
-  color: var(--text-muted);
+/* The day, with the stack's buttons at the right end of its row. In a narrow column they wrap. */
+.stack-summary__stacked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
-.stack-summary__list dd {
-  margin: 0;
+.stack-summary__stacked .stacked-image-panel__actions {
+  margin-left: auto;
 }
 
 .stack-summary__flag {
@@ -1049,63 +984,7 @@
   outline-offset: 2px;
 }
 
-.stack-summary__groups {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
-}
-
-.stack-summary__groups th,
-.stack-summary__groups td {
-  padding: 2px var(--space-2);
-  border-top: 1px solid var(--grey-medium, var(--text-darkest));
-  font-weight: normal;
-  vertical-align: top;
-}
-
-.stack-summary__groups thead th {
-  color: var(--text-muted);
-  font-size: var(--section-label-size);
-}
-
-/* Calibration block (Data tab): missing frames first, all groups on request. */
-.calibration-report__heading {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.calibration-report__subheading {
-  margin: 0;
-  color: var(--text-muted);
-}
-
-.calibration-report__scope {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--section-label-size);
-}
-
-.calibration-report__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.calibration-report__item {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
-}
-
-.calibration-report__settings {
-  color: var(--text-muted);
-  font-size: var(--section-label-size);
-}
-
+/* The table of calibration frames in the result of a frame check. */
 .calibration-report__table {
   width: 100%;
   border-collapse: collapse;
@@ -1125,7 +1004,7 @@
   font-size: var(--section-label-size);
 }
 
-/* The list of frames set aside before stacking, opened from the Stack Summary block. */
+/* The list of frames set aside, in the result of a frame check. */
 .set-aside-list {
   max-height: 16em;
   overflow-y: auto;
@@ -1137,7 +1016,7 @@
   margin-bottom: var(--space-2);
 }
 
-/* The "Compare with the previous stack" disclosure in the Stack Summary block. */
+/* The result of comparing the stack on screen with the one it replaced. */
 .stack-comparison {
   display: flex;
   flex-direction: column;

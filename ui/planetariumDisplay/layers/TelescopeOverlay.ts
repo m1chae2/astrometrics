@@ -4,6 +4,7 @@
  * screen size when zoomed out, and the camera's field outline once that is the larger of the two.
  */
 
+import { tangentPlaneToSky } from '../../common/fitsViewer/wcs';
 import { PlanetariumOverlay, ProjectionContext } from './overlayTypes';
 import { pixelsPerDegree } from '../utils/projectionMath';
 
@@ -73,9 +74,8 @@ export class TelescopeOverlay implements PlanetariumOverlay {
     center: { ra: number; dec: number }, widthDeg: number, heightDeg: number,
   ): void {
     const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => {
-      const dec = center.dec + (y * heightDeg) / 2;
-      const stretch = Math.max(0.05, Math.cos((dec * Math.PI) / 180));
-      return projectionContext.projectCoords(center.ra + (x * widthDeg) / 2 / stretch, dec);
+      const corner = tangentPlaneToSky(center.ra, center.dec, (x * widthDeg) / 2, (y * heightDeg) / 2);
+      return projectionContext.projectCoords(corner.raDegrees, corner.decDegrees);
     });
     context.beginPath();
     corners.forEach((corner, index) => {

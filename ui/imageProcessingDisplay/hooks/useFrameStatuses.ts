@@ -1,6 +1,6 @@
 /**
  * @file useFrameStatuses.ts
- * @description Reads each frame's status for the selected target (included, flagged, not stacked yet,
+ * @description Reads each frame's status for the selected target (included, not stacked yet or
  * set aside), including the frames set aside, as the backend decides it. The answer is kept for each
  * target (see `targetReadQueryPolicy.ts`), so showing the display again or going back to a target
  * already opened does not ask the backend again. A change to this target's data, or `reload`, reads
@@ -17,15 +17,15 @@
 import { useCallback, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { qualityQueryKeys } from '../../common/queries/qualityQueryKeys';
-import type { FrameStatusReport } from '../../common/types/backendTypes';
-import { buildFrameStatusLookup, type FrameStatusInfo } from '../utils/frameStatus';
+import type { FrameStatusReport, LiveFrameChecks } from '../../common/types/backendTypes';
+import { buildFrameStatusLookup, type FrameStatusInfo } from '../../common/utils/frameStatus';
 import { frameStatusesQuery } from './targetReadQueryPolicy';
 import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 
 /** What {@link useFrameStatuses} gives back. */
 export interface FrameStatuses {
     /** The raw per-frame statuses from the backend, or `null` until read. */
-    report: FrameStatusReport | null;
+    report: (FrameStatusReport & LiveFrameChecks) | null;
     /** Each frame's status by file path. */
     statuses: Map<string, FrameStatusInfo>;
     /** Reads again, for example after a frame is put back. */

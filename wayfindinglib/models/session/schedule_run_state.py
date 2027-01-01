@@ -2,8 +2,9 @@
 
 Description: `ScheduleRun` (`observation.execution.schedule_run`) builds a
 `ScheduleRunState` from the stored schedule: one entry for each observation
-that still has exposures to take. The plan sent to Ekos is made from it. It is
-never stored.
+that still has exposures to take, in the order to send them, and the night's
+own darks still to take. The plan sent to Ekos is made from it. It is never
+stored.
 """
 
 from datetime import datetime
@@ -32,3 +33,7 @@ class ScheduleRunState(BaseModel):
 
     id: str = Field(description="The schedule's id.")
     queue: list[QueuedObservation] = Field(default_factory=list)
+    darks: list[ExposureRequest] = Field(
+        default_factory=list,
+        description="The night's own calibration rows still to take, with the count left.",
+    )

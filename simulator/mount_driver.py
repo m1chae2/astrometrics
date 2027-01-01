@@ -26,6 +26,7 @@ __all__ = [
     "REAL_MOUNT",
     "REAL_MOUNT_DRIVER",
     "connection_settings",
+    "hidden_steps_file",
     "is_wanted",
     "motor_command",
     "motor_port",
@@ -77,6 +78,17 @@ def motor_port(root: Path) -> Path:
     return root / "mount_port"
 
 
+def hidden_steps_file(root: Path) -> Path:
+    """Give the file for motor turns that the step counts do not show.
+
+    Returns
+    -------
+    path : `pathlib.Path`
+        ``<root>/mount_hidden_steps``.
+    """
+    return root / "mount_hidden_steps"
+
+
 def motor_command(root: Path, python: str) -> list[str]:
     """Give the command that plays the motors.
 
@@ -85,7 +97,8 @@ def motor_command(root: Path, python: str) -> list[str]:
     command : `list` [`str`]
         The program and its arguments.
     """
-    return [python, "-m", "simulator.motor_controller", "--link", str(motor_port(root))]
+    command = [python, "-m", "simulator.motor_controller", "--link", str(motor_port(root))]
+    return [*command, "--hidden-steps", str(hidden_steps_file(root))]
 
 
 def prepare(root: Path, program: Path, environ: Mapping[str, str] | None = None) -> str | None:

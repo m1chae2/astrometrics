@@ -67,11 +67,18 @@ LiveGuidingAnswer = Annotated[Any, FromLibrary("wayfinder.observatory.get_status
 SafetyAnswer = Annotated[Any, FromLibrary("wayfinder.observatory.get_status", "safety")]
 """Who is in control of the equipment."""
 
+HorizonZoneAnswer = Annotated[
+    Any, FromLibrary("wayfinder.observatory.equipment.get_settings", "horizon_zones.*")
+]
+"""A blocked part of the sky, such as a tree line."""
+
 BlinkPairAnswer = Annotated[Any, FromLibrary("astrometrics.visualization.get_blink_partner")]
 """A typical frame, and a star to compare."""
 
-FrameStatusesAnswer = Annotated[Any, FromLibrary("astrometrics.targets.frames.get_statuses")]
-"""The state of each frame of a target."""
+FrameStatusesAnswer = Annotated[
+    Any, FromLibrary("astrometrics.targets.frames.get_statuses", also="LiveFrameChecks")
+]
+"""The state of each frame of a target, and what the live check found."""
 
 StarProfileAnswer = Annotated[Any, FromLibrary("astrometrics.visualization.measure_star")]
 """The measured shape of a star."""
@@ -220,6 +227,15 @@ class ImageSelection(TypedDict):
     set_at: str | None
 
 
+class ComputerSetup(TypedDict):
+    """The step of the telescope computer's setup that needs your password."""
+
+    command: str | None
+    """The line to run in a terminal, or null when no step is missing."""
+    can_open_terminal: bool
+    """Whether the app can open a terminal with it on this computer."""
+
+
 class PhoneAccess(TypedDict):
     """What a phone needs to connect."""
 
@@ -231,6 +247,72 @@ class PhoneAccess(TypedDict):
 
 
 # -- Observatory --------------------------------------------------------------
+
+
+class SkylinePlace(TypedDict):
+    """A spot of the sky as the skyline scan names it."""
+
+    azimuth_deg: float
+    height_deg: float
+
+
+class SkylineSpot(SkylinePlace):
+    """A spot the skyline scan has saved."""
+
+    state: Literal["clear", "thin", "blocked", "not_measured"]
+    """``thin`` is sky seen through twigs."""
+    doubtful: bool
+    """The pictures did not agree well enough to be sure."""
+
+
+class SkyCell(SkylinePlace):
+    """What is known of one patch of sky, around the point it names."""
+
+    state: Literal["clear", "thin", "blocked", "unknown", "below_limit"]
+    """``thin`` is sky seen through twigs; ``below_limit`` is sky wholly under
+    the telescope's minimum altitude."""
+    loss: float | None
+    """The share of the light lost, from 0 to 1, or null when not measured."""
+    doubtful: bool
+    """The scan was not sure, or pictures were taken where it saw blocked."""
+    source: Literal["measured", "zone", "below_blocked", "above_clear", "picture", "limit", "none"]
+    """What the state comes from."""
+    assumed: bool
+    """Nobody measured it: a rule or a picture decided the state."""
+
+
+class SkylineMapAnswer(TypedDict):
+    """The sky that trees and houses leave open, and the skyline scan."""
+
+    version: str
+    """Changes when the rest does; empty when there is nothing to draw."""
+    scanning: bool
+    """Whether a scan is writing the map now."""
+    azimuth_step_deg: float
+    """How wide a spot or cell is."""
+    height_step_deg: float
+    """How tall a spot or cell is."""
+    cells: list[SkyCell]
+    """The whole sky above the horizon; empty when there is no skyline."""
+    min_altitude_deg: float
+    """The lowest altitude the telescope points at; 0 with no limit."""
+    spots: list[SkylineSpot]
+    """What the newest scan has saved, spot by spot."""
+    planned: list[SkylinePlace]
+    """Spots a running scan has still to look at."""
+    current: SkylinePlace | None
+    """The spot a running scan is looking at, or null."""
+
+
+class HorizonZonesChange(TypedDict):
+    """What a change of the keep-out zones did."""
+
+    zones: list[HorizonZoneAnswer]
+    """The zones as saved now."""
+    previous: list[HorizonZoneAnswer]
+    """The zones before the change."""
+    backup: str | None
+    """The file that holds the previous zones, or null when there were none."""
 
 
 class UnaskedStop(TypedDict):
@@ -251,7 +333,6 @@ class TelescopeStatus(TypedDict):
     humidity: NotRequired[str | None]
     tracking_status: str
     connection_status: str
-    parked: NotRequired[bool | None]
     track_mode: NotRequired[str | None]
     pier_side: NotRequired[str | None]
     target_name: NotRequired[str | None]
@@ -277,6 +358,10 @@ class TelescopeStatus(TypedDict):
     """The frames being copied and measured now."""
     unasked_stop: NotRequired[UnaskedStop | None]
     """A stop of the tracking that nobody asked for."""
+    connection_note: NotRequired[str | None]
+    """Words to show in place of "Not connected", such as "Connecting"."""
+    guiding_note: NotRequired[str | None]
+    """Words to show where there is no guiding error."""
 
 
 class TelescopeSync(TypedDict):
@@ -488,6 +573,9 @@ class StackingStart(TypedDict):
     job_id: str
     expected_output: str
     log_file: str
+    spectra_job_id: NotRequired[str]
+    """The job of the spectra, when the Luminance is stacked first in
+    ``job_id``."""
 
 
 class CancelProcessingResult(TypedDict):
@@ -552,6 +640,15 @@ class NamingStart(TypedDict):
 
 
 # -- Targets and stars --------------------------------------------------------
+
+
+class SunPlace(TypedDict):
+    """Where the Sun stands against the stars at one moment."""
+
+    at_unix_ms: int
+    ra_deg: float
+    """Right ascension as a catalog gives a star's (J2000), in degrees."""
+    dec_deg: float
 
 
 class ListedTarget(TypedDict):

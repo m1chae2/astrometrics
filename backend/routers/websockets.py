@@ -9,7 +9,6 @@ calls and events are closed to it (`backend.routers.phone_socket`).
 """
 
 import asyncio
-import json
 import logging
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -18,6 +17,7 @@ from backend.container import container
 from backend.routers import phone_socket
 from backend.routers.rpc_socket import serve_rpc_socket
 from backend.services.infrastructure import session_auth
+from backend.services.infrastructure.socket_manager import event_text
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +82,7 @@ async def events_websocket(websocket: WebSocket) -> None:
 
         state = container.astrometrics_service.get_state()
         event = {"type": "UI_EVENT", "action": "system_state_update", "payload": state}
-        await websocket.send_text(json.dumps(event))
+        await websocket.send_text(event_text(event))
     except Exception:
         logger.exception("Failed to send initial system state on websocket connection")
 

@@ -10,9 +10,11 @@ import multiprocessing
 import multiprocessing.synchronize
 import os
 import queue
+import threading
 import time
 from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager
+from typing import Any
 
 from astrometricslib._internal.drivers.siril.core import lock as siril_lock
 from astrometricslib._internal.drivers.siril.core.lock import SIRIL_PROCESS_LOCK_PATH, siril_process_lock
@@ -213,13 +215,16 @@ def test_the_stacking_path_takes_exactly_one_slot() -> None:
     assert acquired == ["acquired", "acquired"]
 
 
-def _fake_slot(delay_seconds: float) -> Callable[..., AbstractContextManager[None]]:
+def _fake_slot(delay_seconds: float, *, held: bool = True) -> Callable[..., AbstractContextManager[None]]:
     """Build a stand-in for `acquire_resource_slot`.
 
     Parameters
     ----------
     delay_seconds : `float`
         Seconds the stand-in blocks before handing over the slot.
+    held : `bool`, optional
+        Whether every slot is held while it blocks. `False` for a computer
+        that is only slow.
 
     Returns
     -------
@@ -228,8 +233,10 @@ def _fake_slot(delay_seconds: float) -> Callable[..., AbstractContextManager[Non
     """
 
     @contextlib.contextmanager
-    def fake_acquire_resource_slot(*args: object, **kwargs: object) -> Generator[None]:
+    def fake_acquire_resource_slot(*args: object, **kwargs: Any) -> Generator[None]:
         """Block for the delay, then hand over the slot."""
+        if held:
+            kwargs["on_wait"]()
         time.sleep(delay_seconds)
         yield
 
@@ -243,6 +250,45 @@ def test_waiting_message_is_silent_when_the_slot_is_free(monkeypatch, caplog) ->
     with caplog.at_level(logging.INFO), siril_process_lock(max_concurrent_runs=1):
         time.sleep(0.4)
     assert "Waiting for a free Siril slot" not in caplog.text
+
+
+def test_waiting_message_is_silent_when_only_the_computer_is_slow(monkeypatch, caplog) -> None:  # ruff: ignore[missing-type-function-argument]
+    """A slow acquisition of a free slot logs no waiting line."""
+    monkeypatch.setattr(siril_lock, "_SIRIL_WAIT_ANNOUNCE_SECONDS", 0.1)
+    monkeypatch.setattr(process_locks, "acquire_resource_slot", _fake_slot(0.4, held=False))
+    with caplog.at_level(logging.INFO), siril_process_lock(max_concurrent_runs=1):
+        pass
+    assert "Waiting for a free Siril slot" not in caplog.text
+
+
+def test_a_held_slot_is_reported_to_the_waiter(monkeypatch, tmp_path) -> None:  # ruff: ignore[missing-type-function-argument]
+    """`on_wait` is called once for a held slot and never for a free one."""
+    monkeypatch.setattr(process_locks, "locks_directory", lambda: str(tmp_path))
+    waits: list[str] = []
+    released = threading.Event()
+
+    def hold() -> None:
+        """Hold the one slot until told to let go."""
+        with process_locks.acquire_resource_slot(None, "test-slot", 1, on_wait=lambda: waits.append("first")):
+            released.wait(timeout=10.0)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    while not process_locks.list_slot_holders("test-slot", 1):
+        time.sleep(0.01)
+
+    def waited() -> None:
+        """Count the wait and let the holder go."""
+        waits.append("second")
+        released.set()
+
+    with process_locks.acquire_resource_slot(
+        None, "test-slot", 1, poll_interval_seconds=0.05, on_wait=waited
+    ):
+        pass
+    holder.join(timeout=10.0)
+
+    assert waits == ["second"]
 
 
 def test_waiting_message_is_logged_when_the_slot_is_blocked(monkeypatch, caplog) -> None:  # ruff: ignore[missing-type-function-argument]

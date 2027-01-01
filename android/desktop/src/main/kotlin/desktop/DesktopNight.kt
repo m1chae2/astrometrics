@@ -62,6 +62,7 @@ fun percentOf(done: Int, all: Int): Int? = if (all > 0) (done * 100.0 / all).rou
  *
  * @property filterName The filter, or null for none.
  * @property secondsLeft How long the row still takes by the clock. 0 when it is done.
+ * @property kind "dark", "flat" or "bias" for a row of calibration frames, or null for one of pictures.
  */
 data class ExposureRow(
     val filterName: String?,
@@ -69,6 +70,7 @@ data class ExposureRow(
     val taken: Int,
     val planned: Int,
     val secondsLeft: Int,
+    val kind: String? = null,
 )
 
 /**
@@ -251,6 +253,9 @@ interface DesktopNight {
     /** Stops taking pictures now, and parks the telescope if [park] is true. */
     fun stop(park: Boolean)
 
+    /** Stops, parks and holds the night's missing darks, which Resume then takes. */
+    fun takeDarks()
+
     /** Takes the observations in this order. One that is not named keeps its place behind them. */
     fun reorder(ids: List<String>)
 }
@@ -289,18 +294,18 @@ private fun readObservation(entry: Observation): ReadObservation {
     val taken = entry.lightFramesTaken.toInt()
     // One that was ended early is done with the pictures it has, and must not claim the others.
     val isDone = entry.status == "complete" || entry.remaining == null
-    val darkSeconds = planRows.filter { it.isOf("dark") }.sumOf { it.count * it.exposureS }
+    val calibrationSeconds = planRows.filterNot { it.isOf("light") }.sumOf { it.count * (it.exposureS ?: 0.0) }
     val observation = PlannedObservation(
         entry.id,
         entry.targetId,
         taken = taken,
         planned = if (isDone) taken else entry.lightFrames.toInt(),
         secondsLeft = if (isDone) 0 else entry.lightLeftS.roundToInt(),
-        // Only pictures of the sky are listed. The darks are taken once, after all targets.
+        // Only pictures of the sky are listed. Calibration frames are taken once, after all targets.
         rows = entry.remaining?.exposures.orEmpty()
             .filterIndexed { index, _ -> planRows.getOrNull(index)?.isOf("light") == true }
             .map(::readRow),
-        exposureSeconds = (entry.plan.exposureS - darkSeconds).roundToInt(),
+        exposureSeconds = (entry.plan.exposureS - calibrationSeconds).roundToInt(),
         expectedStartMillis = instant(entry.expectedStartUtc),
         expectedEndMillis = instant(entry.expectedEndUtc),
         chip = entry.chip?.let { TargetChip(it.code, it.label, it.tone, instant(it.atUtc)) },
@@ -460,18 +465,25 @@ private fun readDarknessLeft(events: List<NightEvent>): DarknessLeft? {
 
 private const val SECONDS_PER_MINUTE = 60
 
-/** What the desktop calls the darks, as the target of a session. */
-private const val DARKS_NAME = "Darks"
+/** What the desktop calls the calibration frames, as the target of a session. */
+private const val DARKS_NAME = "Calibration"
+
+/** The short names the desktop shows for a flat's filter, by the library's names. */
+private val SHORT_FILTER_NAMES = mapOf("Luminance" to "L", "Star Analyzer 200" to "SPEC")
 
 /** The id given to the darks, which are no observation of the plan. */
 private const val DARKS_ID = "darks"
 
-/** The dark frames of the night, merged by the desktop over all targets, or null when there are none. */
+/** The calibration frames of the night, merged by the desktop over all targets, or null when there are none. */
 private fun readDarks(result: ObservationSchedule?): PlannedObservation? {
     val rows = result?.nightDarks.orEmpty().map { row ->
         val planned = row.count.toInt()
         val taken = row.framesTaken.toInt().coerceIn(0, planned)
-        ExposureRow(filterName = null, row.exposureS, taken, planned, ((planned - taken) * row.exposureS).roundToInt())
+        // A bias, and a flat whose exposure is found automatically, name none.
+        val seconds = row.exposureS ?: 0.0
+        val filter = filterName(row.filter)?.let { SHORT_FILTER_NAMES[it] ?: it }
+        val left = ((planned - taken) * seconds).roundToInt()
+        ExposureRow(filter, seconds, taken, planned, left, row.frameType.lowercase())
     }
     if (rows.isEmpty()) return null
     return PlannedObservation(
@@ -484,11 +496,20 @@ private fun readDarks(result: ObservationSchedule?): PlannedObservation? {
     )
 }
 
-/** The darks with those the session has just taken, which the plan counts only later. */
+/** The calibration frames with those the session has just taken, which the plan counts only later. */
 private fun withRunning(darks: PlannedObservation, session: DesktopSession): PlannedObservation {
     val running = session.exposure?.takeIf { session.target == DARKS_NAME } ?: return darks
     val rows = darks.rows.toMutableList()
-    val place = rows.indexOfFirst { it.exposureSeconds == running.exposureSeconds && it.taken < it.planned }
+    // The session names what it takes: "Dark", "Bias" or "Flat L".
+    val words = running.filterName.orEmpty().split(" ", limit = 2)
+    val kind = words[0].lowercase().takeIf { it == "flat" || it == "bias" } ?: "dark"
+    val place = rows.indexOfFirst {
+        it.kind == kind && it.taken < it.planned && when (kind) {
+            "flat" -> it.filterName == words.getOrNull(1)
+            "dark" -> it.exposureSeconds == running.exposureSeconds
+            else -> true
+        }
+    }
     if (place < 0) return darks
     val row = rows[place]
     // The session counts only what it still had to take.

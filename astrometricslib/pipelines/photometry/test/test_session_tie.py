@@ -446,7 +446,9 @@ def _short_night(level: float, position: int, session: TargetSession, points: in
     return state
 
 
-def _merge_short(points: int, shared: int) -> tuple[list[StarRunState], list[SessionTieRecord]]:
+def _merge_short(
+    points: int, shared: int, flatless_session_ids: tuple[str, ...] = ()
+) -> tuple[list[StarRunState], list[SessionTieRecord]]:
     """Merge a night of `points` pictures with a full night.
 
     Returns
@@ -487,8 +489,24 @@ def _merge_short(points: int, shared: int) -> tuple[list[StarRunState], list[Ses
         Target(id="T"),
         session_wcs_map={session.id: object() for session in sessions},
         session_tie_records=records,
+        flatless_session_ids=flatless_session_ids,
     )
     return merged, records
+
+
+def test_a_night_without_flats_is_left_untied_and_out_of_the_joined_series() -> None:
+    """Its raw fluxes stay; its brightness is not compared with the other's."""
+    short_night = _make_session(0).id
+
+    merged, records = _merge_short(points=3, shared=_STAR_COUNT, flatless_session_ids=(short_night,))
+
+    by_session = {record.session_id: record for record in records}
+    assert by_session[short_night].status == "untied"
+    assert by_session[short_night].reason == "the night has no matching flats"
+    assert by_session[_make_session(1).id].status == "reference"
+    star = _merged_by_position(merged, 3)
+    assert np.isfinite(star.curve.flux).all()
+    assert np.isfinite(star.curve.normalized).sum() == len(star.curve) - 3
 
 
 def test_a_night_of_two_pictures_is_tied_and_no_constant_star_steps() -> None:

@@ -41,6 +41,7 @@ from backend.services.infrastructure.settings_service import SettingsService
 from backend.services.infrastructure.sync_service import SyncService
 from backend.services.observatory.alignment_service import AlignmentService
 from backend.services.observatory.cloud_forecast import CloudForecastService
+from backend.services.observatory.computer_setup_service import ComputerSetupService
 from backend.services.observatory.equipment_service import EquipmentService
 from backend.services.observatory.filter_service import FilterService
 from backend.services.observatory.guiding_service import GuidingService
@@ -50,6 +51,7 @@ from backend.services.observatory.mosaic_service import MosaicService
 from backend.services.observatory.observatory_source_service import ObservatorySourceService
 from backend.services.observatory.performance_service import PerformanceService
 from backend.services.observatory.plan_service import PlanService
+from backend.services.observatory.skyline_map_service import SkylineMapService
 from backend.services.observatory.target_imaging_executor import TargetImagingExecutor
 from backend.services.observatory.telescope_service import TelescopeService
 from backend.services.processing.calibration_service import CalibrationService
@@ -58,6 +60,7 @@ from backend.services.processing.ingestion_service import IngestionService
 from backend.services.processing.job_history_service import JobHistoryService
 from backend.services.processing.quality_measurement_service import QualityMeasurementService
 from backend.services.processing.stack_review_service import StackReviewService
+from backend.services.processing.stacking_gain_service import StackingGainService
 
 __all__ = ["SERVICE_CLASSES", "RpcInput", "check_inputs", "describe_inputs", "handler_function"]
 
@@ -68,6 +71,7 @@ SERVICE_CLASSES: dict[str, type] = {
     "app_selection_service": AppSelectionService,
     "calibration_service": CalibrationService,
     "cloud_forecast_service": CloudForecastService,
+    "computer_setup_service": ComputerSetupService,
     "config_service": AppConfiguration,
     "documentation_service": DocumentationService,
     "equipment_service": EquipmentService,
@@ -91,7 +95,9 @@ SERVICE_CLASSES: dict[str, type] = {
     "plan_service": PlanService,
     "quality_measurement_service": QualityMeasurementService,
     "settings_service": SettingsService,
+    "skyline_map_service": SkylineMapService,
     "stack_review_service": StackReviewService,
+    "stacking_gain_service": StackingGainService,
     "stellar_service": StellarService,
     "sync_service": SyncService,
     "target_imaging_executor": TargetImagingExecutor,

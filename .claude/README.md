@@ -2,7 +2,7 @@
 
 This folder sets up Claude Code for this repository. It holds the rules Claude follows, its skills and agents, two hooks (scripts that run by themselves) and its permissions.
 
-Follow the rules for working on the code in [`CLAUDE.md`](CLAUDE.md) and [`AGENTS.md`](AGENTS.md). Run every script with the project's virtual environment, for example `.venv/bin/python script.py`.
+Follow the rules for working on the code in [`CLAUDE.md`](CLAUDE.md). Run every script with the project's virtual environment, for example `.venv/bin/python script.py`.
 
 ## Rules for this folder
 
@@ -14,8 +14,8 @@ Follow the rules for working on the code in [`CLAUDE.md`](CLAUDE.md) and [`AGENT
 
 | Path | What it is |
 | --- | --- |
-| `CLAUDE.md` | Rules for Claude Code |
-| `AGENTS.md` | Rules for any AI assistant. Shared |
+| `CLAUDE.md` | Rules for Claude Code, loaded in every session |
+| `rules/` | Rules for one part of the code. Each loads when a file it names is opened |
 | `settings.json` | Permissions and hooks for everyone |
 | `settings.local.json` | One developer's own permissions. Git ignores it |
 | `launch.json` | How to start the preview of the app's screens and of the documentation site |
@@ -28,7 +28,7 @@ Follow the rules for working on the code in [`CLAUDE.md`](CLAUDE.md) and [`AGENT
 | `skills/change-control-board/` | How to run a change control board review |
 | `workflows/manage_mcp.md` | How to stop and start the MCP servers by hand. Shared |
 | `workflows/verify.md` | How to check and test each part of the repository. Shared |
-| `hooks/guard_destructive.py` | Asks the user before a command that deletes data |
+| `hooks/guard_destructive.py` | Asks the user before a command that deletes data, and refuses a forced push |
 | `hooks/session-start.sh` | Prepares a cloud session |
 
 ## MCP servers

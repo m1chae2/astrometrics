@@ -89,6 +89,7 @@ class StackRun:
     stack_file: str = ""
 
     # Set by the screening step.
+    offered_frames: list[Any] = field(default_factory=list)
     frames_submitted: int = 0
     excluded_frames: list[ExcludedFrame] = field(default_factory=list)
     gate_results: list[GateResult] = field(default_factory=list)

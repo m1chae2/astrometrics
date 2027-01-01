@@ -20,12 +20,8 @@ from typing import Any
 from astrometricslib import FilterType, PlannedExposures, Stack, Target
 from wayfindinglib.shared.frame_observations import FrameObservation
 
-BEST_CASE_TEXT = "This is the best case: it is not known whether the noise still falls with more exposure."
-"""Said beside every forecast number of a stack whose noise floor (the noise
-that stays, however long the exposure) is not known."""
-
 CHECK_CALIBRATION_TEXT = "Check the flats and darks."
-"""The advice for a stack whose noise barely falls with more exposure."""
+"""The advice for a stack past its target because most of its noise stays."""
 
 
 @dataclass(frozen=True)
@@ -41,8 +37,9 @@ class StackFrames:
     usual_exposure_s : `float`
         The frame length that holds most of that exposure, in seconds.
     more_time_helps : `bool` or `None`
-        Whether as much exposure again would cut the noise usefully. ``None``
-        when the noise floor is not known.
+        Whether one more hour would still make faint stars at least 5% clearer
+        (the science library's rule). ``None`` when the noise floor is not
+        known and the hour would help without it.
     frames : `tuple` [`FrameObservation`, ...]
         The stacked frames that were measured.
     """

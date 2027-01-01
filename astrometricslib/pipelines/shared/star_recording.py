@@ -57,6 +57,7 @@ from astrometricslib.pipelines.shared.local_star_names import (
     IAU_SOURCE_NAME,
     SKIFF_SOURCE_NAME,
     apply_local_answer,
+    epoch_of,
     join_sources,
     look_up_local_star,
 )
@@ -233,7 +234,11 @@ def _local_answer_near(stellar_object: Any, folder: str | None) -> tuple[Any, fl
     if position is None:
         return None
     answer = look_up_local_star(
-        position[0], position[1], float(resolve(CATALOG_MATCH_RADIUS_ARCSEC).value), folder
+        position[0],
+        position[1],
+        float(resolve(CATALOG_MATCH_RADIUS_ARCSEC).value),
+        folder,
+        epoch_of(getattr(stellar_object.sky, "obstime", None)),
     )
     return None if answer is None else (answer, answer.separation_arcsec)
 

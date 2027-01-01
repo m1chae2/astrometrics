@@ -1,0 +1,7 @@
+/*
+ * The note field takes the width of the table above it. Its look and its height are TextInput's.
+ */
+.observation-note {
+    display: block;
+    margin-top: var(--space-1);
+}

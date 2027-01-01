@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
+from astrometricslib import CaptureSetting
 from astrometricslib._internal.drivers.calibration_library import (
     BIAS_FRAME_PATHS_KEY,
     CALIBRATION_MATCH_BLOCKING_FLAGS_KEY,
@@ -31,10 +32,12 @@ from astrometricslib._internal.drivers.siril.stacking.script_builders import (
 )
 from astrometricslib._internal.drivers.siril.stacking.staging import FLAT_MASTER_RECIPE, master_recipe
 from astrometricslib.models.test.frame_support import make_frame
+from astrometricslib.pipelines.stacking.calibration_catalog import match_calibration
 
 CAMERA = "ZWO ASI 533MM Pro"
 LIGHT_OFFSET = 0
 FLAT_OFFSET = 10
+MINIMUM_FRAMES = 3
 
 
 def make_library(tmp_path: Path) -> CalibrationLibrary:
@@ -45,7 +48,10 @@ def make_library(tmp_path: Path) -> CalibrationLibrary:
     library : `CalibrationLibrary`
         A library with no frames.
     """
-    app_config = SimpleNamespace(get_library_file_path=lambda name: str(tmp_path / name))
+    app_config = SimpleNamespace(
+        get_library_file_path=lambda name: str(tmp_path / name),
+        get_minimum_calibration_frames=lambda: MINIMUM_FRAMES,
+    )
     return CalibrationLibrary(app_config=app_config)
 
 
@@ -364,3 +370,142 @@ def test_flats_at_another_offset_stay_flagged_when_the_library_has_no_bias(tmp_p
     selection = select_flats(library)
 
     assert len(selection.flags) == 1
+
+
+def add_flats(
+    tmp_path: Path, library: CalibrationLibrary, count: int, offset: int, name: str = "set"
+) -> list[str]:
+    """File `count` Luminance flats taken at one offset.
+
+    Returns
+    -------
+    paths : `list` [`str`]
+        The flats, sorted.
+    """
+    paths = []
+    for index in range(count):
+        path = write_frame(tmp_path / f"flat_{name}_{offset}_{index}.fits", offset, flat_filter="Luminance")
+        library.add_flat_frame(path, telescope="T")
+        paths.append(path)
+    return sorted(paths)
+
+
+def add_biases(tmp_path: Path, library: CalibrationLibrary, *offsets: int) -> None:
+    """File two bias frames at each offset."""
+    for offset in offsets:
+        for index in range(2):
+            library.add_bias_frame(write_frame(tmp_path / f"bias_{offset}_{index}.fits", offset))
+
+
+@pytest.mark.parametrize("own_offset_flats", [1, MINIMUM_FRAMES - 1])
+def test_too_few_flats_give_way_to_a_full_set_with_its_own_bias(
+    tmp_path: Path, own_offset_flats: int
+) -> None:
+    """A lone flat does not beat a master's worth at another offset."""
+    library = make_library(tmp_path)
+    add_biases(tmp_path, library, LIGHT_OFFSET, FLAT_OFFSET)
+    add_flats(tmp_path, library, own_offset_flats, LIGHT_OFFSET)
+    full = add_flats(tmp_path, library, MINIMUM_FRAMES, FLAT_OFFSET)
+
+    selection = select_flats(library)
+
+    assert sorted(selection.frames) == full
+    assert selection.flags == []
+    assert [setting.offset for setting in selection.chosen_settings] == [FLAT_OFFSET]
+    # The restack record asks without a binning, and must list the same files.
+    listed = library.get_flat_frames(
+        telescope="T", camera=CAMERA, filter_type="Luminance", iso="100", offset=LIGHT_OFFSET
+    )
+    assert sorted(listed) == full
+
+
+def test_staging_takes_the_full_set_and_its_bias(tmp_path: Path) -> None:
+    """The stack calibrates the flats with the bias of their own offset."""
+    library = make_library(tmp_path)
+    add_biases(tmp_path, library, LIGHT_OFFSET, FLAT_OFFSET)
+    add_flats(tmp_path, library, 1, LIGHT_OFFSET)
+    full = add_flats(tmp_path, library, MINIMUM_FRAMES, FLAT_OFFSET)
+
+    processor = stage(tmp_path, library)
+
+    assert sorted(staged_targets(processor, "flats")) == sorted(os.path.realpath(path) for path in full)
+    assert len(staged_targets(processor, "flat_biases")) == 2
+    assert processor.last_run_diagnostics["calibration_mismatch_flags"] == []
+
+
+def test_the_match_shown_for_planned_pictures_takes_the_same_flats(tmp_path: Path) -> None:
+    """The planner reads this match, so it asks for no new flats."""
+    library = make_library(tmp_path)
+    add_biases(tmp_path, library, LIGHT_OFFSET, FLAT_OFFSET)
+    add_flats(tmp_path, library, 1, LIGHT_OFFSET)
+    full = add_flats(tmp_path, library, MINIMUM_FRAMES, FLAT_OFFSET)
+    setting = CaptureSetting(
+        camera=CAMERA,
+        telescope="T",
+        filter_name="L",
+        exposure_s=30.0,
+        gain=100,
+        offset=LIGHT_OFFSET,
+        binning=1,
+    )
+
+    (match,) = match_calibration(library, [setting])
+
+    assert (match.flat.count, match.flat.fallbacks, match.flat.problem) == (MINIMUM_FRAMES, [], "")
+    assert sorted(match.flat.files) == full
+
+
+@pytest.mark.parametrize(
+    ("bias_offsets", "other_flats"),
+    [
+        ([LIGHT_OFFSET], MINIMUM_FRAMES),
+        ([LIGHT_OFFSET, FLAT_OFFSET], MINIMUM_FRAMES - 1),
+    ],
+    ids=["no bias at the other offset", "the other set is too small too"],
+)
+def test_too_few_flats_stay_when_no_other_set_can_stand_in(
+    tmp_path: Path, bias_offsets: list[int], other_flats: int
+) -> None:
+    """Without a full set that has its bias, the lone flat is used."""
+    library = make_library(tmp_path)
+    add_biases(tmp_path, library, *bias_offsets)
+    lone = add_flats(tmp_path, library, 1, LIGHT_OFFSET)
+    add_flats(tmp_path, library, other_flats, FLAT_OFFSET)
+
+    selection = select_flats(library)
+
+    assert selection.frames == lone
+    assert selection.flags == []
+
+
+def test_the_only_flats_are_used_however_few(tmp_path: Path) -> None:
+    """The stack is flagged for them; they are not left out."""
+    library = make_library(tmp_path)
+    add_biases(tmp_path, library, LIGHT_OFFSET)
+    lone = add_flats(tmp_path, library, 1, LIGHT_OFFSET)
+
+    assert select_flats(library).frames == lone
+
+
+def test_a_full_set_at_the_lights_offset_is_kept(tmp_path: Path) -> None:
+    """A larger set at another offset does not replace enough flats."""
+    library = make_library(tmp_path)
+    add_biases(tmp_path, library, LIGHT_OFFSET, FLAT_OFFSET)
+    own = add_flats(tmp_path, library, MINIMUM_FRAMES, LIGHT_OFFSET)
+    add_flats(tmp_path, library, MINIMUM_FRAMES + 3, FLAT_OFFSET)
+
+    assert sorted(select_flats(library).frames) == own
+
+
+def test_the_larger_of_two_full_sets_stands_in(tmp_path: Path) -> None:
+    """With two offsets to choose from, the one with more frames serves."""
+    library = make_library(tmp_path)
+    add_biases(tmp_path, library, LIGHT_OFFSET, FLAT_OFFSET, 30)
+    add_flats(tmp_path, library, 1, LIGHT_OFFSET)
+    add_flats(tmp_path, library, MINIMUM_FRAMES, FLAT_OFFSET)
+    larger = add_flats(tmp_path, library, MINIMUM_FRAMES + 1, 30)
+
+    selection = select_flats(library)
+
+    assert sorted(selection.frames) == larger
+    assert selection.flags == []

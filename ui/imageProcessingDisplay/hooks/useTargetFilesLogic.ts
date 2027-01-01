@@ -7,6 +7,7 @@ import { matchesQuery } from '../../common/utils/searchLogic';
 import { FileItem } from '../fileBrowser/FileBrowser';
 import { putBackFrames } from '../../common/services/imaging/frameReviewService';
 import { useFrameStatuses } from './useFrameStatuses';
+import { buildFrameStatusLookup } from '../../common/utils/frameStatus';
 import type { DeleteAnswer, ListedStack } from '../../common/types/backendTypes';
 import { buildOpticOptions, chooseDefaultOptic, filterFilesByCamera, filterFilesByOptic } from '../utils/opticSelection';
 import { chooseDefaultStack } from '../utils/stackChoices';
@@ -49,7 +50,8 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
     const [chosenStackPath, setChosenStackPath] = useState<string | null>(null);
 
     // The optic the user picked: null means "not picked yet, use the default",
-    // and '' means the user chose "All optics".
+    // and '' means the user chose "All optics". The default follows the newest
+    // frame, so it can change when new frames arrive. A picked optic does not.
     const [chosenOptic, setChosenOptic] = useState<string | null>(null);
 
     // The camera picked in the File Browser ('All' shows every camera). It lives
@@ -79,6 +81,7 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
                 camera: f.camera ?? '',
                 gain: f.gain ?? null,
                 exposure_s: f.exposure_s ?? null,
+                offset: f.offset ?? null,
                 filter: f.filter ?? '',
                 date: f.date ?? '',
                 focal_length_mm: f.focal_length_mm ?? null,
@@ -135,12 +138,6 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
     const defaultOptic = useMemo(() => chooseDefaultOptic(allFiles, selectedCamera), [allFiles, selectedCamera]);
     const selectedOptic = chosenOptic ?? defaultOptic;
 
-    const filteredFiles = useMemo(() => {
-        const opticFiles = filterFilesByOptic(filterFilesByCamera(allFiles, selectedCamera), selectedOptic);
-        if (!fileFilterText) return opticFiles;
-        return opticFiles.filter(f => matchesQuery({ ...f, status: frameReview.statuses.get(f.path)?.filterText }, fileFilterText));
-    }, [allFiles, fileFilterText, selectedCamera, selectedOptic, frameReview.statuses]);
-
     // The stack in use: the chosen one, or else the newest stack of the default configuration (the
     // newest stack overall when that configuration has none). A choice that is no longer listed (the
     // stack was remade or removed) falls back to that default.
@@ -148,6 +145,19 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
         () => stacks.find(stack => stack.stacked_image === chosenStackPath) ?? chooseDefaultStack(stacks),
         [chosenStackPath, stacks],
     );
+
+    // Each picture's status as the screen shows it: the stack in use judges the pictures of its own
+    // camera, optic and filter. The File Browser and the frame status timeline both show these.
+    const statuses = useMemo(
+        () => buildFrameStatusLookup(frameReview.report, currentStack?.stacked_image),
+        [frameReview.report, currentStack?.stacked_image],
+    );
+
+    const filteredFiles = useMemo(() => {
+        const opticFiles = filterFilesByOptic(filterFilesByCamera(allFiles, selectedCamera), selectedOptic);
+        if (!fileFilterText) return opticFiles;
+        return opticFiles.filter(f => matchesQuery({ ...f, status: statuses.get(f.path)?.filterText }, fileFilterText));
+    }, [allFiles, fileFilterText, selectedCamera, selectedOptic, statuses]);
 
     // The frames the stacker moved into `_excluded`. They are not part of the target's frames, so
     // they stay out of every stack and delete; the File Browser shows them so none disappears.
@@ -160,6 +170,7 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
                 camera: frame.camera ?? '',
                 gain: null,
                 exposure_s: frame.exposure_s ?? null,
+                offset: frameReview.report?.set_aside_offsets?.[frame.path] ?? null,
                 filter: frame.filter ?? '',
                 date: frame.date ?? '',
             })),
@@ -215,8 +226,8 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
         onCancel: () => setFileDeletion(null),
     };
 
-    // Multi-selection state for batch operations (delete, process, analyze)
-    const [checkedFiles, setCheckedFiles] = useState<Set<string>>(new Set());
+    // The frames ticked for batch actions (delete, stack, check).
+    const [storedTicks, setCheckedFiles] = useState<Set<string>>(new Set());
 
     // Ticked frames belong to one target. Switching targets clears them, so a
     // stack, analysis or delete never acts on frames picked for another target.
@@ -224,20 +235,36 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
         setCheckedFiles(new Set());
     });
 
+    // Delete and Stack must only act on what the File Browser lists, so a frame
+    // hidden by the camera, optic or search loses its tick.
+    const listedPaths = useMemo(() => new Set(filteredFiles.map(file => file.path)), [filteredFiles]);
+    const checkedFiles = useMemo(
+        () => new Set(Array.from(storedTicks).filter(path => listedPaths.has(path))),
+        [storedTicks, listedPaths],
+    );
+    // Drop the hidden ticks for good, while rendering, so they do not come back when
+    // the frame is listed again. An empty file list means the list is still being
+    // read (or could not be read), not that frames were hidden, so the ticks wait.
+    if (shouldFetch && allFiles.length > 0 && checkedFiles.size < storedTicks.size) {
+        setCheckedFiles(checkedFiles);
+    }
+
     const toggleFile = useCallback((path: string | null) => {
         if (!path) return;
-        const newSet = new Set(checkedFiles);
+        const newSet = new Set(storedTicks);
         if (newSet.has(path)) newSet.delete(path);
         else newSet.add(path);
         setCheckedFiles(newSet);
-    }, [checkedFiles]);
+    }, [storedTicks]);
 
     const toggleAllFiles = useCallback((filesToToggle?: FileItem[]) => {
-        const targets = filesToToggle || filteredFiles;
+        // The File Browser also shows set-aside frames. They are not listed here,
+        // so they cannot be ticked.
+        const targets = (filesToToggle || filteredFiles).filter(f => listedPaths.has(f.path));
         if (targets.length === 0) return;
 
-        const allChecked = targets.every(f => checkedFiles.has(f.path));
-        const newSet = new Set(checkedFiles);
+        const allChecked = targets.every(f => storedTicks.has(f.path));
+        const newSet = new Set(storedTicks);
 
         if (allChecked) {
             // Uncheck only those in the current list
@@ -247,7 +274,7 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
             targets.forEach(f => newSet.add(f.path));
         }
         setCheckedFiles(newSet);
-    }, [checkedFiles, filteredFiles]);
+    }, [storedTicks, filteredFiles, listedPaths]);
 
     return {
         allFiles,
@@ -273,7 +300,7 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
         currentStack,
         setChosenStackPath,
         totalExposure,
-        frameStatuses: frameReview.statuses,
+        frameStatuses: statuses,
         frameReport: frameReview.report,
         setAsideFiles,
         putBackFrame,

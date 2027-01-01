@@ -16,7 +16,7 @@ from xml.etree import ElementTree
 
 import pytest
 
-from wayfindinglib.drivers.ekos.dark_files import DarkRow, merge_darks, write_darks
+from wayfindinglib.drivers.ekos.dark_files import CalibrationRow, write_darks
 from wayfindinglib.drivers.ekos.plan_files import (
     RELEASE_NAME,
     PlanExposure,
@@ -110,7 +110,7 @@ def test_keeping_jobs_takes_out_the_others() -> None:
 
 def test_the_dark_files_match_the_golden_files() -> None:
     """The queue, the script, the sequence and the schedule that names them."""
-    rows = merge_darks([DarkRow(60.0, 10), DarkRow(60.0, 20), DarkRow(5.0, 3, gain=100, offset=50)])
+    rows = [CalibrationRow(60.0, 20), CalibrationRow(5.0, 3, gain=100, offset=50)]
     folder = "/home/stellarmate/Pictures/.astrometrics-plans/darks"
     files = write_darks(
         rows,
@@ -125,7 +125,6 @@ def test_the_dark_files_match_the_golden_files() -> None:
         ],
     )
 
-    assert [row.count for row in rows] == [20, 3]
     for name in ("darks.esq", "darks.json", "wait-for-darks.sh", "after-night.json"):
         kept = (GOLDEN / name).read_text(encoding="utf-8")
         assert files[f"{folder}/{name}"].rstrip("\n") == kept.rstrip("\n"), name

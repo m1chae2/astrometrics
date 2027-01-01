@@ -1,7 +1,7 @@
 /**
  * @fileoverview Tests for the status header's telemetry strip used as navigation.
  * The strip opens the Observatory Manager. Inside the Observatory Manager only the
- * Target item is clickable, and it opens Image Processing with that target.
+ * Target item is clickable, and it opens the Observation Manager with that target.
  */
 
 import React from 'react';
@@ -62,17 +62,17 @@ describe('StatusHeader telemetry navigation', () => {
   /** In Image Processing the Target item is part of the strip, not a separate button. */
   it('has no separate Target button outside the Observatory Manager', () => {
     render(<StatusHeader />);
-    expect(screen.queryByRole('button', { name: /in Image Processing/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /in Observation Manager/ })).toBeNull();
   });
 
-  /** In the Observatory Manager the Target item opens Image Processing on that target. */
-  it('opens the target in Image Processing from the Observatory Manager', () => {
+  /** In the Observatory Manager the Target item opens the Observation Manager. */
+  it('opens the Observation Manager from the Observatory Manager', () => {
     selectedMode = 'Observatory Manager';
     render(<StatusHeader />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open M 31 in Image Processing' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open M 31 in Observation Manager' }));
     expect(setSelectedTarget).toHaveBeenCalledWith('M 31');
     expect(setPendingTarget).toHaveBeenCalledWith('M 31');
-    expect(chooseMode).toHaveBeenCalledWith('Image Processing');
+    expect(chooseMode).toHaveBeenCalledWith('Observation Manager');
   });
 
   /** In the Observatory Manager the rest of the strip is not clickable. */
@@ -87,9 +87,9 @@ describe('StatusHeader telemetry navigation', () => {
   it('responds to the Enter key', async () => {
     selectedMode = 'Observatory Manager';
     render(<StatusHeader />);
-    screen.getByRole('button', { name: 'Open M 31 in Image Processing' }).focus();
+    screen.getByRole('button', { name: 'Open M 31 in Observation Manager' }).focus();
     await userEvent.keyboard('{Enter}');
-    expect(chooseMode).toHaveBeenCalledWith('Image Processing');
+    expect(chooseMode).toHaveBeenCalledWith('Observation Manager');
   });
 
   /** Without a known target there is no Target button. */
@@ -97,6 +97,6 @@ describe('StatusHeader telemetry navigation', () => {
     selectedMode = 'Observatory Manager';
     targetName = undefined;
     render(<StatusHeader />);
-    expect(screen.queryByRole('button', { name: /in Image Processing/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /in Observation Manager/ })).toBeNull();
   });
 });

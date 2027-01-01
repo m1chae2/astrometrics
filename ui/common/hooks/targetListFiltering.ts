@@ -216,15 +216,18 @@ export const sortTargets = <T extends TargetListEntry>(
 };
 
 /**
- * Formats a last-imaged time for a list row's subtitle.
+ * Formats a last-imaged time for a list row's subtitle, as the date on this
+ * computer's clock. A picture taken in the evening keeps that evening's date.
  *
  * @param {number | null} timestampSeconds - Seconds since 1970, or null.
  * @return {string | undefined} A short label such as "Imaged 2026-10-02", or undefined.
  */
 export const formatLastImaged = (timestampSeconds: number | null): string | undefined => {
     if (timestampSeconds === null) return undefined;
-    const isoDate = new Date(timestampSeconds * 1000).toISOString().slice(0, 10);
-    return `Imaged ${isoDate}`;
+    const moment = new Date(timestampSeconds * 1000);
+    const month = String(moment.getMonth() + 1).padStart(2, '0');
+    const day = String(moment.getDate()).padStart(2, '0');
+    return `Imaged ${moment.getFullYear()}-${month}-${day}`;
 };
 
 /**

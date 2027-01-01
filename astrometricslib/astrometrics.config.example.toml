@@ -297,11 +297,10 @@ quantum_efficiency = { wavelength_nm = [400.0, 420.0, 440.0, 460.0, 480.0, 500.0
 # the spectrum. Leave it out to use the default of 380.
 # extraction_start_wavelength_nm = "380"
 # CALCULATED -- everything below this line, and only what's below this
-# line, is fitted from a calibration frame by
-# SpectroscopyCalibrationTuner.tune_calibration()
-# (astrometricslib/pipelines/spectroscopy/utilities/calibration_tuner.py)
-# and overwritten on every re-run. Don't hand-edit these; re-run calibration
-# instead. The values below are this camera's own last calibration
+# line, was fitted from the spectra of bright stars.
+# python -m astrometricslib.scripts.calibrate_grating_distance --save
+# measures the distance again and sets where the spectrum starts. Don't
+# hand-edit these; run it instead. The values below are this camera's own last calibration
 # result, kept as a working starting point.
 grating_distance_mm = "16.49"
 dispersion_start_px = "334.4"
@@ -415,8 +414,9 @@ stack_rejection_low_extra_sigma = "0.5"
 # ray hits). One frame keeps its own noise and its cosmic ray hits, and two
 # frames cannot tell a good value from a bad one; three can. A master built
 # from fewer frames is still built, but the stack's
-# "calibration_frame_count" gate fails and says which master was short. The default
-# is 3.
+# "calibration_frame_count" gate fails and says which master was short. Flats
+# fewer than this give way to a set of at least this many taken at another
+# camera offset, when the library has a bias at that offset. The default is 3.
 minimum_calibration_frames = "3"
 # Several exposure lengths in one stack are stacked one length at a time, then
 # put on one brightness scale and combined. The scale is measured on mid-range
@@ -438,6 +438,13 @@ set_aside_bad_frames_enabled = "true"
 # like equally bright white dots. The stack file itself is never changed. Set
 # "false" for the plain stretched picture.
 preview_star_tone_enabled = "true"
+# "true" (the default): the stack preview sharpens the bright parts of nebulas,
+# galaxies and clusters with a nebula. StarNet (set up in Siril) takes the stars out, Siril runs a
+# Richardson-Lucy deconvolution with the stars' shape on the rest, and the
+# result is used only where the signal is strong. The sky, the stars and the
+# stack file are never changed. Stars, planets, comets and globular clusters
+# are never sharpened. Set "false" to leave the picture unsharpened.
+preview_sharpening_enabled = "true"
 # "true" (the default): the stack preview of a colour stack, such as one from
 # the Nikon DSLR, first runs Siril's Remove Green Noise. A colour sensor has
 # twice as many green pixels as red or blue and the night sky glows green, so
@@ -534,9 +541,7 @@ worker_niceness = "10"
 # Max concurrent heavy jobs, system-wide. A target batch runs one target at a
 # time whatever this says. Shared by Siril stacking and
 # photometry/spectroscopy analysis -- both draw on this one pool rather
-# than being tuned separately. See
-# astrometricslib/scripts/benchmark_siril_concurrency.py to measure the
-# best value for this machine.
+# than being tuned separately.
 max_concurrent_jobs = "2"
 
 ["Frontend"]

@@ -17,16 +17,21 @@ coefficient found for each session, in this order:
 
 1. Choose the session's comparison stars with the CCD-only errors, as
    `comparison_ensemble` does.
-2. For each member and frame, compare the member with the weighted mean of
+2. Set aside the frames whose comparison level is an outlier (a cloud, a
+   lost field), with the same rule that later takes them out of the light
+   curves. The rule looks at the levels only, not at the errors, so it does
+   not depend on the term being measured. Fitted on all frames, a few cloudy
+   ones raise ``k`` and with it every error.
+3. For each member and frame, compare the member with the weighted mean of
    the other members. The squared difference minus what the CCD errors
    predict is the excess. Scintillation predicts ``Y_j**2`` times
    ``1 + f``, where ``f`` is the share of it that the other members' own
    scintillation adds to their mean.
-3. A weighted least-squares fit of the excess against that prediction gives
+4. A weighted least-squares fit of the excess against that prediction gives
    ``k**2``. Points beyond 5 standard deviations are dropped first.
-4. ``k`` is kept inside a plausible range. Too few members or frames, or no
+5. ``k`` is kept inside a plausible range. Too few members or frames, or no
    aperture, and ``k`` is the documented fallback factor.
-5. The term is added in quadrature to every point's error. The normal
+6. The term is added in quadrature to every point's error. The normal
    comparison selection and weighting then run on the larger errors. This
    is one pass: the weights used to measure ``k`` are the CCD-only ones, and
    the final selection may differ a little from the one used to measure it.
@@ -43,7 +48,7 @@ estimates. The fallback factor of 1.5 is the factor Osborn et al.
 
 import math
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -60,6 +65,7 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.photometry.processing.comparison_ensemble import (
+    build_ensemble_signal,
     build_flux_table,
     select_comparison_set,
 )
@@ -290,6 +296,9 @@ def fit_scintillation_coefficient(
     ccd_variance = fractional_error**2 + 1.0 / safe_others
     scintillation_shape = young_fraction[None, :] ** 2 * (1.0 + others_weight_squared / safe_others**2)
     usable &= np.isfinite(residual) & np.isfinite(scintillation_shape)
+    # A frame with no prediction is NaN here, and NaN times a zero weight
+    # would still spoil the sums below.
+    scintillation_shape = np.where(usable, scintillation_shape, 0.0)
     # Start from Young's prediction as written (k = 1). Each pass drops the
     # points beyond the clip limit of the current fit, which a cloud or a bad
     # frame would otherwise make the coefficient absorb, and fits again. The
@@ -422,6 +431,7 @@ def build_scintillation_term(
     site_elevation_m: float,
     maximum_comparison_stars: int | None = None,
     listed_variable: Sequence[bool] | None = None,
+    keep_frames: Callable[[np.ndarray], np.ndarray] | None = None,
 ) -> ScintillationTerm:
     """Decide the scintillation term of one session.
 
@@ -449,6 +459,10 @@ def build_scintillation_term(
         The cap on the comparison set, as in `select_comparison_set`.
     listed_variable : `~collections.abc.Sequence` [`bool`], optional
         Whether a catalog lists each star of ``states`` as variable.
+    keep_frames : `~collections.abc.Callable`, optional
+        Takes the comparison stars' level of each frame, in time order, and
+        returns `True` for each frame to fit on. Left out, every frame is
+        used. The term is added to every frame either way.
 
     Returns
     -------
@@ -510,7 +524,16 @@ def build_scintillation_term(
         )
     member_rows = list(selection.member_rows)
     table_young = np.array([young.get(stamp, math.nan) for stamp in table.timestamps], dtype=float)
-    fit = fit_scintillation_coefficient(table.fluxes[member_rows], table.errors[member_rows], table_young)
+    member_fluxes, member_errors = table.fluxes[member_rows], table.errors[member_rows]
+    if keep_frames is not None:
+        every_frame = np.ones(len(table.timestamps), dtype=bool)
+        level = build_ensemble_signal(member_fluxes, member_errors, every_frame).level
+        measured = np.isfinite(member_fluxes).sum(axis=0) >= 2
+        kept = np.zeros(len(table.timestamps), dtype=bool)
+        kept[measured] = keep_frames(level[measured])
+        # A frame with no prediction takes no part in the fit.
+        table_young = np.where(kept, table_young, math.nan)
+    fit = fit_scintillation_coefficient(member_fluxes, member_errors, table_young)
     frame_count = 0 if fit is None else fit.frame_count
     if fit is None or frame_count < minimum_frames:
         return fallback(

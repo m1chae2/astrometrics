@@ -23,8 +23,9 @@ from backend.public_interface import RPC_METHODS
 from backend.rpc_inputs import check_inputs, handler_function
 from backend.services.infrastructure import phone_motion, session_auth
 from backend.services.infrastructure.frontend_log import log_frontend_message
-from backend.services.infrastructure.heavy_lane import run_heavy, user_call
+from backend.services.infrastructure.heavy_lane import run_heavy, run_sky, unless_given_up, user_call
 from backend.services.infrastructure.rpc_timing import RpcTiming
+from backend.services.observatory.session_rules import connects_device
 from backend.services.rpc_protocol import (
     RPCMethodNotFoundError,
     RPCRequest,
@@ -93,6 +94,7 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "telescope:focus_move": ("telescope_service", "focus_move"),
     "telescope:get_focuser_position": ("telescope_service", "get_focuser_position"),
     "telescope:refocus": ("telescope_service", "refocus"),
+    "telescope:warm_camera": ("telescope_service", "warm_camera"),
     "telescope:manual_move": ("telescope_service", "manual_move"),
     "telescope:park": ("target_imaging_executor", "park_telescope"),
     "telescope:set_filter": ("telescope_service", "set_filter"),
@@ -117,8 +119,6 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "telescope:alignment_start": ("alignment_service", "start_alignment"),
     "telescope:alignment_stop": ("alignment_service", "cancel_alignment"),
     "telescope:sync_logs": ("sync_service", "sync_telescope_logs"),
-    # The equipment's limits, with the sky's tracking-risk grid that the
-    # planetarium colors.
     # Equipment set-up and control mode
     "observatory:list_cameras": ("equipment_service", "list_camera_profiles"),
     "observatory:get_equipment_configuration": ("equipment_service", "get_equipment_configuration"),
@@ -127,10 +127,16 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "observatory:set_active_camera": ("equipment_service", "set_active_camera"),
     "observatory:get_active_telescope": ("equipment_service", "get_active_telescope"),
     "observatory:set_active_telescope": ("equipment_service", "set_active_telescope"),
+    "observatory:get_horizon_zones": ("equipment_service", "get_horizon_zones"),
+    "observatory:set_horizon_zones": ("equipment_service", "set_horizon_zones"),
+    "observatory:clear_horizon_zones": ("equipment_service", "clear_horizon_zones"),
+    "observatory:get_skyline_map": ("skyline_map_service", "get_skyline_map"),
     "observatory:safety_status": ("equipment_service", "get_safety_status"),
     "observatory:get_source": ("observatory_source_service", "get_source"),
     "observatory:set_source": ("observatory_source_service", "set_source"),
     "observatory:set_up_simulator": ("observatory_source_service", "set_up_simulator"),
+    "observatory:get_computer_setup": ("computer_setup_service", "get_setup"),
+    "observatory:open_computer_setup": ("computer_setup_service", "open_terminal"),
     "observatory:enter_monitoring_mode": ("equipment_service", "enter_monitoring_mode"),
     "observatory:enter_controller_mode": ("equipment_service", "enter_controller_mode"),
     # Ingestion of new frames
@@ -142,7 +148,6 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "ingestion:reindex": ("ingestion_service", "start_reindex"),
     # Stacking and the job list
     "processing:stack": ("image_processing_service", "stack_target"),
-    "processing:siril_open": ("image_processing_service", "open_siril"),
     "processing:cancel": ("image_processing_service", "cancel_processing_jobs"),
     "processing:status": ("image_processing_service", "get_processing_status"),
     # A short answer about a target's current stack, read from the numbers the
@@ -160,6 +165,9 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # every frame, so the service runs it as a background job. Nothing is
     # stacked, moved, stored or saved.
     "processing:check_stack": ("stack_review_service", "start_stack_check"),
+    # The signal and exposure chart of one stack, from stored numbers. Nothing
+    # is measured or written.
+    "processing:stacking_gain": ("stacking_gain_service", "get_stacking_gain"),
     # The frames the stacker set aside for a target, each with the reason.
     # Nothing is moved, measured or written.
     "quality:set_aside_frames": ("target_service", "get_set_aside_frames"),
@@ -211,6 +219,7 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "planetarium:get_sources": ("stellar_service", "get_sources"),
     "planetarium:get_targets": ("stellar_service", "get_planetarium_targets"),
     "planetarium:get_visibility": ("stellar_service", "get_visibility"),
+    "planetarium:get_sun": ("stellar_service", "get_sun_places"),
     "planetarium:get_observer_location": ("telescope_service", "get_observer_location"),
     "planetarium:get_catalog_sources": ("stellar_service", "get_online_catalog_sources"),
     "planetarium:get_deep_catalog_status": ("stellar_service", "deep_catalog_status"),
@@ -267,6 +276,8 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "sequencer:skip": ("target_imaging_executor", "skip_target"),
     "sequencer:stop": ("target_imaging_executor", "stop_imaging"),
     "sequencer:status": ("target_imaging_executor", "current_state"),
+    "sequencer:take_darks": ("target_imaging_executor", "take_darks"),
+    "sequencer:finish": ("target_imaging_executor", "finish_observation"),
 }
 
 #: Methods that spend seconds of pure Python work on a large library: they
@@ -278,6 +289,8 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
 #: 20261106-205416). These methods therefore share the places of the heavy lane
 #: (`HEAVY_LANE_SLOTS` in `heavy_lane`) and the others run freely. Add a
 #: method here when a trace shows it busy for more than about 100 ms of CPU.
+#: Only reads belong here: one that still waits for its place is skipped when
+#: the app gives up on it (`run_in_lane`).
 HEAVY_METHODS = frozenset({
     "performance:query",
     "performance:get",
@@ -290,7 +303,12 @@ HEAVY_METHODS = frozenset({
     "planetarium:get_sources",
     "planetarium:get_catalog_sources",
     "stars:query_filtered",
+    "processing:stacking_gain",
 })
+
+#: The heavy methods that read the sky map. Together they get one place
+#: (`heavy_lane.run_sky`).
+SKY_METHODS = frozenset({"planetarium:get_sources", "planetarium:get_catalog_sources"})
 
 #: Heavy methods that are light when they name one record: the parameter
 #: that names it. ``target:get`` lists every target when no ``target_id`` is
@@ -340,7 +358,11 @@ async def run_in_lane(method: str, function: Callable[..., Any], *args: Any, **k
     try:
         async with activity:
             if heavy:
-                return await run_heavy(timed, *args, **kwargs)
+                # A write is never skipped, whatever lane it is in.
+                if method not in LIBRARY_WRITE_METHODS and method not in SETTING_WRITE_METHODS:
+                    timed = unless_given_up(timed)
+                run = run_sky if method in SKY_METHODS else run_heavy
+                return await run(timed, *args, **kwargs)
             return await run_in_threadpool(timed, *args, **kwargs)
     finally:
         timing.report()
@@ -501,6 +523,8 @@ SETTING_WRITE_METHODS: frozenset[str] = frozenset({
     "observatory:set_active_camera",
     "observatory:set_active_telescope",
     "observatory:set_source",
+    "observatory:set_horizon_zones",
+    "observatory:clear_horizon_zones",
 })
 
 
@@ -611,6 +635,29 @@ class RpcOutcome:
     rpc_code: int = 0
 
 
+async def _is_reconnect(method: str, params: dict[str, Any]) -> bool:
+    """Say whether a request is the one Connect that a session allows.
+
+    Only for that one write is the device read, in a worker thread.
+
+    Parameters
+    ----------
+    method : `str`
+        The RPC method name.
+    params : `dict` [`str`, `~typing.Any`]
+        The parameters of the call.
+
+    Returns
+    -------
+    is_reconnect : `bool`
+        As `TelescopeService.is_reconnect`.
+    """
+    service = container.telescope_service
+    if service is None or connects_device(method, params) is None:
+        return False
+    return await run_in_threadpool(service.is_reconnect, method, params)
+
+
 async def dispatch_rpc(
     method: str, params: dict[str, Any], encode: Callable[[Any], Any] | None = None
 ) -> RpcOutcome:
@@ -648,9 +695,11 @@ async def dispatch_rpc(
             # Before any check: a stop also ends an arrow held on a phone.
             phone_motion.note_request(method, params)
             _refuse_library_write_if_read_only(method)
-            # While a session runs, only Park and Stop command the equipment.
-            if container.target_imaging_executor is not None:
-                container.target_imaging_executor.refuse_if_locked(method, params)
+            # While a session runs, only Park and Stop command the equipment,
+            # and a device that dropped out may be connected again.
+            executor = container.target_imaging_executor
+            if executor is not None and not await _is_reconnect(method, params):
+                executor.refuse_if_locked(method, params)
             # Before it runs, so that a slow command is already known.
             if container.telescope_service is not None:
                 container.telescope_service.note_request(method, params)

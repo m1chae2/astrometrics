@@ -50,7 +50,6 @@ def fake_backend(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict]]:
             "ra": "12 00 00",
             "trackingStatus": "Parked",
             "pierSide": "WEST",
-            "parked": True,
             "connectionStatus": "Connected",
             "focuserPosition": 29863,
             "guidingHistory": [{"time": 1}],
@@ -104,7 +103,6 @@ def test_telescope_status_includes_the_pier_side_and_drops_the_history(fake_back
     assert answer["trackingStatus"] == "Parked"
     assert answer["focuserPosition"] == 29863
     assert answer["pierSide"] == "WEST"
-    assert answer["parked"] is True
     assert "guidingHistory" not in answer
     assert [method for method, _ in fake_backend] == ["telescope:status"]
 

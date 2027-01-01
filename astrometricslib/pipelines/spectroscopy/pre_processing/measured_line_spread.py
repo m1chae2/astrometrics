@@ -24,7 +24,9 @@ What the profile assumes:
 * The star's image is round, so the blur along the dispersion equals the
   width across it. A trail with tracking errors or coma (a comet-shaped
   blur toward the edge of the field) breaks this, and the profile then
-  understates the blur along the dispersion.
+  understates the blur along the dispersion. So does the astigmatism of the
+  grating, which makes the two differ with focus in either direction (see
+  `spectral_resolution`).
 * The trail-width fit measures the star only. Scattered light and a
   neighbouring star's wing widen the fit and so widen the profile.
 

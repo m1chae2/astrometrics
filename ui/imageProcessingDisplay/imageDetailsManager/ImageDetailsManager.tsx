@@ -18,6 +18,9 @@ const POST_PROCESS_ID = 'post-process';
 /** The id of the Check Frames entry in the Stack Frames menu. */
 const CHECK_FRAMES_ID = 'check-frames';
 
+/** The id of the Compare with the previous stack entry in the Stack Frames menu. */
+const COMPARE_ID = 'compare-stacks';
+
 /** The stages in the Analyze Target menu.  */
 const ANALYSIS_STAGE_MENU: { id: AnalysisStage; label: string; detail: string }[] = [
   { id: 'astrometry', label: 'Astrometry', detail: 'Solve the stack to find where the stars are' },
@@ -43,6 +46,10 @@ export interface ImageDetailsManagerProps {
   onProcess?: () => void;
   /** Gives the file paths the main Stack Frames click would send. Check Frames checks the same frames. */
   framesToStack?: () => string[];
+  /** Compares the stack on screen with the one it replaced; left out when none is kept. */
+  onCompare?: () => void;
+  /** True while a comparison runs, so another is not started. */
+  comparing?: boolean;
   /** Callback to cancel a processing operation. */
   onCancel?: () => void;
   /** Callback to cancel the running analysis; the Cancel shown while analyzing calls it (else `onCancel`). */
@@ -79,8 +86,6 @@ export interface ImageDetailsManagerProps {
   hasMultipleFilters?: boolean;
   /** List of filters currently selected. */
   selectedFilters?: string[];
-  /** Callback to open Siril GUI. */
-  onOpenSiril?: () => void;
   /** Callback to reindex target. */
   onReindex?: () => void;
   /** Called with a stack's path when its remade picture is on display, so the viewer can open it. */
@@ -98,6 +103,8 @@ export const ImageDetailsManager: React.FC<ImageDetailsManagerProps> = ({
   setReloadKey,
   onProcess,
   framesToStack,
+  onCompare,
+  comparing,
   onCancel,
   onCancelAnalysis,
   onAddImages,
@@ -115,7 +122,6 @@ export const ImageDetailsManager: React.FC<ImageDetailsManagerProps> = ({
   onAnalyzeStage,
   isAnalyzing,
   hasMultipleFilters,
-  onOpenSiril,
   onReindex,
   onShowPicture,
 }) => {
@@ -150,14 +156,8 @@ export const ImageDetailsManager: React.FC<ImageDetailsManagerProps> = ({
       label: 'Check Frames',
       disabled: Boolean(checkFramesBlockedReason) || checkFrames.busy || !framesToStack,
     },
+    ...(onCompare ? [{ id: COMPARE_ID, label: 'Compare with the previous stack', disabled: comparing }] : []),
   ];
-
-  /** Helper to trigger Open Siril event. */
-  const handleOpenSiril = (): void => {
-    if (onOpenSiril) {
-      onOpenSiril();
-    }
-  };
 
   // Each menu stage is on or off depending on the stacks.
   const stageAvailability = analysisSelectionInput ? describeStageAvailability(analysisSelectionInput) : null;
@@ -222,6 +222,9 @@ export const ImageDetailsManager: React.FC<ImageDetailsManagerProps> = ({
                   if (entryId === CHECK_FRAMES_ID && !isAnalyzing && !isProcessing && framesToStack) {
                     checkFrames.start(framesToStack());
                   }
+                  if (entryId === COMPARE_ID) {
+                    onCompare?.();
+                  }
                 }}
               />
             )}
@@ -269,11 +272,6 @@ export const ImageDetailsManager: React.FC<ImageDetailsManagerProps> = ({
                 Cancel
               </Button>
             )}
-            <Button
-              onClick={handleOpenSiril}
-            >
-              Open Siril
-            </Button>
           </div>
         </div>
       </div>

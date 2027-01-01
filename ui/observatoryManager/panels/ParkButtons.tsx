@@ -9,7 +9,8 @@ import React from 'react';
 import { Button } from '../../common/components/Button';
 
 export interface ParkButtonsProps {
-    isParked: boolean;
+    /** `null` for a mount that says parked but stands elsewhere: neither button is pressed. */
+    isParked: boolean | null;
     /** Parks the mount. Resolve to false (or reject) when it did not happen. */
     onPark: () => Promise<unknown> | void;
     /** Unparks the mount. Resolve to false (or reject) when it did not happen. */
@@ -33,7 +34,7 @@ export const ParkButtons: React.FC<ParkButtonsProps> = ({ isParked, onPark, onUn
                 size="small"
                 fit
                 variant={isParked ? 'primary' : 'secondary'}
-                pressed={isParked}
+                pressed={isParked === true}
                 repeatable
                 disabled={parkDisabled ?? disabled}
                 onClick={() => onPark()}
@@ -44,8 +45,8 @@ export const ParkButtons: React.FC<ParkButtonsProps> = ({ isParked, onPark, onUn
                 id="btn-telescope-unpark"
                 size="small"
                 fit
-                variant={isParked ? 'secondary' : 'primary'}
-                pressed={!isParked}
+                variant={isParked === false ? 'primary' : 'secondary'}
+                pressed={isParked === false}
                 disabled={disabled}
                 onClick={() => onUnpark()}
             >

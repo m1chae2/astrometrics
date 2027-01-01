@@ -32,8 +32,8 @@ The curve is the mean one of Kitt Peak National Observatory, from `noao/lib/oned
 
 Each file has a note that says which frames it was made from. They fit one camera, grating and telescope, and must be made again when any of these changes.
 
-- **Response.** Made from Vega frames of 2026-09-25 with `derive_instrument_response.py`. Two weaknesses are known: the fit still holds a trace of Vega's own lines, and the bending of light by the air was not corrected first. The pipeline uses this file only until the library has its own, better measurement.
-- **Blur.** Fitted to the line depths of three stars. Nothing was measured beyond the red hydrogen line, so the last value is repeated there.
+- **Response.** Made from Vega frames of 2026-09-25 with `derive_instrument_response.py`, last on 2027-01-01 with the 46 Å blur. Two weaknesses are known: the fit still holds a trace of Vega's own lines, and the bending of light by the air was not corrected first. The pipeline uses this file only until the library has its own, better measurement.
+- **Blur.** 46 Å from 4400 Å up and 42 Å at 4200 Å, from the widths of hydrogen emission lines of real stars and of the spectrum trails. An emission line is a little wider than the blur, because it has a width of its own, so the values may be slightly high. Nothing was measured beyond the red hydrogen line, and the same value is used there.
 - **Trail shape.** The average of 40 short Vega frames.
 
 ## Related pages

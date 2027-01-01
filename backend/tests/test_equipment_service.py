@@ -17,7 +17,7 @@ import pytest
 
 from astrometricslib import Camera, ObservatoryConfiguration, Telescope
 from astrometricslib.api.equipment import Equipment
-from astrometricslib.exceptions import InvalidArgumentError
+from astrometricslib.exceptions import ConfigurationError, InvalidArgumentError
 from backend.services.observatory.equipment_service import EquipmentService
 from wayfindinglib._internal.observatory import ObservatoryCapability
 from wayfindinglib.api.observatory import Observatory
@@ -185,3 +185,29 @@ def test_taking_control_shadows_only_what_is_still_handed_over() -> None:
     assert shadow.kwargs == {"capabilities": ["PLATE_SOLVE_ALIGNMENT", "AUTOFOCUS"], "reason": "why"}
     assert (control.args, control.kwargs) == (("control",), {"reason": "why"})
     assert outcome["rejected"] == {"AUTOFOCUS": "no focus model"}
+
+
+def test_the_app_allows_commands_over_a_saved_watch_only_choice() -> None:
+    """A capability that was allowed already is not reported as off."""
+    service, observatory, _ = _service(MONO_REFRACTOR)
+    observatory.get_status.return_value = _policy(MOUNT_CONTROL="AUTHORITATIVE", AUTOFOCUS="AUTHORITATIVE")
+    observatory.safety.set_mode.side_effect = [
+        SafetyModeResult(),
+        SafetyModeResult(rejected={ObservatoryCapability.AUTOFOCUS: "allowed already"}),
+    ]
+
+    outcome = service.enter_controller_mode("why", shadow_first=True)
+
+    assert outcome["rejected"] == {}
+    assert outcome["applied"] == {"AUTOFOCUS": "AUTHORITATIVE"}
+
+
+def test_allowing_commands_that_cannot_be_saved_is_only_a_warning(caplog: pytest.LogCaptureFixture) -> None:
+    """A backend that cannot write the choice still starts."""
+    service, observatory, _ = _service(MONO_REFRACTOR)
+    observatory.get_status.return_value = _policy()
+    observatory.safety.set_mode.side_effect = ConfigurationError("locked")
+
+    service.allow_commands()
+
+    assert "could not be allowed" in caplog.text

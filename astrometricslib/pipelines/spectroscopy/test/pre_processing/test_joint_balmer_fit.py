@@ -3,7 +3,7 @@
 Description: A faint spectrum may show each hydrogen (Balmer) line too weakly
 to pass the significance test alone, yet all of them together fix one shared
 wavelength shift. These tests build synthetic spectra on the camera's real
-wavelength grid (3800 to 10000 A, 11.07 A per sample) and line spread, with
+wavelength grid (3800 to 10000 A, 11.07 A per sample) with a wide blur, with
 dips at the known rest wavelengths plus a known shift. They check that:
 
 * a faint A-star spectrum, where no line reaches the single-line limit, still
@@ -25,7 +25,6 @@ import pytest
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import (
     FWHM_PER_SIGMA,
     ResolutionProfile,
-    load_line_spread_profile,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point import (
     ZERO_POINT_LINES,
@@ -34,7 +33,13 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point
     measure_wavelength_zero_point,
 )
 
-PROFILE = load_line_spread_profile("ZWO ASI 533MM Pro")
+# A wide blur, the camera's stored one until 2027-01-01. Faint dips then
+# cover enough samples for the joint fit to work on. These tests are of the
+# fit, not of the camera.
+PROFILE = ResolutionProfile(
+    np.array([4200.0, 4400.0, 4861.0, 5175.0, 5893.0, 6563.0, 9000.0]),
+    np.array([42.0, 45.0, 102.0, 110.0, 130.0, 148.0, 148.0]),
+)
 WAVELENGTHS = np.arange(3800.0, 10000.0, 11.07)
 LINES = {line.name: line for line in ZERO_POINT_LINES}
 BALMER_NAMES = {line.name for line in ZERO_POINT_LINES if line.is_balmer}

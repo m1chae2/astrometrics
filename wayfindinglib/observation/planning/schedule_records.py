@@ -7,18 +7,25 @@ time as an observation of its own.
 
 * `get_schedule` and `query_schedules` read.
 * `create_schedule` makes the schedule of a night, `update_schedule` changes
-its
-  observations, checklist or night, and `delete_schedule` removes a plan that
-  has not run.
+  its observations, calibration rows, checklist or night, and
+  `delete_schedule` removes a plan that has not run.
+* `move_unfinished_darks` takes the darks and biases that a past night did
+  not finish on to tonight: they belong to the camera's settings, not to a
+  night. Flats stay with their night.
 
 A suggestion that is put into a schedule becomes planned. An observation that
-is taken out stays planned, with no night. A schedule the library suggested
-does not hold its night: making one for that night replaces it, and changing
-it makes it the user's own, with its observations planned. Every change checks
+is taken out stays planned, with no night, with one exception: a suggestion
+that the app chose (Auto schedule, or a suggested schedule), that you have not
+changed and that never ran, is a suggestion again. One you added yourself
+stays planned. A schedule the library suggested does not hold its night:
+making one for that night replaces it, and changing it makes it the user's
+own, with its observations planned. Either way, an observation keeps what the
+library suggested it for. Every change checks
 the revision the caller last read, and is one database transaction. Exposures
 are checked against what the camera can do.
 """
 
+import logging
 import uuid
 from collections.abc import Iterable, Sequence
 from datetime import UTC, date
@@ -29,13 +36,20 @@ from pydantic import ValidationError
 
 from astrometricslib import ObservatoryConfiguration
 from astrometricslib.arguments import Page, TimeInput, check_limit
-from astrometricslib.exceptions import ConfigurationError, ConflictError, InvalidArgumentError, NotFoundError
+from astrometricslib.exceptions import (
+    AstrometricsError,
+    ConfigurationError,
+    ConflictError,
+    InvalidArgumentError,
+    NotFoundError,
+)
 from wayfindinglib.data_access import plan_store
+from wayfindinglib.data_access.telescope_options import available_filters
 from wayfindinglib.drivers.butler import PlanRecords
 from wayfindinglib.models.planning.delete_result import DeleteResult
-from wayfindinglib.models.planning.observation import Observation
+from wayfindinglib.models.planning.observation import ExposureRequest, FrameType, Observation
 from wayfindinglib.models.planning.observation_schedule import ChecklistItem, ObservationSchedule
-from wayfindinglib.models.planning.stored_plan import StoredSchedule
+from wayfindinglib.models.planning.stored_plan import CarriedCalibration, StoredObservation, StoredSchedule
 from wayfindinglib.observation.planning import planning_context
 from wayfindinglib.observation.planning.observation_records import (
     accept_suggestion,
@@ -45,13 +59,17 @@ from wayfindinglib.observation.planning.observation_records import (
 )
 from wayfindinglib.observation.planning.planning_context import (
     PlanningContext,
+    fold_target_id,
     night_text,
     observation_reader,
     refuse_change_of_tonight,
+    session_goes_on,
 )
 from wayfindinglib.observation.planning.schedule_reading import with_night_times
+from wayfindinglib.shared.calibration_matching import same_calibration
 from wayfindinglib.shared.data_versions import one_reading
-from wayfindinglib.shared.observation_reading import current_night
+from wayfindinglib.shared.frame_sharing import TargetFrameReader
+from wayfindinglib.shared.observation_reading import camera_history, current_night
 
 __all__ = [
     "add_checklist_items",
@@ -59,11 +77,14 @@ __all__ = [
     "create_schedule",
     "delete_schedule",
     "get_schedule",
+    "move_unfinished_darks",
     "query_schedules",
     "update_schedule",
 ]
 
-UPDATE_FIELDS = ("observations", "checklist", "night")
+logger = logging.getLogger(__name__)
+
+UPDATE_FIELDS = ("observations", "checklist", "night", "calibration")
 """Everything that `update_schedule` changes."""
 
 
@@ -189,7 +210,7 @@ def _read_matching(
 def _check_exposures(
     context: PlanningContext, configuration: ObservatoryConfiguration, observations: Iterable[Observation]
 ) -> None:
-    """Refuse exposures that the camera cannot take.
+    """Refuse the exposures of observations that the camera cannot take.
 
     Parameters
     ----------
@@ -198,14 +219,30 @@ def _check_exposures(
     configuration : `ObservatoryConfiguration`
         The night's equipment.
     observations : `~collections.abc.Iterable` [`Observation`]
-        The observations to check.
+        The observations to check, as `_check_rows` does.
+    """
+    _check_rows(context, configuration, [row for item in observations for row in item.plan.exposures])
+
+
+def _check_rows(
+    context: PlanningContext, configuration: ObservatoryConfiguration, rows: Sequence[ExposureRequest]
+) -> None:
+    """Refuse exposure rows that the camera cannot take.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    configuration : `ObservatoryConfiguration`
+        The night's equipment.
+    rows : `~collections.abc.Sequence` [`ExposureRequest`]
+        The rows to check.
 
     Raises
     ------
     InvalidArgumentError
         If the camera has no such gain, offset, binning or filter.
     """
-    rows = [row for observation in observations for row in observation.plan.exposures]
     if not rows:
         return
     from wayfindinglib.observatory.performance.capture.allowed_capture_values import (
@@ -258,8 +295,130 @@ def _configuration(context: PlanningContext, configuration_id: str) -> Observato
     return configuration
 
 
+def _calibration_rows(
+    context: PlanningContext, configuration_id: str, calibration: Iterable[Any]
+) -> list[ExposureRequest]:
+    """Check a night's own calibration rows and fill in what they leave out.
+
+    A gain or offset left out is the camera's usual one, that of its newest
+    light frame, so that the frames fit the pictures. A binning left out is 1.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    configuration_id : `str`
+        The id of the night's equipment.
+    calibration : `~collections.abc.Iterable`
+        The rows, as `ExposureRequest` or plain values.
+
+    Returns
+    -------
+    rows : `list` [`ExposureRequest`]
+        The rows to store.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If a row is not a dark, flat or bias row with a count above 0, a dark
+        has no exposure, a flat names no filter although there is a filter
+        wheel, or the camera cannot take it.
+    """
+    try:
+        rows = [
+            ExposureRequest.model_validate(item.model_dump() if isinstance(item, ExposureRequest) else item)
+            for item in calibration
+        ]
+    except (ValidationError, TypeError) as error:
+        raise InvalidArgumentError(
+            "A calibration row is not valid.", details={"error": str(error)}
+        ) from error
+    if any(row.frame_type == FrameType.LIGHT for row in rows):
+        raise InvalidArgumentError("Only dark, flat and bias frames can be planned this way.")
+    if not rows:
+        return []
+    is_filterless = any(row.frame_type == FrameType.FLAT and row.filter.name == "NONE" for row in rows)
+    if is_filterless and available_filters(context.butler.library_path, context.config):
+        raise InvalidArgumentError("Name the filter of each flat: the telescope has a filter wheel.")
+    configuration = _configuration(context, configuration_id)
+    gain, offset = None, None
+    if any(row.gain is None or row.offset is None for row in rows):
+        camera = configuration.camera
+        names = (camera.name, *getattr(camera, "aliases", ()))
+        gain, offset, _temperature = camera_history(context.astrometrics, names)
+    filled = [
+        row.model_copy(
+            update={
+                "gain": gain if row.gain is None else row.gain,
+                "offset": offset if row.offset is None else row.offset,
+                "binning": row.binning or 1,
+            }
+        )
+        for row in rows
+    ]
+    _check_rows(context, configuration, filled)
+    return filled
+
+
+def _never_ran(observation: StoredObservation) -> bool:
+    """Say whether nothing of an observation was begun.
+
+    Parameters
+    ----------
+    observation : `StoredObservation`
+        An observation in a schedule.
+
+    Returns
+    -------
+    never_ran : `bool`
+        `False` once the app ran it, it was skipped, or the telescope counted
+        a picture of it. Sending it to the telescope alone does not count.
+    """
+    return (
+        not observation.runs
+        and observation.skipped_at is None
+        and observation.finished_at is None
+        and not any((observation.telescope_rows or {}).values())
+    )
+
+
+def _take_out(records: PlanRecords, left_out: Iterable[StoredObservation]) -> None:
+    """Take observations out of their schedule.
+
+    One that the app chose, that is unchanged (`placed_by_app`) and never ran
+    is a suggestion again. Any other stays planned. All lose their night.
+
+    Parameters
+    ----------
+    records : `PlanRecords`
+        The stored records, changed in place.
+    left_out : `~collections.abc.Iterable` [`StoredObservation`]
+        The observations to take out.
+    """
+    returned: dict[str, str] = {}
+    for observation in left_out:
+        if observation.placed_by_app and _never_ran(observation):
+            observation.state = "suggested"
+            returned[observation.id] = fold_target_id(observation.target_id)
+        observation.placed_by_app = False
+        observation.schedule_id, observation.night, observation.runs = None, None, []
+        observation.skipped_at, observation.telescope_rows, observation.telescope_send = None, None, None
+        observation.finished_at = None
+        observation.revision += 1
+    # A target has one suggestion. The one that comes back takes the place of
+    # any made while it was planned.
+    for key, other in list(records.observations.items()):
+        is_extra = other.state == "suggested" and not other.notes and key not in returned
+        if is_extra and fold_target_id(other.target_id) in returned.values():
+            del records.observations[key]
+
+
 def _set_members(
-    records: PlanRecords, schedule: StoredSchedule, observation_ids: list[str], locked: set[str]
+    records: PlanRecords,
+    schedule: StoredSchedule,
+    observation_ids: list[str],
+    locked: set[str],
+    picked_by_app: set[str],
 ) -> None:
     """Put exactly these observations into a schedule, in this order.
 
@@ -273,6 +432,8 @@ def _set_members(
         The observations.
     locked : `set` [`str`]
         The observations whose plan is fixed, because they have pictures.
+    picked_by_app : `set` [`str`]
+        Those the app chose for this schedule, not you.
 
     Raises
     ------
@@ -288,6 +449,7 @@ def _set_members(
         raise InvalidArgumentError(
             "The same observation is there twice. To take a target again, create another observation of it."
         )
+    left_out = []
     for key in schedule.observation_ids:
         if key in observation_ids or key not in records.observations:
             continue
@@ -300,10 +462,7 @@ def _set_members(
                 "schedule.",
                 details={"observation_id": key},
             )
-        left_out = records.observations[key]
-        left_out.schedule_id, left_out.night, left_out.runs = None, None, []
-        left_out.skipped_at, left_out.telescope_rows, left_out.telescope_send = None, None, None
-        left_out.revision += 1
+        left_out.append(records.observations[key])
     for key in observation_ids:
         stored = records.observations.get(key)
         if stored is None:
@@ -329,6 +488,9 @@ def _set_members(
             stored.revision += 1
             if stored.state != "planned":
                 accept_suggestion(stored)
+                # A note on it is a change of yours.
+                stored.placed_by_app = key in picked_by_app and not stored.notes
+    _take_out(records, left_out)
     schedule.observation_ids = observation_ids
 
 
@@ -394,6 +556,8 @@ def create_schedule(
     night: str | date,
     observations: Sequence[Observation] = (),
     configuration: ObservatoryConfiguration | None = None,
+    *,
+    is_picked_by_app: bool = False,
 ) -> ObservationSchedule:
     """Make the schedule of one night.
 
@@ -407,6 +571,8 @@ def create_schedule(
         The observations, in the order to take them.
     configuration : `ObservatoryConfiguration`, optional
         The equipment. The default one when omitted.
+    is_picked_by_app : `bool`, optional
+        Whether the app chose the observations, not you.
 
     Returns
     -------
@@ -435,7 +601,7 @@ def create_schedule(
         """Add the schedule and claim its observations."""
         _refuse_taken_night(records, stored.night, None)
         records.schedules[stored.id] = stored
-        _set_members(records, stored, wanted, locked)
+        _set_members(records, stored, wanted, locked, set(wanted) if is_picked_by_app else set())
         _drop_suggested(records, stored.night)
 
     plan_store.change(context.butler, add)
@@ -482,7 +648,7 @@ def add_to_tonight(
     schedule = reader.records.schedule_for_night(tonight)
     if schedule is not None and stored.id in schedule.observation_ids:
         return reader.read_schedule(schedule)
-    if is_going:
+    if is_going and planning_context.app_run_is_live(reader.records):
         raise ConflictError("A session is running, so nothing can be added to tonight's schedule.")
     details = {"observation_id": stored.id}
     if stored.state == "dismissed":
@@ -560,9 +726,13 @@ def _set_checklist(schedule: StoredSchedule, checklist: Sequence[ChecklistItem])
 
 
 def update_schedule(
-    context: PlanningContext, schedule: ObservationSchedule, changes: dict[str, Any]
+    context: PlanningContext,
+    schedule: ObservationSchedule,
+    changes: dict[str, Any],
+    *,
+    is_picked_by_app: bool = False,
 ) -> ObservationSchedule:
-    """Change a schedule's observations, checklist or night.
+    """Change a schedule's observations, darks, checklist or night.
 
     Parameters
     ----------
@@ -571,8 +741,10 @@ def update_schedule(
     schedule : `ObservationSchedule`
         The schedule as last read.
     changes : `dict` [`str`, `Any`]
-        New values, by name (see `UPDATE_FIELDS`). ``observations`` and
-        ``checklist`` are the whole new lists.
+        New values, by name (see `UPDATE_FIELDS`). ``observations``,
+        ``calibration`` and ``checklist`` are the whole new lists.
+    is_picked_by_app : `bool`, optional
+        Whether the app chose the new observations, not you.
 
     Returns
     -------
@@ -582,8 +754,8 @@ def update_schedule(
     Raises
     ------
     InvalidArgumentError
-        If nothing or an unknown name is given, or a checklist item is not
-        valid.
+        If nothing or an unknown name is given, or a checklist item or a
+        calibration row is not valid.
     """
     unknown = sorted(set(changes) - set(UPDATE_FIELDS))
     if unknown or not changes:
@@ -601,14 +773,20 @@ def update_schedule(
         new = [item for item in changes["observations"] or () if item.id not in members]
         if new:
             _check_exposures(context, _configuration(context, schedule.configuration_id), new)
+    calibration = []
+    if "calibration" in changes:
+        calibration = _calibration_rows(context, schedule.configuration_id, changes["calibration"] or ())
     # Any change of a suggested schedule accepts it, with its observations.
     changes_members = "observations" in changes or "night" in changes or schedule.status == "suggested"
     locked = _locked_ids(context, [*members, *wanted]) if changes_members else set()
-    if "observations" in changes or "night" in changes:
+    if "observations" in changes or "night" in changes or "calibration" in changes:
         records = context.butler.read_plan()
         tonight = records.schedule_for_night(current_night(planning_context.utc_now()))
         if tonight is not None and tonight.id == schedule.id:
-            refuse_change_of_tonight(context)
+            if "night" in changes or "calibration" in changes:
+                refuse_change_of_tonight(context)
+            else:
+                planning_context.refuse_out_of_order(context, wanted)
 
     def edit(records: PlanRecords) -> StoredSchedule:
         """Apply the changes to the stored schedule.
@@ -622,12 +800,24 @@ def update_schedule(
         if "night" in changes:
             stored.night = night_text(changes["night"])
         _refuse_taken_night(records, stored.night, stored.id)
+        # What a suggested schedule offered is the app's choice too.
+        offered = set(stored.observation_ids) if stored.state == "suggested" else set()
         stored.state = "planned"
         if changes_members:
-            _set_members(records, stored, wanted, locked)
+            _set_members(records, stored, wanted, locked, set(wanted) if is_picked_by_app else offered)
             _drop_suggested(records, stored.night)
         if "checklist" in changes:
             _set_checklist(stored, checklist)
+        if "calibration" in changes:
+            stored.calibration = calibration
+            # A row taken out takes what it carried with it, and changed
+            # rows are counted afresh.
+            stored.carried_calibration = [
+                item
+                for item in stored.carried_calibration
+                if any(same_calibration(item.row, row) for row in calibration)
+            ]
+            stored.calibration_moved_on = None
         stored.revision += 1
         return stored
 
@@ -663,7 +853,7 @@ def _stored(records: PlanRecords, schedule: ObservationSchedule) -> StoredSchedu
 
 
 def delete_schedule(context: PlanningContext, schedule: ObservationSchedule) -> DeleteResult:
-    """Remove a schedule. Its observations stay planned, with no night.
+    """Remove a schedule. Its observations are taken out of it.
 
     Parameters
     ----------
@@ -692,8 +882,162 @@ def delete_schedule(context: PlanningContext, schedule: ObservationSchedule) -> 
         """Take every observation out, then remove the schedule."""
         stored = _stored(records, schedule)
         if stored.state == "planned":
-            _set_members(records, stored, [], locked)
+            _set_members(records, stored, [], locked, set())
         del records.schedules[stored.id]
 
     plan_store.change(context.butler, remove)
     return DeleteResult(items=[schedule.id])
+
+
+def _receive_calibration(
+    records: PlanRecords, night: str, configuration_id: str, carried: Iterable[CarriedCalibration]
+) -> None:
+    """Give a night the darks and biases that earlier nights did not finish.
+
+    A setting it holds already stays one row, with the larger count.
+
+    Parameters
+    ----------
+    records : `PlanRecords`
+        The stored records, changed in place.
+    night : `str`
+        The night that takes them.
+    configuration_id : `str`
+        The equipment of a schedule that has to be made for them.
+    carried : `~collections.abc.Iterable` [`CarriedCalibration`]
+        The rows, each with the frames still missing as its count.
+    """
+    schedule = records.schedule_for_night(night)
+    if schedule is None:
+        schedule = StoredSchedule(
+            id=str(uuid.uuid4()),
+            night=night,
+            configuration_id=configuration_id,
+            created_at=planning_context.utc_now(),
+        )
+        records.schedules[schedule.id] = schedule
+        _drop_suggested(records, night)
+    else:
+        schedule.revision += 1
+    for item in carried:
+        place = next(
+            (index for index, row in enumerate(schedule.calibration) if same_calibration(row, item.row)), None
+        )
+        if place is None:
+            schedule.calibration.append(item.row)
+        else:
+            row = schedule.calibration[place]
+            schedule.calibration[place] = row.model_copy(update={"count": max(row.count, item.row.count)})
+        known = next(
+            (other for other in schedule.carried_calibration if same_calibration(other.row, item.row)), None
+        )
+        if known is None:
+            schedule.carried_calibration.append(item)
+        else:
+            # Both count from the earlier night, and a frame that either kept
+            # is not counted again.
+            known.since_night = min(known.since_night, item.since_night)
+            known.credited = max(known.credited, item.credited)
+
+
+def move_unfinished_darks(context: PlanningContext) -> None:
+    """Move the darks and biases that past nights did not finish on to tonight.
+
+    They belong to the camera's settings, not to a night. A past night keeps
+    what it took, and a row with nothing taken leaves it; the frames still
+    missing join tonight's rows, one for each setting with the larger count.
+    Flats stay with their night, as they were: the camera may be turned, or
+    dust may move, before the next one. Tonight's schedule is made when it has
+    none. Each night is dealt with once, in one transaction for all of them.
+
+    Nothing moves while a session runs or calibration waits, before the
+    telescope's night was looked at, or when the dark or bias frames cannot be
+    listed. Only `suggest` calls it: reading a schedule writes nothing.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    """
+    tonight = current_night(planning_context.utc_now())
+
+    def is_due(schedule: StoredSchedule) -> bool:
+        """Say whether a schedule's calibration is to be dealt with.
+
+        Returns
+        -------
+        is_due : `bool`
+            `True` for a past night of yours with calibration rows, not dealt
+            with yet.
+        """
+        is_past = schedule.state == "planned" and schedule.night < tonight
+        return is_past and bool(schedule.calibration) and schedule.calibration_moved_on is None
+
+    records = context.butler.read_plan()
+    due = sorted(filter(is_due, records.schedules.values()), key=lambda schedule: schedule.night)
+    # A session still works for the night it began on, and only a look at the
+    # telescope can tell that there is none.
+    if not due or not context.session_seen() or session_goes_on(context, records):
+        return
+    frames = TargetFrameReader(context.astrometrics)
+    moving = (FrameType.DARK, FrameType.BIAS)
+    try:
+        for kind in {row.frame_type for schedule in due for row in schedule.calibration}:
+            if kind in moving:
+                frames.list_calibration(kind.value.lower())
+    except (AttributeError, AstrometricsError, OSError) as error:
+        logger.warning("The calibration frames could not be listed, so none moved on to tonight: %s", error)
+        return
+    # Counted outside the transaction, which reads no picture.
+    counted = {
+        schedule.id: (
+            schedule.revision,
+            [
+                frames.own_calibration_taken(schedule, row) if row.frame_type in moving else 0
+                for row in schedule.calibration
+            ],
+        )
+        for schedule in due
+    }
+
+    def move(changing: PlanRecords) -> None:
+        """Close each past night and hand its missing frames to tonight."""
+        for seen in due:
+            stored = changing.schedules.get(seen.id)
+            revision, taken = counted[seen.id]
+            # One changed or dealt with meanwhile is left to the next run.
+            if stored is None or not is_due(stored) or stored.revision != revision:
+                continue
+            carried, left = [], []
+            for row, kept in zip(stored.calibration, taken, strict=True):
+                if row.frame_type not in moving:
+                    left.append(row)
+                    continue
+                if kept:
+                    left.append(row.model_copy(update={"count": kept}))
+                if kept >= row.count:
+                    continue
+                note = next(
+                    (item for item in stored.carried_calibration if same_calibration(item.row, row)), None
+                )
+                carried.append(
+                    CarriedCalibration(
+                        row=row.model_copy(update={"count": row.count - kept}),
+                        since_night=stored.night if note is None else note.since_night,
+                        credited=kept if note is None else note.credited + kept,
+                    )
+                )
+            stored.calibration = left
+            stored.carried_calibration = []
+            stored.calibration_moved_on = sum(item.row.count for item in carried)
+            stored.revision += 1
+            if carried:
+                _receive_calibration(changing, tonight, stored.configuration_id, carried)
+                logger.info(
+                    "%d calibration frames not taken on %s moved on to %s.",
+                    stored.calibration_moved_on,
+                    stored.night,
+                    tonight,
+                )
+
+    plan_store.change(context.butler, move)

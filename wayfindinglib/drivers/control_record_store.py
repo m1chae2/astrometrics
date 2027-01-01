@@ -16,7 +16,8 @@ in wayfindinglib's library folder:
 
 A fourth table, ``night_results``, holds what was worked out for each finished
 night, with a fingerprint of everything it was worked out from (see
-`ControlRecordStore.keep_night_result`).
+`ControlRecordStore.keep_night_result`). A fifth, ``night_health``, holds one
+record per night of how the telescope computer and its power did.
 
 These records are high-volume and are read back by time range, so they
 live in plain SQL tables rather than in the Butler's one-JSON-row-per-record
@@ -32,6 +33,7 @@ earlier) in local time.
 
 from __future__ import annotations
 
+import bisect
 import json
 import logging
 import math
@@ -197,15 +199,26 @@ _SCHEMA = (
         PRIMARY KEY (part, night)
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS night_health (
+        night TEXT PRIMARY KEY,
+        data_json TEXT NOT NULL
+    )
+    """,
 )
 """The tables and indexes the store creates when they are missing."""
 
-_ADDED_COLUMNS = (("alignment_attempts", "source_frame", "TEXT"),)
+_ADDED_COLUMNS = (("alignment_attempts", "source_frame", "TEXT"), ("polar_alignments", "source", "TEXT"))
 """Columns added after a table was first created: (table, column, SQL type).
 
 A database made before a column existed gets it, empty, when the store
 opens. Nothing else in the table changes.
 """
+
+POLAR_FROM_EKOS_ASSISTANT = "ekos_polar_alignment_assistant"
+"""The source of a polar alignment run read from Ekos's log, the only kind
+that is shown. Rows with no source were made from the mount driver's own
+estimate, which is no measurement; they stay in the file and are not read."""
 
 _ALIGNMENT_VALUE_COLUMNS = (
     "session_id",
@@ -548,65 +561,6 @@ class ControlRecordStore:
             if connection is not None:
                 connection.close()
 
-    def remove_repeated_alignment_attempts(self, apply: bool = False) -> dict[str, Any]:
-        """Find, and on request delete, alignment attempts stored twice.
-
-        Rows with the same target and the same time are one attempt: a
-        frame brought into the library twice, or solved twice. The newest
-        row of each group (the latest solve) is kept and the others are
-        removed. Rows of different frames (different ``source_frame``) are
-        never grouped. Nothing is deleted unless ``apply`` is true, so a
-        first call shows what would go.
-
-        Parameters
-        ----------
-        apply : `bool`, optional
-            True to delete the repeated rows. Defaults to False (report only).
-
-        Returns
-        -------
-        report : `dict` [`str`, `Any`]
-            ``groups``: how many attempts were stored more than once.
-            ``repeated_ids``: the ids of the rows that are (or would be)
-            removed. ``removed``: how many rows were deleted (0 unless
-            ``apply``).
-
-        Raises
-        ------
-        StorageError
-            Raised if the database cannot be read or written.
-        """
-        grouping = (
-            "target_name IS a.target_name AND timestamp = a.timestamp AND source_frame IS a.source_frame"
-        )
-        query = (
-            "SELECT a.id FROM alignment_attempts AS a WHERE EXISTS ("
-            f"SELECT 1 FROM alignment_attempts WHERE {grouping} AND id > a.id) ORDER BY a.id"
-        )
-        group_query = (
-            "SELECT COUNT(*) FROM (SELECT 1 FROM alignment_attempts "
-            "GROUP BY target_name, timestamp, source_frame HAVING COUNT(*) > 1)"
-        )
-        connection = None
-        try:
-            connection = self._connect()
-            repeated_ids = [row["id"] for row in connection.execute(query)]
-            groups = connection.execute(group_query).fetchone()[0]
-            removed = 0
-            if apply and repeated_ids:
-                connection.executemany(
-                    "DELETE FROM alignment_attempts WHERE id = ?", [(row_id,) for row_id in repeated_ids]
-                )
-                bump_data_version(connection, "alignment_attempts")
-                connection.commit()
-                removed = len(repeated_ids)
-        except sqlite3.Error as error:
-            raise StorageError(f"Could not check the alignment attempts in {self.db_path}.") from error
-        finally:
-            if connection is not None:
-                connection.close()
-        return {"groups": groups, "repeated_ids": repeated_ids, "removed": removed}
-
     def get_alignment_attempts(
         self, target_name: str | None = None, limit: int = 100
     ) -> list[dict[str, Any]]:
@@ -668,10 +622,14 @@ class ControlRecordStore:
         """Build tracking attempts for the targets imaged during a night.
 
         For each target with frames taken that night, the night's guiding
-        samples near the frames become attempts that carry the guiding
-        drift as the offset. A target imaged without guiding samples gets
-        one zero-offset attempt per frame, so the night view still shows
-        when it was tracked.
+        samples taken on it become attempts that carry the guiding drift as
+        the offset. A sample named for the target is its own. A sample named
+        for another of the targets is that one's. A sample with no name (or a
+        name no target has, for a target with no sample of its own name)
+        belongs to the target when it was taken during one of its visits: a
+        stretch of its frames with no sign of another target in between. A
+        target imaged without guiding samples gets one zero-offset attempt per
+        frame, so the night view still shows when it was tracked.
 
         Parameters
         ----------
@@ -701,9 +659,9 @@ class ControlRecordStore:
                 (session_id, *_night_bounds(str(session_id))),
             )
 
-        attempts: list[dict[str, Any]] = []
+        imaged: list[tuple[Target, list[float]]] = []
         for target in targets:
-            frame_times = [
+            frame_times = sorted(
                 started
                 for started in (
                     frame.capture.started_at.timestamp()
@@ -711,17 +669,37 @@ class ControlRecordStore:
                     if frame.capture.started_at is not None
                 )
                 if every_night or datetime.fromtimestamp(started - 43200).strftime("%Y-%m-%d") == session_id
+            )
+            if frame_times and target.sky is not None:
+                imaged.append((target, frame_times))
+
+        imaged_names = {_target_name_key(target.id) for target, _ in imaged}
+        row_names = [_target_name_key(sample.get("target_name")) for sample in guiding_rows]
+        # Every moment the telescope is known to have been on a target.
+        sightings = sorted(
+            [(time, _target_name_key(target.id)) for target, times in imaged for time in times]
+            + [
+                (sample["timestamp"], name)
+                for sample, name in zip(guiding_rows, row_names, strict=True)
+                if name in imaged_names
             ]
-            if not frame_times:
-                continue
-            if target.sky is None:
-                continue
+        )
+
+        attempts: list[dict[str, Any]] = []
+        for target, frame_times in imaged:
             target_ra_deg, target_dec_deg = float(target.sky.ra.deg), float(target.sky.dec.deg)
-            first, last = min(frame_times), max(frame_times)
+            own_name = _target_name_key(target.id)
+            visits = _visits(frame_times, [time for time, name in sightings if name != own_name])
+            has_own_samples = own_name in row_names
             matched = [
                 sample
-                for sample in guiding_rows
-                if sample.get("target_name") == target.id or first - 60 <= sample["timestamp"] <= last + 60
+                for sample, name in zip(guiding_rows, row_names, strict=True)
+                if name == own_name
+                or (
+                    name not in imaged_names
+                    and not (name and has_own_samples)
+                    and any(first - 60 <= sample["timestamp"] <= last + 60 for first, last in visits)
+                )
             ]
             if matched:
                 for sample in matched:
@@ -891,38 +869,50 @@ class ControlRecordStore:
     def record_polar_alignment(self, data: dict[str, Any]) -> None:
         """Store one polar alignment assistant run.
 
-        A run that cannot be stored is logged and dropped.
+        A run of the same source and time replaces the stored one, so reading
+        a log again keeps one row. A run that cannot be stored is logged and
+        dropped.
 
         Parameters
         ----------
         data : `dict` [`str`, `Any`]
             The run: ``session_id``, ``timestamp``, ``status``,
             ``total_error_arcsec``, ``alt_error_arcsec``,
-            ``az_error_arcsec``, ``pole_ra``, ``pole_dec`` and
-            ``paa_points``.
+            ``az_error_arcsec``, ``pole_ra``, ``pole_dec``, ``paa_points``
+            and ``source``. Only a run of `POLAR_FROM_EKOS_ASSISTANT` is
+            read back.
         """
         points = data.get("paa_points") or []
+        values = (
+            data.get("session_id"),
+            data.get("timestamp", datetime.now().timestamp()),
+            data.get("status", "aligned"),
+            data.get("total_error_arcsec"),
+            data.get("alt_error_arcsec"),
+            data.get("az_error_arcsec"),
+            data.get("pole_ra"),
+            data.get("pole_dec"),
+            json.dumps(points) if points else None,
+            data.get("source"),
+        )
+        columns = (
+            "session_id, timestamp, status, total_error_arcsec, alt_error_arcsec, "
+            "az_error_arcsec, pole_ra, pole_dec, paa_points_json, source"
+        )
         connection = None
         try:
             connection = self._connect()
+            same = "source IS ? AND timestamp = ?"
+            stored = connection.execute(
+                f"SELECT {columns} FROM polar_alignments WHERE {same}",
+                (values[-1], values[1]),
+            ).fetchall()
+            if [tuple(row) for row in stored] == [values]:
+                return
+            connection.execute(f"DELETE FROM polar_alignments WHERE {same}", (values[-1], values[1]))
             connection.execute(
-                """
-                INSERT INTO polar_alignments (
-                    session_id, timestamp, status, total_error_arcsec, alt_error_arcsec,
-                    az_error_arcsec, pole_ra, pole_dec, paa_points_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    data.get("session_id"),
-                    data.get("timestamp", datetime.now().timestamp()),
-                    data.get("status", "aligned"),
-                    data.get("total_error_arcsec"),
-                    data.get("alt_error_arcsec"),
-                    data.get("az_error_arcsec"),
-                    data.get("pole_ra"),
-                    data.get("pole_dec"),
-                    json.dumps(points) if points else None,
-                ),
+                f"INSERT INTO polar_alignments ({columns}) VALUES ({', '.join('?' * len(values))})",
+                values,
             )
             bump_data_version(connection, "polar_alignments")
             connection.commit()
@@ -933,14 +923,17 @@ class ControlRecordStore:
                 connection.close()
 
     def get_polar_alignments(self, session_id: str | None = None, limit: int = 10) -> list[dict[str, Any]]:
-        """Read polar alignment runs, newest first.
+        """Read the runs of Ekos's Polar Alignment Assistant, newest first.
+
+        Rows from another source are not measurements and are left in the
+        file, unread.
 
         Parameters
         ----------
         session_id : `str`, optional
             Only runs of this session.
         limit : `int`, optional
-            Most runs to return. Defaults to 10.
+            Most runs to return. Defaults to 10; below zero means all.
 
         Returns
         -------
@@ -949,10 +942,13 @@ class ControlRecordStore:
             measured points decoded into ``paa_points``.
         """
         rows = self._read(
-            "SELECT * FROM polar_alignments WHERE (? IS NULL OR session_id = ?) "
-            "ORDER BY timestamp DESC LIMIT ?",
-            (session_id, session_id, limit),
+            "SELECT * FROM polar_alignments WHERE (? IS NULL OR session_id = ?) ORDER BY timestamp DESC",
+            (session_id, session_id),
         )
+        # Picked out here: a file that no program could bring up to date yet
+        # has no ``source`` column at all.
+        rows = [row for row in rows if row.get("source") == POLAR_FROM_EKOS_ASSISTANT]
+        rows = rows if limit < 0 else rows[:limit]
         for row in rows:
             try:
                 row["paa_points"] = json.loads(row["paa_points_json"]) if row.get("paa_points_json") else []
@@ -975,6 +971,53 @@ class ControlRecordStore:
             (),
         )
         return rows[0]["newest"] if rows else None
+
+    # -- Health of the telescope computer ----------------------------------
+
+    def record_night_health(self, night: str, data_json: str) -> None:
+        """Store how the telescope computer did in one night.
+
+        The record replaces the night's earlier one. An unchanged record is
+        not written again.
+
+        Parameters
+        ----------
+        night : `str`
+            The observing night.
+        data_json : `str`
+            The record as JSON.
+        """
+        connection = None
+        try:
+            connection = self._connect()
+            stored = connection.execute(
+                "SELECT data_json FROM night_health WHERE night = ?", (night,)
+            ).fetchone()
+            if stored is not None and stored[0] == data_json:
+                return
+            connection.execute(
+                "INSERT OR REPLACE INTO night_health (night, data_json) VALUES (?, ?)", (night, data_json)
+            )
+            bump_data_version(connection, "night_health")
+            connection.commit()
+        except sqlite3.Error, StorageError:
+            logger.exception("Could not store the health record of %s.", night)
+        finally:
+            if connection is not None:
+                connection.close()
+
+    def get_night_health_records(self) -> dict[str, str]:
+        """Read every stored health record.
+
+        Returns
+        -------
+        records : `dict` [`str`, `str`]
+            The JSON of each night that has one.
+        """
+        return {
+            row["night"]: row["data_json"]
+            for row in self._read("SELECT night, data_json FROM night_health", ())
+        }
 
     # -- Data versions -----------------------------------------------------
 
@@ -1251,6 +1294,46 @@ def _guiding_sample_rows(samples: list[dict[str, Any]]) -> list[tuple[Any, ...]]
             sample.get("source") or "unverified",
         ))
     return rows
+
+
+def _target_name_key(name: str | None) -> str:
+    """Reduce a target's name so that its spellings match.
+
+    The mount may write "M31" where the library has "M 31".
+
+    Returns
+    -------
+    key : `str`
+        The name without spaces and underscores, in lower case. Empty for
+        no name.
+    """
+    return "".join((name or "").replace("_", " ").split()).casefold()
+
+
+def _visits(frame_times: list[float], elsewhere: list[float]) -> list[tuple[float, float]]:
+    """Split a target's frames into visits.
+
+    Parameters
+    ----------
+    frame_times : `list` [`float`]
+        When the target's frames began, oldest first. Must not be empty.
+    elsewhere : `list` [`float`]
+        When the telescope was on another target, oldest first.
+
+    Returns
+    -------
+    visits : `list` [`tuple` [`float`, `float`]]
+        The first and last frame time of each visit, oldest first.
+    """
+    visits = [(frame_times[0], frame_times[0])]
+    for time in frame_times[1:]:
+        first, last = visits[-1]
+        next_elsewhere = bisect.bisect_right(elsewhere, last)
+        if next_elsewhere < len(elsewhere) and elsewhere[next_elsewhere] < time:
+            visits.append((time, time))
+        else:
+            visits[-1] = (first, time)
+    return visits
 
 
 def _tracking_attempt(

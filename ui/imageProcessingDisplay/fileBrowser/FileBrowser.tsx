@@ -5,7 +5,7 @@ import { PopoverSelect } from '../../common/components/PopoverSelect';
 import { Button } from '../../common/components/Button';
 import { ConfirmDialog } from '../../common/components/ConfirmDialog';
 import { StatusChip } from '../../common/components/StatusChip';
-import type { FrameStatusInfo } from '../utils/frameStatus';
+import type { FrameStatusInfo } from '../../common/utils/frameStatus';
 import { Checkbox } from '../../common/components/Checkbox';
 import { TextInput } from '../../common/components/TextInput';
 import { buildOpticOptions, filterFilesByCamera } from '../utils/opticSelection';
@@ -19,6 +19,8 @@ export interface FileItem {
     gain: number | null;
     /** The exposure in seconds, or null when it is not known. */
     exposure_s: number | null;
+    /** The camera offset, or null or missing when it is not known. */
+    offset?: number | null;
     filter: string;
     date: string;
     /** Focal length in mm, when the frame header has one. */
@@ -59,7 +61,7 @@ const DEFAULT_STATUS: FrameStatusInfo = {
     restoreNote: '',
 };
 
-type SortField = 'name' | 'camera' | 'exposure_s' | 'gain' | 'date' | 'filter';
+type SortField = 'name' | 'camera' | 'exposure_s' | 'offset' | 'gain' | 'date' | 'filter';
 type SortDirection = 'asc' | 'desc';
 
 /**
@@ -191,7 +193,7 @@ export const FileBrowserToolbar: React.FC<{
                             <li><code>iso {'>'} 800</code> (ISO greater than 800)</li>
                             <li><code>exp {'>='} 30</code> (Exposure &ge; 30s)</li>
                             <li><code>name includes dark</code></li>
-                            <li><code>status:set-aside</code> (also <code>flagged</code>, <code>included</code>, <code>not-stacked</code>)</li>
+                            <li><code>status:set-aside</code> (also <code>included</code>, <code>not-stacked</code>, <code>clouded</code>, <code>stretched</code>)</li>
                             <li><code>(iso {'>'} 100 && exp {'>'} 60)</code></li>
                         </ul>
                         <div className="file-browser__help-close-container">
@@ -294,9 +296,9 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
         // Sort
         if (sortField) {
             result.sort((a, b) => {
-                if (sortField === 'exposure_s' || sortField === 'gain') {
-                    const numberA = a[sortField];
-                    const numberB = b[sortField];
+                if (sortField === 'exposure_s' || sortField === 'offset' || sortField === 'gain') {
+                    const numberA = a[sortField] ?? null;
+                    const numberB = b[sortField] ?? null;
                     if (numberA !== null && numberB !== null) return sortDirection === 'asc' ? numberA - numberB : numberB - numberA;
                     return 0;
                 }
@@ -310,6 +312,9 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
     }, [files, setAsideFiles, frameStatuses, searchTerm, sortField, sortDirection, selectedCamera]);
 
     const isRejected = (path: string) => rejectedFiles.includes(path);
+
+    // The rows with a checkbox that works. "Select all" counts only these.
+    const tickableFiles = sortedFiles.filter(file => statusOf(file.path).kind !== 'set-aside');
 
     const listRef = useRef<HTMLDivElement>(null);
     const rowId = (path: string) => `file-browser-row-${path.replace(/[^A-Za-z0-9_-]/g, '_')}`;
@@ -362,7 +367,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
                             <th className="file-browser__checkbox-cell">
                                 <Checkbox
                                     aria-label="Select all files"
-                                    checked={sortedFiles.length > 0 && sortedFiles.every(f => checkedFiles.has(f.path))}
+                                    checked={tickableFiles.length > 0 && tickableFiles.every(f => checkedFiles.has(f.path))}
                                     onChange={() => onToggleAll(sortedFiles)}
                                 />
                             </th>
@@ -381,13 +386,16 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
                             <th onClick={() => handleSort('exposure_s')} className="file-browser__sortable-header">
                                 Exp (s) {getSortIndicator('exposure_s')}
                             </th>
+                            <th onClick={() => handleSort('offset')} className="file-browser__sortable-header">
+                                Offset {getSortIndicator('offset')}
+                            </th>
                             <th>Status</th>
                         </tr>
                     </thead>
                     <tbody>
                         {sortedFiles.length === 0 && (
                             <tr>
-                                <td colSpan={7} className="no-data">
+                                <td colSpan={8} className="no-data">
                                     <EmptyState message="No files for this target." />
                                 </td>
                             </tr>
@@ -447,6 +455,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
                                     <td>{file.camera}</td>
                                     <td>{file.filter}</td>
                                     <td>{file.exposure_s ?? ''}</td>
+                                    <td>{file.offset ?? ''}</td>
                                     {/* The chip says where the frame stands in the stack; its hover text is the
                                         reason. The variable-star search can also leave a frame out. That says
                                         nothing about stacking, so it is a second chip that names what was unusual. */}

@@ -13,7 +13,7 @@ import '../common/styles/panels.css';
 export interface ControlPanelProps {
     // Pass-through props
     isTracking: boolean;
-    isParked: boolean;
+    isParked: boolean | null;
 
     onStartMove: (direction: string) => void;
     onStopMove: (direction: string) => void;

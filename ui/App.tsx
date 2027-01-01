@@ -16,7 +16,6 @@ import { StatusHeader } from './statusHeader/StatusHeader';
 import { TitleBar } from './titleBar/TitleBar';
 import { TargetProvider, DeferWhileHidden } from './common/context/TargetContext';
 import { HandoffProvider } from './common/context/HandoffContext';
-import { PlanningProvider } from './observationManager/context/PlanningContext';
 import { PlanningTimeProvider } from './common/context/PlanningTimeContext';
 import { CurrentTargetAnnouncer } from './common/components/CurrentTargetAnnouncer';
 import { TargetReadPrefetcher } from './imageProcessingDisplay/hooks/useTargetReadPrefetch';
@@ -551,9 +550,7 @@ export const App: React.FC = () => {
             <TargetProvider>
               <IngestionJobsProvider>
                 <PlanningTimeProvider>
-                  <PlanningProvider>
-                    <AppContent />
-                  </PlanningProvider>
+                  <AppContent />
                 </PlanningTimeProvider>
               </IngestionJobsProvider>
             </TargetProvider>

@@ -64,10 +64,7 @@ def test_the_app_gets_its_own_names() -> None:
     assert (sent["id"], sent["common_name"], sent["object_type"]) == ("M 57", "Ring Nebula", "messier")
     assert (sent["ra"], sent["dec"], sent["position_unverified"]) == ("18 53 35.08", "+33 01 45.03", False)
     assert (sent["simbad_object_type"], sent["major_axis_arcmin"], sent["exposure_s"]) == ("PN", 1.153, 30.0)
-    assert (sent["kind"], sent["kind_link"]["title"]) == (
-        "Planetary nebula",
-        "22.4 Further Evolution of Stars",
-    )
+    assert sent["kind"] == "Planetary nebula"
     known, unknown = sent["stacks"]
     assert (known["telescope"], unknown["telescope"]) == ("Apertura 75Q", "")
     assert (known["configuration_key"], known["camera"], known["focal_length_mm"]) == (
@@ -112,7 +109,7 @@ def test_a_target_with_no_position_sends_empty_texts() -> None:
     sent = target_to_transfer(Target(id="Jupiter"), [])
 
     assert (sent.ra, sent.dec, sent.simbad_object_type, sent.major_axis_arcmin) == ("", "", None, None)
-    assert (sent.kind, sent.kind_link) == (None, None)
+    assert sent.kind is None
 
 
 def test_every_answer_with_a_target_is_the_apps_record() -> None:

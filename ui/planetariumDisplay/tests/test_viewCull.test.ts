@@ -1,22 +1,25 @@
 /**
  * @fileoverview Checks the view cull keeps every star the projection calls visible, drops far
- * ones, and that a deep-zoom draw works out altitude and azimuth only for stars near the view.
+ * ones, and that a deep-zoom draw projects only the stars near the view.
  */
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
 
-const altAzCalls = { count: 0 };
+const projected = { count: 0 };
 const drawnStars: { visible: boolean }[] = [];
 
 vi.mock('../utils/projectionMath', async (importOriginal) => {
   const original = await importOriginal<typeof import('../utils/projectionMath')>();
   return {
     ...original,
-    getAltAz: (...args: Parameters<typeof original.getAltAz>) => {
-      altAzCalls.count += 1;
-      return original.getAltAz(...args);
+    createSkyProjector: (...args: Parameters<typeof original.createSkyProjector>) => {
+      const project = original.createSkyProjector(...args);
+      return (direction: Parameters<typeof project>[0]) => {
+        projected.count += 1;
+        return project(direction);
+      };
     },
   };
 });
@@ -93,7 +96,7 @@ describe('deep-zoom draw', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-06T06:00:00Z'));
     pendingFrame = null;
-    altAzCalls.count = 0;
+    projected.count = 0;
     drawnStars.length = 0;
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
       pendingFrame = callback;
@@ -113,8 +116,8 @@ describe('deep-zoom draw', () => {
     vi.unstubAllGlobals();
   });
 
-  /** With 3000 stars over the sky and a 0.2 degree view, a draw does the alt/az math for only a handful. */
-  it('works out altitude and azimuth only for stars near the view', () => {
+  /** With 3000 stars over the sky and a 0.2 degree view, a draw projects only a handful of them. */
+  it('projects only the stars near the view', () => {
     const now = new Date('2026-11-06T06:00:00Z');
     const center = { ra: calculateLST(now, 0, -110), dec: 40 };
     render(
@@ -133,8 +136,8 @@ describe('deep-zoom draw', () => {
       if (callback) act(() => callback(performance.now()));
     }
     expect(drawnStars.length).toBeGreaterThanOrEqual(3000);
-    // Each draw asks about all 3000 stars. Without the cull that is 3000 alt/az calls per draw.
+    // Each draw asks about all 3000 stars. Without the cull that is 3000 projections per draw.
     const draws = drawnStars.length / 3000;
-    expect(altAzCalls.count / draws).toBeLessThan(100);
+    expect(projected.count / draws).toBeLessThan(100);
   });
 });

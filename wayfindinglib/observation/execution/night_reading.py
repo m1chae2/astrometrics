@@ -35,9 +35,12 @@ if TYPE_CHECKING:
 __all__ = [
     "ALIGN",
     "CAPTURE",
+    "CAPTURE_CAPTURING",
     "CAPTURE_DITHERING",
     "CAPTURE_PAUSED",
     "CAPTURE_PAUSE_PLANNED",
+    "CAPTURE_PROGRESS",
+    "CAPTURE_SUSPENDED",
     "CONNECTED",
     "EKOS",
     "FOCUS",
@@ -70,6 +73,7 @@ __all__ = [
     "look",
     "open_guider",
     "planned_exposure",
+    "reach_guider",
     "read_property",
     "sequence_of",
     "state_of",
@@ -142,10 +146,19 @@ SCHEDULER_SHUTDOWN = 4
 CONNECTED = 2  # the devices
 
 
+CAPTURE_PROGRESS = 1
+
+
+CAPTURE_CAPTURING = 2
+
+
 CAPTURE_PAUSE_PLANNED = 3
 
 
 CAPTURE_PAUSED = 4
+
+
+CAPTURE_SUSPENDED = 5  # waits for the guider, and goes on by itself
 
 
 CAPTURE_DITHERING = 9
@@ -539,15 +552,31 @@ def open_guider(context: ControlContext) -> Any:
         no PHD2 to reach.
     """
     try:
-        if context.night_session.open_guider is not None:
-            return context.night_session.open_guider()
-        if context.is_simulated:
-            return None
-        client = context.phd2_client()
-        return None if client is None else client.open_session(timeout_seconds=3.0)
+        return reach_guider(context)
     except (AstrometricsError, OSError) as error:
         logger.debug("The guider could not be reached: %s", error)
         return None
+
+
+def reach_guider(context: ControlContext) -> Any:
+    """Open a connection to the PHD2 that guides, and say when it fails.
+
+    Returns
+    -------
+    session : `PHD2Session` or `None`
+        `None` with the built-in test telescope or with another guider.
+
+    Notes
+    -----
+    Raises `OSError` if PHD2 does not take the connection, and
+    `AstrometricsError` if the guider cannot be set up.
+    """
+    if context.night_session.open_guider is not None:
+        return context.night_session.open_guider()
+    if context.is_simulated:
+        return None
+    client = context.phd2_client()
+    return None if client is None else client.open_session(timeout_seconds=3.0)
 
 
 def close_watch(context: ControlContext) -> None:
@@ -656,7 +685,9 @@ def state_of(context: ControlContext, state: str, **values: Any) -> NightSession
     memory = context.night_session
     # A mount that did not park matters more than anything else said here.
     closing = memory.closing_failure if state in ("idle", "done") else None
-    values["message"] = context.park_watch.failure(context) or values.get("message") or closing
+    # A night that runs has the mount again: an earlier park does not count.
+    failure = context.park_watch.failure(context) if state in ("idle", "done") else None
+    values["message"] = failure or values.get("message") or closing
     if state != memory.state:
         memory.state = state
         memory.since = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")

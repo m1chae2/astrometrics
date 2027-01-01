@@ -1,6 +1,6 @@
 /**
  * @file test_targetKind.test.tsx
- * @description Checks that the Information panel names the kind of object and links to the textbook.
+ * @description Checks that the Information panel names the kind of object, as a row of its list.
  */
 
 import React from 'react';
@@ -20,25 +20,12 @@ import { TargetDetailsManager } from '../targetDetailsManager/TargetDetailsManag
 describe('The Information panel names the kind of object', () => {
   afterEach(cleanup);
 
-  /** The link names the book's section and opens outside the app. */
-  it('shows the kind and a link to its section', async () => {
-    targetMock.mockResolvedValue({
-      id: 'M 13', stacks: [], kind: 'Globular cluster',
-      kind_link: { title: '22.2 Star Clusters', url: 'https://openstax.org/books/astronomy-2e/pages/22-2-star-clusters' },
-    });
+  /** The kind is a row of its own, with no link beside it. */
+  it('shows the kind', async () => {
+    targetMock.mockResolvedValue({ id: 'M 13', stacks: [], kind: 'Globular cluster' });
     render(<TargetDetailsManager selectedTarget="M 13" />);
     expect(await screen.findByText('Globular cluster')).toBeTruthy();
-    const link = screen.getByRole('link', { name: 'Learn more: Astronomy 2e, 22.2 Star Clusters' });
-    expect(link.getAttribute('href')).toBe('https://openstax.org/books/astronomy-2e/pages/22-2-star-clusters');
-    expect(link.getAttribute('target')).toBe('_blank');
-    expect(link.getAttribute('title')).toBeNull();
-  });
-
-  /** A kind the book does not explain is named without a link. */
-  it('shows a kind without a link', async () => {
-    targetMock.mockResolvedValue({ id: 'Star X', stacks: [], kind: 'Peculiar star', kind_link: null });
-    render(<TargetDetailsManager selectedTarget="Star X" />);
-    expect(await screen.findByText('Peculiar star')).toBeTruthy();
+    expect(screen.getByText('Kind')).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();
   });
 
@@ -47,7 +34,6 @@ describe('The Information panel names the kind of object', () => {
     targetMock.mockResolvedValue({ id: 'Jupiter', ra: '10 50 13.42', dec: '+5 52 29.94', stacks: [] });
     render(<TargetDetailsManager selectedTarget="Jupiter" />);
     await screen.findByText(/10h 50m 13s/);
-    expect(screen.queryByText('Kind:')).toBeNull();
-    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByText('Kind')).toBeNull();
   });
 });

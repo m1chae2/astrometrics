@@ -4,6 +4,8 @@
  * The desktop says what is wrong, and both show it. The phone decides only one thing itself: that
  * it cannot reach the desktop during a session ([ContactWatch]). An alert that
  * is new to the phone gets a notification, and one that has left the desktop's list loses it.
+ * A stop of tracking that the phone already words from the telescope's report
+ * ([knownStop]) gets none, so that it is not told twice.
  */
 package org.astrometrics.remote.service
 
@@ -23,14 +25,25 @@ import org.astrometrics.remote.desktop.MonitorStatus
 private const val GUIDING_LOST = "guiding_lost"
 private const val CONTACT_LOST = "contact_lost"
 
+/** How the id of the desktop's alert for a mount that stopped tracking begins. */
+private const val TRACKING_ALERT_ID = "telescope_warning:tracking:"
+
 /** The kinds that make the phone buzz. Any other is shown in silence. */
 private val buzzingKinds = setOf(GUIDING_LOST, CONTACT_LOST)
 
 /** The phone stays awake for this long after a picture or a guiding sample, which covers a move to the next target. */
 private const val AWAKE_MILLIS = 10 * 60 * 1_000L
 
-/** What to do about the notifications after a report. */
-data class AlertChanges(val toShow: List<DesktopAlert>, val toWithdraw: List<String>)
+/**
+ * What to do about the notifications after a report.
+ *
+ * @property told The ids of new alerts that the phone already tells in its own words.
+ */
+data class AlertChanges(
+    val toShow: List<DesktopAlert>,
+    val toWithdraw: List<String>,
+    val told: List<String> = emptyList(),
+)
 
 /**
  * Compares the alerts shown with those of a report.
@@ -42,7 +55,10 @@ fun alertChanges(shown: Set<String>, status: MonitorStatus): AlertChanges {
     val alerts = status.message?.alerts
     if (status.link != MonitorLink.CONNECTED || alerts == null) return AlertChanges(emptyList(), emptyList())
     val ids = alerts.map { it.id }.toSet()
-    return AlertChanges(alerts.filter { it.id !in shown }, (shown - ids).toList())
+    val isStopWorded = status.message?.telescope?.knownStop?.kind == TRACKING_ENDED
+    val (told, fresh) = alerts.filter { it.id !in shown }
+        .partition { isStopWorded && it.id.startsWith(TRACKING_ALERT_ID) }
+    return AlertChanges(fresh, (shown - ids).toList(), told.map { it.id })
 }
 
 /** Whether an alert should make the phone buzz. */
@@ -84,7 +100,8 @@ class AlertNotices(private val context: Context, private val scope: CoroutineSco
         val changes = alertChanges(shown, status)
         for (alert in changes.toShow) context.showAlert(alert, isBuzzing(alert))
         changes.toWithdraw.forEach(context::withdrawAlert)
-        shown += changes.toShow.map { it.id }
+        // One that the phone told itself is not shown later either.
+        shown += changes.toShow.map { it.id } + changes.told
         shown -= changes.toWithdraw.toSet()
     }
 

@@ -396,19 +396,17 @@ def test_a_line_is_blurred_more_where_the_profile_is_wider() -> None:
     assert red_depth < 0.6 * blue_depth
 
 
-def test_the_stored_line_spread_grows_toward_the_red_and_is_found_by_camera() -> None:
-    """The ASI533 profile is found by name and widens with wavelength."""
+def test_the_stored_line_spread_is_narrow_and_is_found_by_camera() -> None:
+    """The ASI533 profile is found by name and is the measured blur."""
     profile = load_line_spread_profile("zwo asi533mm pro")
     assert profile is not None
-    blue, middle, red = profile.at(np.array([4300.0, 5500.0, 6600.0]))
-    assert blue < middle < red
+    assert profile.at(np.array([4200.0, 5500.0, 6600.0])).tolist() == pytest.approx([42.0, 46.0, 46.0])
     assert load_line_spread_profile("No Such Camera") is None
 
 
 def test_a_wider_blur_at_the_red_lowers_the_deepest_line_allowed_there() -> None:
-    """The deepest reference H-alpha is shallower with the stored profile."""
-    profile = load_line_spread_profile("ZWO ASI 533MM Pro")
-    assert profile is not None
+    """A blur that widens to the red makes the deepest H-alpha shallower."""
+    profile = ResolutionProfile(np.array([4200.0, 6563.0]), np.array([42.0, 148.0]))
     alpha = "Hydrogen Balmer series (H-alpha)"
     flat = deepest_template_depths(49.0)[alpha]
     profiled = deepest_template_depths(49.0, profile)[alpha]

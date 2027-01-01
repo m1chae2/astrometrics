@@ -143,7 +143,6 @@ def test_new_number_callback_reads_get_state() -> None:
             """
             return "CCD_EXPOSURE"
 
-    interface._polar_alignment_lock = threading.Lock()
     interface.newNumber(_NamedProperty(2.0, PyIndi.IPS_BUSY))
     assert interface.status["CAMERA_STATUS"] != "Idle"
 

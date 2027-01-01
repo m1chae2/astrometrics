@@ -8,6 +8,8 @@ functions. They:
   and send the app the running jobs of the shared job list when they change
   (`periodic_telemetry_loop`, `publish_running_jobs`), so a job another
   program started (an AI tool, a console script) shows up at once;
+* connect the devices of a telescope that was just switched on, on a thread of
+  its own (`look_to_connect`);
 * check whether another program holds the library claim, tell the app (a
   status chip, not an error), and take the claim once the holder exits
   (`check_library_claim`);
@@ -110,6 +112,18 @@ def publish_running_jobs() -> None:
         container.job_watch.look()
 
 
+def publish_skyline_map() -> None:
+    """Tell the apps when the skyline scan's map changed."""
+    if container.initialized and container.skyline_map_service is not None:
+        container.skyline_map_service.look()
+
+
+def look_to_connect() -> None:
+    """Connect a telescope that was just switched on (`AutoConnectService`)."""
+    if container.initialized and container.auto_connect_service is not None:
+        container.auto_connect_service.look()
+
+
 def _log_session_failure(read: asyncio.Task) -> None:
     """Log a read of the observing session that failed.
 
@@ -153,6 +167,14 @@ async def periodic_telemetry_loop(on_library_claimed: Callable[[], None] | None 
                 await asyncio.to_thread(publish_running_jobs)
         except Exception:
             logger.exception("Error while reading the running jobs")
+        try:
+            await asyncio.to_thread(publish_skyline_map)
+        except Exception:
+            logger.exception("Error while looking at the skyline map")
+        try:
+            await asyncio.to_thread(look_to_connect)
+        except Exception:
+            logger.exception("Error while looking whether to connect the telescope")
         try:
             telescope_service = container.telescope_service if container.initialized else None
             if (
@@ -284,7 +306,7 @@ def warm_night_performance() -> None:
             # Only the first plan read gets slower.
             logger.debug("The plan was not read at start-up", exc_info=True)
         # Only now, so that the start is not slowed; then as each night begins.
-        container.suggestion_refresh_worker.watch_nights(container.target_imaging_executor.is_session_going)
+        container.suggestion_refresh_worker.watch_nights(container.target_imaging_executor.is_night_unsettled)
 
 
 # Windows job object limit flag: end every process in the job when the last

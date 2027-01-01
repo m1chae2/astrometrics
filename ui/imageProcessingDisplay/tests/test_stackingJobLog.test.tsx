@@ -29,7 +29,6 @@ vi.mock('../../common/services/imaging/processingService', () => ({
         streams.push({ job_id: jobId, push: onChunk, cancel });
         return cancel;
     }),
-    openSiril: vi.fn(),
 }));
 vi.mock('../../common/services/targetService', () => ({ requestFrameStatsGrouped: vi.fn(async () => []) }));
 vi.mock('../../common/utils/emitToast', () => ({ emitToast: vi.fn() }));

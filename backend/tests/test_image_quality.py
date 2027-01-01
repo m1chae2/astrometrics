@@ -22,6 +22,7 @@ def _frame(path: str, exposure_s: float = 60.0, sky: float | None = 6.0, width: 
     """
     return SimpleNamespace(
         path=path,
+        is_spectral=False,
         capture=SimpleNamespace(
             camera=CAMERA, gain=0, offset=10, binning=1, exposure_s=exposure_s, pixel_scale_arcsec=1.9
         ),
@@ -130,6 +131,22 @@ def test_the_values_are_those_of_that_picture(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("parts", "is_light"),
+    [
+        (("darks", "camera", "600.0", "d.fits"), False),
+        (("biases", "b.fits"), False),
+        (("test.fits",), False),
+        (("lights", "M 81", "scope", "new.fits"), True),
+    ],
+)
+def test_only_a_light_frame_can_be_measured(tmp_path: Path, parts: tuple[str, ...], is_light: bool) -> None:
+    """A dark has no stars, so no values will ever come for it."""
+    library = _library(tmp_path, [])
+
+    assert image_quality(library, str(tmp_path.joinpath(*parts))).is_measurable is is_light
+
+
+@pytest.mark.parametrize(
     "parts",
     [("lights", "M 81", "scope", "new.fits"), ("Dark", "d.fits"), ("test.fits",), ("lights", "X", "s", "a")],
 )
@@ -170,3 +187,21 @@ def test_the_word_says_which_value_is_off(tmp_path: Path, verdict: str, off: tup
 
     assert (quality.verdict, quality.drift_px) == (verdict, 12.0)
     assert (quality.star_width_is_off, quality.drift_is_off) == off
+
+
+def test_a_picture_of_spectra_is_described_by_its_spectrum(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The spectrum's own values are given, and none of the stars'."""
+    frame = SimpleNamespace(path="/lights/Navi/a.fits", target_id="Navi", is_spectral=True)
+    monkeypatch.setattr(module, "_frame_record", lambda _astrometrics, _path: frame)
+    check = SimpleNamespace(brightness_percent=81.26, width_px=4.93, drift_px=0.42)
+    astrometrics = SimpleNamespace(
+        targets=SimpleNamespace(get=lambda name: name),
+        processing=SimpleNamespace(spectroscopy=SimpleNamespace(check_frame=lambda _target, _path: check)),
+    )
+
+    quality = image_quality(astrometrics, frame.path)
+
+    assert quality.is_spectral
+    assert (quality.spectrum_brightness_percent, quality.spectrum_brightness_is_off) == (81.3, True)
+    assert (quality.spectrum_width_px, quality.drift_px) == (4.9, 0.4)
+    assert quality.star_width_arcsec is None

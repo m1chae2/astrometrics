@@ -53,7 +53,6 @@ if TYPE_CHECKING:
     from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver
     from wayfindinglib.drivers.interfaces.mount_driver import MountDriver
     from wayfindinglib.drivers.interfaces.remote_transfer_driver import RemoteTransferDriver
-    from wayfindinglib.drivers.interfaces.switch_driver import SwitchDriver
     from wayfindinglib.drivers.interfaces.weather_driver import WeatherDriver
     from wayfindinglib.models.session.correction_config import CorrectionConfig
     from wayfindinglib.models.session.equipment_performance import ObservationPerformance
@@ -249,9 +248,10 @@ class Observatory:
         goes on if the connection drops. KStars has to be open there. The
         call returns once the telescope has accepted the night, with
         ``outcome`` ``"ran"`` and a ``reason`` that says so; follow it with
-        ``get_status(parts=["session"])``. Starting the same plan again does
-        nothing while it runs, and resumes it when it is paused; that answer
-        comes at once and holds no schedule. Targets outside the altitude
+        ``get_status(parts=["session"])``. Starting the same plan again while
+        it runs sends what was changed of it, to go in when the target being
+        taken ends, and resumes it when it is paused; that answer comes at
+        once and holds no schedule. Targets outside the altitude
         limits for the next day, or with no position, are left out and named
         in ``notes``.
 
@@ -304,6 +304,45 @@ class Observatory:
         return start_night(
             self._context, plan, in_daylight=in_daylight, solar_filter_attached=solar_filter_attached
         )
+
+    def take_darks(self, plan: ObservationSchedule) -> ObservationRunResult:
+        """End the night, park, and take only the night's missing calibration.
+
+        The night that runs is ended and the mount parked, at any time of day.
+        Targets stay planned as they were. Then the darks, flats and biases
+        that are missing wait for you, as after a night of calibration alone.
+        With flats, put the light on the telescope and `start` the same plan;
+        for darks and biases, cover the telescope and `start` it. The mount
+        stays parked afterward. When calibration already waits, or none is
+        missing, nothing is changed.
+
+        Owner:
+            wayfindinglib.observation.execution.ekos_session.take_darks
+
+        Parameters
+        ----------
+        plan : `ObservationSchedule`
+            Tonight's schedule.
+
+        Returns
+        -------
+        result : `ObservationRunResult`
+            The job, the outcome (``"skipped"`` when no calibration frame is
+            missing), and the schedule as it is after the call.
+
+        Notes
+        -----
+        Raises `PermissionDeniedError` in monitor mode, before anything is
+        sent; `ConflictError` if KStars is not open on the telescope computer
+        or pictures are being taken by this app; `InvalidArgumentError` if the
+        plan is for another night; `NotFoundError` if it is not stored;
+        `HardwareError` if the night did not end or the mount did not park;
+        and `ExternalServiceError` if it cannot be told whether a night is
+        running.
+        """
+        from wayfindinglib.observation.execution.ekos_session import take_darks
+
+        return take_darks(self._context, plan)
 
     def pause(self) -> None:
         """Hold the night after what is being taken now.
@@ -541,22 +580,6 @@ class Observatory:
     def _enclosure_driver(self, enclosure_driver: EnclosureDriver) -> None:
         """Set the enclosure driver."""
         self._context.enclosure_driver = enclosure_driver
-
-    @property
-    def _switch_driver(self) -> SwitchDriver:
-        """The power switch driver.
-
-        Returns
-        -------
-        switch_driver : `SwitchDriver`
-            The active power switch driver.
-        """
-        return self._context.switch_driver
-
-    @_switch_driver.setter
-    def _switch_driver(self, switch_driver: SwitchDriver) -> None:
-        """Set the power switch driver."""
-        self._context.switch_driver = switch_driver
 
     @property
     def _weather_driver(self) -> WeatherDriver:

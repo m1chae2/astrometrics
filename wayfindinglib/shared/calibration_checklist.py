@@ -150,16 +150,32 @@ _FAULTS: dict[str, tuple[str, str]] = {
 """What each failed check of a stacking run says about its dark and bias
 frames, and what to do. ``value`` is the number the check stored."""
 
+_CHECKS_OF_STACKED_FRAMES = (
+    RAW_FRAME_CLIPPING_CHECK,
+    DARK_ZERO_PIXEL_CHECK,
+    "stacking.gate_dark_light_leak",
+    "stacking.gate_dark_level",
+    "stacking.gate_dark_noise",
+    "stacking.gate_calibration_frame_count",
+)
+"""Checks whose version 2 looks only at the frames that are in the stack.
+Version 1 looked at every frame given to it."""
+
 PINNED_METRIC_VERSIONS = {
     FLAT_NOISE_IN_APERTURE_METRIC: 1,
     EMPTY_APERTURE_NOISE_METRIC: 3,
     FLAT_NOISE_FRACTION_METRIC: 1,
     FLAT_FRAME_COUNT_METRIC: 1,
-    RAW_FRAME_CLIPPING_CHECK: 1,
     **dict.fromkeys(_FAULTS, 1),
+    **dict.fromkeys(_CHECKS_OF_STACKED_FRAMES, 2),
 }
 """The definition version this module was written for, of each row it reads.
-Rows of another version are not used."""
+Rows of another version are not used, except `_STILL_USABLE_VERSIONS`."""
+
+_STILL_USABLE_VERSIONS = dict.fromkeys(_CHECKS_OF_STACKED_FRAMES, 1)
+"""An earlier version whose rows still count. A failure of version 1 is still
+true of the calibration frames, so an older stack keeps its advice until it is
+stacked again."""
 
 _GROUP_STACK = re.compile(r"(?:/groups/|#group-)")
 """Marks the id of a stack that holds one exposure length only."""
@@ -338,7 +354,10 @@ class CalibrationChecklist:
             # value: then the newest row of another stack serves.
             latest: dict[str, QualityMeasurement] = {}
             for row in own:
-                if row.definition_version == PINNED_METRIC_VERSIONS.get(row.metric) and (
+                usable = {PINNED_METRIC_VERSIONS.get(row.metric), _STILL_USABLE_VERSIONS.get(row.metric)} - {
+                    None
+                }
+                if row.definition_version in usable and (
                     row.metric not in latest or row.measured_at > latest[row.metric].measured_at
                 ):
                     latest[row.metric] = row

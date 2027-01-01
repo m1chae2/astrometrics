@@ -52,8 +52,6 @@ def wayfinder(request: pytest.FixtureRequest) -> Wayfinder:
     session.get_device_names.return_value = ["Mount"]
     session.get_device_properties.return_value = {}
     session.drain_external_syncs.return_value = []
-    session.drain_polar_alignment.return_value = None
-    session.get_polar_alignment_status.return_value = {"status": "idle"}
     if request.param == "control":
         wayfinder.observatory.safety.set_mode("shadow")
     wayfinder.observatory.safety.set_mode(request.param, reason="test of the status reads")

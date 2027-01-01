@@ -10,7 +10,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | --- | --- |
 | [`jobs/`](jobs/README.md) | Runs slow work as a job with progress and a log |
 | [`storage/`](storage/README.md) | Opens databases, locks shared things and writes library files safely |
-| `config.py`, `config_schema.py` | Read and save the settings file |
+| `config.py` | Read and save the settings file |
 | `equipment_settings.py`, `observatory_setups.py`, `observatory_site.py` | Read the equipment and the place of the observatory from the settings |
 | `errors.py` | The errors of both libraries. Each one says how it is shown and logged |
 | `arguments.py` | Checks that a call was given sensible values |

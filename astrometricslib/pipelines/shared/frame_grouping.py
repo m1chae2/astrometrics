@@ -181,8 +181,7 @@ def select_frames_for_processing(
         unassignable = frames_missing_focal_length(target, camera_name)
         if unassignable:
             # Never dropped silently: a frame with no FOCALLEN cannot be
-            # grouped, and on this library that is 602 frames. See
-            # scripts/backfill_focal_length.
+            # grouped, and on this library that was 602 frames.
             logger.warning(
                 "[%s] %s frame(s) excluded: no FOCALLEN recorded, so their optic is unknown.",
                 target.id,

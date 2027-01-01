@@ -1,10 +1,16 @@
 """Tests for `backend.lazy_imports`: eager packages and lazy mode start."""
 
+import os
+import subprocess  # ruff: ignore[suspicious-subprocess-import] -- a fresh program is the point
 import sys
+import tomllib
+from pathlib import Path
 
 import pytest
 
 from backend import lazy_imports
+
+REPOSITORY = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize(
@@ -62,3 +68,54 @@ def test_cupy_is_imported_at_once(module_name: str) -> None:
 def test_pandas_is_imported_at_once(module_name: str) -> None:
     """Pandas fails in a job thread when delayed: it stays eager."""
     assert lazy_imports.should_import_lazily("astrometricslib.processing", module_name) is False
+
+
+@pytest.mark.skipif(not lazy_imports.lazy_imports_supported(), reason="this Python has no lazy imports")
+def test_the_backend_and_pandas_load_with_lazy_imports_here() -> None:
+    """The installed packages load the way the running backend loads them.
+
+    A package that pandas picks up when it is present (``pyarrow``) once made
+    the backend fail to start, so this runs a fresh program in the environment
+    of the test run.
+    """
+    code = (
+        "from backend import lazy_imports\n"
+        "assert lazy_imports.enable()\n"
+        "import backend.main_backend\n"
+        "import pandas\n"
+        "pandas.Series(['a']).str.upper()\n"
+    )
+    environment = {**os.environ, "ASTROMETRICS_OFFLINE": "1"}
+    environment.pop("ASTROMETRICS_LAZY_IMPORTS", None)
+    finished = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed arguments
+        [sys.executable, "-c", code],
+        cwd=REPOSITORY,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    assert finished.returncode == 0, finished.stderr[-3000:]
+
+
+def test_no_normal_install_brings_pyarrow() -> None:
+    """``pyarrow`` is no dependency of any kind, and no setup installs it.
+
+    With it in the app's environment, pandas fails to import while lazy
+    imports are on. Only the Gaia catalog download uses it, in an environment
+    of its own (``build/linux/setup_offline_catalogs.sh --gaia``).
+    """
+    project = tomllib.loads((REPOSITORY / "pyproject.toml").read_text(encoding="utf-8"))
+    requirements = list(project["project"]["dependencies"])
+    for table in (project["project"].get("optional-dependencies", {}), project.get("dependency-groups", {})):
+        requirements += [entry for entries in table.values() for entry in entries if isinstance(entry, str)]
+    assert not [entry for entry in requirements if entry.lower().startswith("pyarrow")]
+    lock = tomllib.loads((REPOSITORY / "uv.lock").read_text(encoding="utf-8"))
+    assert "pyarrow" not in {package["name"] for package in lock["package"]}
+    for script in (
+        "build/linux/setup_venv.sh",
+        "build/windows/setup_windows.ps1",
+        "build/windows/build_astrometrics.ps1",
+    ):
+        assert "pyarrow" not in (REPOSITORY / script).read_text(encoding="utf-8"), script

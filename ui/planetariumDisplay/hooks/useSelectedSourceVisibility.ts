@@ -41,7 +41,7 @@ export const useSelectedSourceVisibility = (
 
   useEffect(() => {
     if (!isDisplayActive) return;
-    if (!selectedSource || selectedSource.type === 'alignment') return;
+    if (!selectedSource) return;
     let active = true;
     const controller = new AbortController();
     setVisibilityPendingId(selectedSource.id);

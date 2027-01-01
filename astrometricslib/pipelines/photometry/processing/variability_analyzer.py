@@ -47,7 +47,8 @@ import numpy as np
 from astropy.stats import mad_std, sigma_clip
 from astropy.time import Time
 from scipy.spatial import cKDTree
-from scipy.stats import median_abs_deviation, theilslopes
+from scipy.special import ndtri_exp
+from scipy.stats import chi2, median_abs_deviation, theilslopes
 
 from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
 from astrometricslib._internal.drivers.fits_access import (
@@ -110,6 +111,10 @@ from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import
 from astrometricslib.pipelines.photometry.pre_processing.observation_times import (
     barycentric_julian_dates,
     time_basis_for,
+)
+from astrometricslib.pipelines.photometry.pre_processing.pixel_calibration import (
+    FrameCalibration,
+    calibrate_pixels,
 )
 from astrometricslib.pipelines.photometry.pre_processing.run_frame_measurement import (
     MINIMUM_SIGNAL_TO_NOISE_TO_REFINE_CENTROID,
@@ -322,6 +327,39 @@ def clipped_against_local_trend(levels: np.ndarray, window_frames: int) -> np.nd
     )
 
 
+def _frames_to_keep(levels: np.ndarray) -> np.ndarray:
+    """Find the frames whose comparison level is not a statistical outlier.
+
+    The rule looks only at the levels: a 3-sigma clip about their median,
+    confirmed against the neighboring frames. No flux error enters it, so a
+    night of strong scintillation widens the spread and the limit with it.
+
+    Parameters
+    ----------
+    levels : `numpy.ndarray`
+        The comparison stars' level of each frame, in time order.
+
+    Returns
+    -------
+    keep : `numpy.ndarray`
+        One `bool` per frame, `True` for a frame to keep. Every frame is kept
+        when there are fewer than `MINIMUM_FRAMES_FOR_OUTLIER_REJECTION`.
+    """
+    if len(levels) < resolve(MINIMUM_FRAMES_FOR_OUTLIER_REJECTION).value:
+        return np.ones(len(levels), dtype=bool)
+    # MAD-based robust clipping via astropy.stats.sigma_clip (Hampel 1974):
+    # mad_std is 1.4826 times the median absolute deviation. With more than
+    # half of the levels identical the deviation is zero, and nothing is
+    # clipped.
+    if mad_std(levels) == 0:
+        return np.ones(len(levels), dtype=bool)
+    clipped = sigma_clip(levels, sigma=3.0, maxiters=3, cenfunc="median", stdfunc="mad_std")
+    # A frame that is an outlier against the whole night but not against its
+    # neighbors is part of a slow trend (a drift out of focus, say), and stays.
+    window_frames = int(resolve(OUTLIER_TREND_WINDOW_FRAMES).value)
+    return np.asarray(~clipped.mask | ~clipped_against_local_trend(levels, window_frames), dtype=bool)
+
+
 def flux_mean_and_coefficient_of_variation(curve: WorkingLightCurve) -> tuple[float, float] | None:
     """Measure the mean brightness and the scatter of a star's light curve.
 
@@ -426,7 +464,7 @@ def _compute_star_coefficients_of_variation(states: Sequence[StarRunState]) -> l
 # `output_quality` and the `detectable_amplitude` gate's fallback. It was
 # chosen to flag "roughly the top 3%" of stars, and
 # set slightly low on purpose so a new supernova is not missed. Measured on
-# the library on 2026-10-09 (`scripts/measure_variability_cutoff.py`): it
+# the library on 2026-10-09: it
 # flags 5.2% of stars, 3.8% of the stars the catalogs list as variable and
 # 5.2% of the stars they do not list, and the scatter separates the two no
 # better than chance (AUC 0.46 between stars of similar brightness). The
@@ -591,12 +629,6 @@ def _adaptive_cv_cutoff(cv_list: list[float], mad_multiplier: float) -> Adaptive
     return AdaptiveCVCutoff(cutoff=cutoff, median_cv=median_cv, mad_cv=mad_cv)
 
 
-# The public name of `_adaptive_cv_cutoff`, for code outside this module that
-# needs the same cutoff the pipeline uses (for example the script that checks
-# it against the catalogs).
-adaptive_cv_cutoff = _adaptive_cv_cutoff
-
-
 def flag_variable_stars(
     states: Sequence[StarRunState], sigma_threshold: float
 ) -> tuple[list[StarRunState], FieldAssessment]:
@@ -729,15 +761,14 @@ MINIMUM_POINTS_PER_SESSION_FOR_LONG_TERM_SEARCH = TunedParameter(
     register_entry="PHO-D18",
 )
 
-# How many times its expected error the difference between the brightest and
-# faintest session medians must be before the star is flagged.
+# How sure the session medians must be to differ before the star is flagged,
+# in sigma of a two-sided normal (see `_sessions_differ_sigma`).
 DEFAULT_LONG_TERM_SIGNIFICANCE_THRESHOLD = TunedParameter(
     name="photometry.default_long_term_significance_threshold",
     default=3.0,
     unit="sigma",
     description=(
-        "How many times its expected error the difference between the brightest and faintest "
-        "session medians must be to flag the star."
+        "How many sigma the session medians must differ by, all sessions taken together, to flag the star."
     ),
     role=ParameterRole.EXCLUSION_CRITERIA,
     source=ParameterSource.HARDCODED,
@@ -799,16 +830,58 @@ _MEDIAN_STANDARD_ERROR_FACTOR = 1.2533
 _MAXIMUM_REPORTED_SIGNIFICANCE = 1.0e6
 
 
+def _sessions_differ_sigma(medians: np.ndarray, errors: np.ndarray) -> float:
+    """Say how surely the session medians differ, in sigma.
+
+    This is the chi-square test of all sessions against their mean, each
+    weighted by its error: ``Q = sum((m_i - m)**2 / e_i**2)`` with
+    ``m = sum(m_i / e_i**2) / sum(1 / e_i**2)`` follows a chi-square
+    distribution with ``k - 1`` degrees of freedom for a constant star with
+    normal errors, however unequal they are. Its upper tail is written as
+    the sigma of a two-sided normal with the same tail, so a threshold of 3
+    passes a constant star 0.27% of the time for any number of sessions.
+    With two sessions it is the difference over its combined error.
+
+    Comparing only the brightest and faintest sessions with that threshold
+    would pick the two after looking, and would pass a constant star 8% of
+    the time with 10 sessions.
+
+    Parameters
+    ----------
+    medians : `numpy.ndarray`
+        Each session's median normalized flux.
+    errors : `numpy.ndarray`
+        The expected error of each median.
+
+    Returns
+    -------
+    sigma : `float`
+        At most `_MAXIMUM_REPORTED_SIGNIFICANCE`.
+    """
+    if not np.all(errors > 0):
+        return _MAXIMUM_REPORTED_SIGNIFICANCE if np.ptp(medians) > 0 else 0.0
+    weights = errors**-2
+    mean = np.sum(weights * medians) / np.sum(weights)
+    chi_square = float(np.sum(weights * (medians - mean) ** 2))
+    log_tail = chi2.logsf(chi_square, medians.size - 1)
+    sigma = float(-ndtri_exp(log_tail - math.log(2.0)))
+    if not math.isfinite(sigma):
+        # The tail is below the smallest number; far out the sigma is the
+        # square root of chi-square.
+        sigma = math.sqrt(chi_square)
+    return min(max(sigma, 0.0), _MAXIMUM_REPORTED_SIGNIFICANCE)
+
+
 def _between_session_change(state: StarRunState) -> tuple[float, float] | None:
     """Measure how much a star's level changed from one session to another.
 
     Uses the per-session summaries recorded when the sessions were merged.
     Sessions that were not tied to the field (`tie_status` "untied") are
-    left out, because their level is on a different scale. Takes the session
-    with the highest median normalized flux and the one with the lowest.
-    Their difference, divided by the combined expected error of the two
-    medians, is the significance. The expected error of one session's median
-    is 1.2533 x scatter / sqrt(points), where scatter is the robust
+    left out, because their level is on a different scale. The amplitude is
+    the highest session median normalized flux over the lowest, in
+    magnitudes. The significance says how surely all the medians differ (see
+    `_sessions_differ_sigma`), with the expected error of one session's
+    median as 1.2533 x scatter / sqrt(points), where scatter is the robust
     within-session standard deviation of the normalized flux, added in
     quadrature to the uncertainty of the session's tie factor and to
     `BETWEEN_SESSION_SYSTEMATIC_FRACTION` of the level (the error a night
@@ -823,9 +896,8 @@ def _between_session_change(state: StarRunState) -> tuple[float, float] | None:
     -------
     change : `tuple` [`float`, `float`] or `None`
         The amplitude in magnitudes (2.5 log10 of the highest median over
-        the lowest) and the significance (difference over combined error,
-        unitless). `None` when fewer than two sessions have enough usable
-        points.
+        the lowest) and the significance in sigma. `None` when fewer than two
+        sessions have enough usable points.
     """
     minimum_points_per_session_for_long_term_search = resolve(
         MINIMUM_POINTS_PER_SESSION_FOR_LONG_TERM_SEARCH
@@ -846,10 +918,6 @@ def _between_session_change(state: StarRunState) -> tuple[float, float] | None:
     if len(usable) < minimum_sessions_for_long_term_search:
         return None
 
-    brightest = max(usable, key=lambda summary: summary.median_normalized_flux)
-    faintest = min(usable, key=lambda summary: summary.median_normalized_flux)
-    amplitude_mag = 2.5 * math.log10(brightest.median_normalized_flux / faintest.median_normalized_flux)
-
     def _median_error(summary: Any) -> float:
         """Estimate the error of one session's median normalized flux.
 
@@ -869,13 +937,10 @@ def _between_session_change(state: StarRunState) -> tuple[float, float] | None:
         systematic_error = systematic_fraction * summary.median_normalized_flux
         return math.sqrt(median_error**2 + tie_error**2 + systematic_error**2)
 
-    combined_error = math.hypot(_median_error(brightest), _median_error(faintest))
-    difference = brightest.median_normalized_flux - faintest.median_normalized_flux
-    if combined_error > 0:
-        significance = min(difference / combined_error, _MAXIMUM_REPORTED_SIGNIFICANCE)
-    else:
-        significance = _MAXIMUM_REPORTED_SIGNIFICANCE if difference > 0 else 0.0
-    return amplitude_mag, significance
+    medians = np.array([summary.median_normalized_flux for summary in usable], dtype=float)
+    errors = np.array([_median_error(summary) for summary in usable], dtype=float)
+    amplitude_mag = 2.5 * math.log10(medians.max() / medians.min())
+    return amplitude_mag, _sessions_differ_sigma(medians, errors)
 
 
 def long_term_amplitude_floor_mag(tie_spreads: Sequence[float | None]) -> float:
@@ -927,18 +992,19 @@ def identify_long_term_variable_candidates(
        untied is skipped.
     2. Finds the highest and the lowest of those medians and converts the
        ratio to an amplitude in magnitudes: ``2.5 log10(highest / lowest)``.
-    3. Divides the difference of the two medians by their combined
-       expected error. The error of one median is
+    3. Tests all the medians together for a difference (see
+       `_sessions_differ_sigma`). The error of one median is
        ``1.2533 x scatter / sqrt(points)``, where ``scatter`` is the
        session's within-session scatter (1.4826 x the median absolute
-       deviation of its normalized flux). The result is the significance,
-       in units of that error.
+       deviation of its normalized flux), with the tie's and the night's own
+       errors added. The result is the significance, in sigma.
     4. Flags the star when the significance exceeds `significance_threshold`
-       and the amplitude is at least 0.02 mag.
+       and the amplitude is at least `minimum_amplitude_mag`.
 
-    A star needs at least two sessions with at least three usable points
-    each. Other stars are never flagged, and their between-session fields
-    are cleared.
+    A star needs at least two sessions with at least
+    `MINIMUM_POINTS_PER_SESSION_FOR_LONG_TERM_SEARCH` usable points each.
+    Other stars are never flagged, and their between-session fields are
+    cleared.
 
     The star's `coefficient_of_variation` is not changed. It stays the
     within-session scatter measured per session, so this search compares
@@ -957,8 +1023,7 @@ def identify_long_term_variable_candidates(
     states : `~collections.abc.Sequence` [`StarRunState`]
         The stars to check, with light curves merged across sessions.
     significance_threshold : `float`, optional
-        How many times its expected error the difference between the
-        brightest and faintest session medians must be. Unitless.
+        How many sigma the session medians must differ by.
     minimum_amplitude_mag : `float`, optional
         The smallest amplitude to flag, in magnitudes. By default the fixed
         `MINIMUM_LONG_TERM_AMPLITUDE_MAG`; a run passes
@@ -1528,6 +1593,9 @@ class VariabilityAnalyzer:
         # before `process()` runs or when it measured nothing. The session id
         # is left empty; the runner fills it in.
         self.session_zero_points: SessionZeroPoints | None = None
+        # Whether a flat was applied to every frame of the session. Then the
+        # zero point uses stars from the whole frame.
+        self.flat_fielded = False
         # What the zero point needs beyond the light curves, filled during
         # `process()`: the path of each measured frame in the order the light
         # curves hold them (the reference frame first), the largest raw pixel
@@ -1663,6 +1731,7 @@ class VariabilityAnalyzer:
         seed_proper_motion: SeedProperMotion | None = None,
         centroid_decisions: RunCentroidDecisions | None = None,
         observer_site: ObservatorySite | None = None,
+        calibrations: Mapping[str, FrameCalibration] | None = None,
     ) -> SessionMeasurementPlan | None:
         """Measure the reference frame and list the frames still to measure.
 
@@ -1701,6 +1770,9 @@ class VariabilityAnalyzer:
         observer_site : `ObservatorySite`, optional
             The observatory, for the airmass of a frame whose header names no
             site. By default the site of the configuration file.
+        calibrations : `Mapping` [`str`, `FrameCalibration`], optional
+            The master frames of each picture. A picture without one is
+            measured on its raw pixels.
 
         Returns
         -------
@@ -1720,7 +1792,9 @@ class VariabilityAnalyzer:
         logger.info("[1/%s] Processing Reference %s...", len(image_paths), os.path.basename(reference_path))
 
         reference_header, reference_raw_data = read_header_and_data(reference_path, first_hdu_only=True)
-        reference_data = collapse_to_2d(reference_raw_data.astype(float))
+        calibrations = calibrations or {}
+        reference_calibration = calibrations.get(reference_path)
+        reference_data = calibrate_pixels(collapse_to_2d(reference_raw_data), reference_calibration).pixels
         self.reference_frame_shape = (int(reference_data.shape[0]), int(reference_data.shape[1]))
         # Every later frame is lined up with this one pixel for pixel,
         # so they are assumed to come from the same camera. That makes
@@ -1824,7 +1898,9 @@ class VariabilityAnalyzer:
         reference_mapping = FrameMapping.from_solutions(
             reference_wcs, reference_wcs, self.reference_frame_shape
         )
-        reference_job = FrameJob(reference_path, session_index, 0, reference_mapping)
+        reference_job = FrameJob(
+            reference_path, session_index, 0, reference_mapping, calibration=reference_calibration
+        )
         use_gpu = gpu_will_measure()
         if seed_stars is not None:
             self.reference_map_problem = self._reference_map_problem(
@@ -2015,6 +2091,7 @@ class VariabilityAnalyzer:
                         centroid_offset_ra,
                         centroid_offset_dec,
                     ),
+                    calibrations.get(path),
                 )
             )
         if self.frames_without_solution:
@@ -2280,6 +2357,9 @@ class VariabilityAnalyzer:
         }
         for slot in order:
             self.frame_exposure_s[plan.timestamps[slot]] = float(plan.exposure_s_by_slot[slot])
+            # Every frame, the reference frame too, so that a frame left out
+            # later can be named.
+            self.timestamp_to_path[plan.timestamps[slot]] = plan.paths[slot]
         if len(order) > 1:
             self.centroid_measurement_count = plan.centroid_attempts
             for slot in order:
@@ -2288,7 +2368,6 @@ class VariabilityAnalyzer:
                 timestamp = plan.timestamps[slot]
                 self.centroid_offsets_by_frame[timestamp] = plan.offsets[slot]
                 self.mapping_by_frame[timestamp] = plan.mappings[slot]
-                self.timestamp_to_path[timestamp] = plan.paths[slot]
                 self.frame_registration_drift[timestamp] = (
                     float(plan.mappings[slot].shift_x),
                     float(plan.mappings[slot].shift_y),
@@ -2490,6 +2569,7 @@ class VariabilityAnalyzer:
                 gain_e_per_adu=(
                     None if self.detector_noise.gain_is_assumed else self.detector_noise.gain_e_per_adu
                 ),
+                whole_frame=self.flat_fielded,
             )
         except (*DATA_ERRORS, np.linalg.LinAlgError) as zero_point_error:
             logger.warning("Catalog zero points could not be computed: %s", zero_point_error)
@@ -2762,8 +2842,10 @@ class VariabilityAnalyzer:
         The CCD equation has no scintillation term, so a bright star scatters
         more than its error says. The term is Young's prediction for each
         frame times a coefficient measured from this session's comparison
-        stars (see `scintillation_term`). The comparison selection and
-        weights that follow therefore see the larger errors. A second call
+        stars (see `scintillation_term`), in the frames that `_frames_to_keep`
+        keeps, so a cloudy frame does not enlarge every error. The
+        comparison selection and weights that follow therefore see the
+        larger errors. A second call
         changes nothing, so the term is never added twice.
         """
         if self.scintillation is not None:
@@ -2778,6 +2860,7 @@ class VariabilityAnalyzer:
             self.site_elevation_m,
             self.maximum_comparison_stars,
             self.listed_variable,
+            keep_frames=_frames_to_keep,
         )
         self.scintillation = term.record
         self.scintillation_fraction_by_frame = term.fraction_by_timestamp
@@ -2965,32 +3048,9 @@ class VariabilityAnalyzer:
         kept : `set` [`datetime.datetime`]
             The frames that were not rejected.
         """
-        minimum_frames_for_outlier_rejection = resolve(MINIMUM_FRAMES_FOR_OUTLIER_REJECTION).value
         factors_list = sorted(levels.items())
-        if len(factors_list) < minimum_frames_for_outlier_rejection:
-            return {timestamp for timestamp, _ in factors_list}
-
         times = [item[0] for item in factors_list]
-        factors = np.array([item[1] for item in factors_list])
-
-        # MAD-based robust clipping via astropy.stats.sigma_clip
-        # (Hampel 1974 convention). The historical in-house loop
-        # used z = 0.6745*(x - median)/MAD with |z| < 3.0; astropy's
-        # mad_std multiplies MAD by 1.4826 = 1/0.6745, so sigma=3.0
-        # with stdfunc="mad_std" applies the identical rejection
-        # criterion. maxiters=3 matches the previous three-round
-        # loop. The mad_std == 0 guard preserves the historical
-        # behavior of skipping clipping entirely when more than
-        # half the factors are identical (MAD collapses to zero).
-        if mad_std(factors) == 0:
-            mask = np.ones(len(factors), dtype=bool)
-        else:
-            clipped_factors = sigma_clip(factors, sigma=3.0, maxiters=3, cenfunc="median", stdfunc="mad_std")
-            mask = ~clipped_factors.mask
-            # A frame that is an outlier against the whole night but not
-            # against its neighbors is part of a slow trend (a drift out of
-            # focus, say), and stays.
-            mask |= ~clipped_against_local_trend(factors, int(resolve(OUTLIER_TREND_WINDOW_FRAMES).value))
+        mask = _frames_to_keep(np.array([item[1] for item in factors_list]))
 
         kept: set[datetime] = set()
         for timestamp, valid in zip(times, mask.tolist(), strict=True):

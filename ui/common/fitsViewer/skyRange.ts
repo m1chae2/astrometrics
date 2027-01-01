@@ -140,24 +140,6 @@ export function sampleSkyAndDifferences(
 }
 
 /**
- * Collects the differences between sampled pixels and the pixels a few columns to their right.
- *
- * @param pixels Pixel values; one plane, or three planes one after another for colour.
- * @param width Image width in pixels.
- * @param height Image height in pixels.
- * @param channels Number of planes: 1 or 3.
- * @returns The differences; positions in the last columns (with no partner) or with a non-finite value are skipped.
- */
-export function sampleNeighborDifferences(
-  pixels: Float32Array,
-  width: number,
-  height: number,
-  channels: number,
-): Float32Array {
-  return sampleSkyAndDifferences(pixels, width, height, channels).differences;
-}
-
-/**
  * Measures the sky level and noise of a sample with sigma clipping.
  *
  * The sky is the clipped median of the sample. The noise comes from the neighbor differences when

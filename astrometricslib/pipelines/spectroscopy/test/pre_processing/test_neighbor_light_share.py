@@ -389,3 +389,31 @@ def test_a_faint_star_on_top_does_not_give_the_bright_star_a_large_share() -> No
     shares = estimate_neighbor_shares(image, traces, stored_blur(), VERTICAL)
     assert shares[0].overlap_count == 0
     assert shares[0].share_estimate is None or shares[0].share_estimate < 0.5
+
+
+def test_a_faint_dot_in_the_glow_does_not_give_back_the_stars_own_light() -> None:
+    """A faint dot just off the trail reads the bright star, not itself.
+
+    Its box holds mostly the bright star's light. Counting that box as the
+    neighbor's light called Zeta Tauri and Capella "neighbor-dominated".
+    """
+    image, traces = _on_top_pair(77.0, 4.0)
+
+    bright = estimate_neighbor_shares(image, traces, stored_blur(), VERTICAL)[0]
+
+    assert bright.overlap_count == 1
+    assert bright.share_estimate is not None
+    assert bright.share_estimate < 0.15
+
+
+def test_a_close_neighbor_of_like_brightness_still_counts_in_full() -> None:
+    """Two like stars 4 px apart share their light, and the share says so."""
+    spectrum = np.full(ROWS, 8000.0)
+    image = make_image([(BRIGHT_COLUMN, spectrum), (BRIGHT_COLUMN - 4.0, spectrum)], 1.1, seed=7)
+    traces = [make_trace(image, BRIGHT_COLUMN), make_trace(image, BRIGHT_COLUMN - 4.0)]
+    for column in (BRIGHT_COLUMN, BRIGHT_COLUMN - 4.0):
+        image[0:3, round(column) - 1 : round(column) + 2] += 200000.0 / 9.0
+
+    shares = estimate_neighbor_shares(image, traces, stored_blur(), VERTICAL)
+
+    assert all(share.share_estimate is not None and share.share_estimate >= 0.5 for share in shares)

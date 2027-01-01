@@ -6,24 +6,31 @@ the state is read again after a restart. A stand-in observatory takes the
 library's place.
 """
 
+import asyncio
 import contextlib
 import threading
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
 from astrometricslib import AppConfiguration, FilterType
 from astrometricslib.exceptions import ConflictError, HardwareError, PermissionDeniedError
 from astrometricslib.jobs import registered_job
+from backend.container import container
+from backend.routers import rpc_router
 from backend.services.observatory import plan_service, session_rules, target_imaging_executor
 from backend.services.observatory.session_rules import (
+    SessionExposure,
     SessionState,
+    connects_device,
     is_locked_command,
     session_actions,
     session_phase,
     step_label,
+    waits_for_guiding,
 )
 from backend.services.observatory.target_imaging_executor import (
     TargetImagingExecutor,
@@ -31,6 +38,7 @@ from backend.services.observatory.target_imaging_executor import (
     _LibraryRun,
     _picture_step,
 )
+from backend.services.observatory.telescope_service import TelescopeService
 from wayfindinglib.api.observatory import Observatory
 
 
@@ -164,8 +172,15 @@ def test_each_state_allows_its_buttons(phase: str, expected: set[str]) -> None:
     """The backend says which buttons both apps offer."""
     can = session_actions(phase, is_going=False, has_work=True, can_command=True, can_skip=True)
     assert {name for name, is_on in can.model_dump().items() if is_on} == expected
-    none = session_actions(phase, is_going=False, has_work=True, can_command=False, can_skip=True)
+    none = session_actions(
+        phase, is_going=False, has_work=True, can_command=False, can_skip=True, has_darks=True
+    )
     assert not any(none.model_dump().values())
+    # With darks missing, the question after Stop offers them.
+    with_darks = session_actions(
+        phase, is_going=False, has_work=True, can_command=True, can_skip=True, has_darks=True
+    )
+    assert with_darks.take_darks == ("stop" in expected)
 
 
 @pytest.mark.parametrize(
@@ -202,6 +217,8 @@ def test_the_state_without_a_report(facts: dict[str, bool], phase: str) -> None:
         ("telescope:set_indi_property", {"property_name": "CCD_TEMPERATURE"}),
         ("telescope:focus_move", {}),
         ("telescope:set_filter", {}),
+        ("telescope:warm_camera", {}),
+        ("library:call", {"library": "wayfinder", "path": "observatory.imaging.warm_camera"}),
         ("library:call", {"library": "wayfinder", "path": "observatory.mount.slew"}),
     ],
 )
@@ -212,6 +229,85 @@ def test_a_running_session_refuses_a_command(method: str, params: dict[str, Any]
     with pytest.raises(ConflictError, match="only Park and Stop") as refusal:
         executor.refuse_if_locked(method, params)
     assert refusal.value.details == {"session_locked": True}
+
+
+_CONNECT = {"device": "Camera", "name": "CONNECTION", "value": "On", "element": "CONNECT"}
+"""The write of the Connect button."""
+
+
+@pytest.mark.parametrize(
+    ("method", "params"),
+    [
+        ("telescope:set_indi_property", {**_CONNECT, "element": "DISCONNECT"}),
+        ("telescope:set_indi_property", {**_CONNECT, "value": "Off"}),
+        ("telescope:set_indi_property", {**_CONNECT, "name": "CCD_COOLER"}),
+        ("telescope:set_indi_property", {**_CONNECT, "device": ""}),
+        ("telescope:slew_coordinates", _CONNECT),
+        (
+            "library:call",
+            {"library": "wayfinder", "path": "observatory.equipment.set_device_property"},
+        ),
+    ],
+)
+def test_only_the_connect_write_counts_as_one(method: str, params: dict[str, Any]) -> None:
+    """Anything else that looks like it stays locked."""
+    assert connects_device(method, params) is None
+    assert connects_device("telescope:set_indi_property", _CONNECT) == "Camera"
+
+
+@pytest.mark.parametrize(
+    ("state", "connection", "change", "is_allowed"),
+    [
+        ("running", "Off", {}, True),
+        ("paused", "Off", {}, True),
+        ("running", "On", {}, False),
+        ("paused", "On", {}, False),
+        ("running", "Off", {"element": "DISCONNECT"}, False),
+        ("running", "Off", {"name": "CCD_TEMPERATURE"}, False),
+    ],
+)
+def test_a_session_lets_only_a_dropped_device_be_connected(
+    monkeypatch: pytest.MonkeyPatch,
+    state: str,
+    connection: str,
+    change: dict[str, str],
+    is_allowed: bool,
+) -> None:
+    """Through the real dispatch: the command runs, or is refused."""
+    executor = _executor(_Observatory(state))
+    executor.get_status()
+    camera = {
+        "DRIVER_INFO": {"elements": {"DRIVER_INTERFACE": "6"}},
+        "CONNECTION": {"elements": {"CONNECT": connection}},
+    }
+    library = SimpleNamespace(
+        get_status=lambda *, parts: SimpleNamespace(device_properties={"Camera": camera})
+    )
+    service = TelescopeService(wayfinder=SimpleNamespace(observatory=library, astrometrics=MagicMock()))
+    ran: list[str] = []
+
+    async def execute(method: str, params: dict[str, Any]) -> bool:
+        """Stand in for the handler, and keep what ran.
+
+        Returns
+        -------
+        result : `bool`
+            `True`.
+        """
+        await asyncio.sleep(0)
+        ran.append(method)
+        return True
+
+    monkeypatch.setattr(container, "target_imaging_executor", executor)
+    monkeypatch.setattr(container, "telescope_service", service)
+    monkeypatch.setattr(rpc_router.rpc_registry, "execute", execute)
+
+    outcome = asyncio.run(rpc_router.dispatch_rpc("telescope:set_indi_property", {**_CONNECT, **change}))
+
+    assert ran == (["telescope:set_indi_property"] if is_allowed else [])
+    assert (outcome.error is None) is is_allowed
+    if not is_allowed:
+        assert outcome.error.code == "conflict"
 
 
 def test_a_running_session_takes_a_refocus() -> None:
@@ -248,7 +344,8 @@ def test_the_report_is_passed_on_with_buttons_and_lock() -> None:
     assert state["exposure"] == {"filter": "L", "exposure_s": 60.0, "frames_taken": 3, "frames_planned": 10}
     assert (state["remaining_s"], state["next_target_name"], state["step"]) == (420.0, "M 13", "imaging")
     assert state["controls_locked"]
-    assert state["can"] == {"start": False, "pause": True, "skip": True, "stop": True, "park": True}
+    offered = {name for name, is_on in state["can"].items() if is_on}
+    assert offered == {"pause", "skip", "stop", "park"}
     assert sent == [state]
 
 
@@ -267,6 +364,25 @@ def test_a_session_out_of_reach_stays_locked() -> None:
     observatory.state = "offline"
     state = executor.get_status()
     assert (state["state"], state["controls_locked"], state["can"]["park"]) == ("offline", True, True)
+
+
+@pytest.mark.parametrize(
+    ("state", "phase"),
+    [
+        ("running", "running"),
+        ("pausing", "running"),
+        ("paused", "paused"),
+        ("stopping", "closing"),
+        ("idle", None),
+        ("done", None),
+    ],
+)
+def test_the_equipment_watch_hears_where_the_session_stands(state: str, phase: str | None) -> None:
+    """Nothing is told before the first read; a stop is a closing down."""
+    executor = _executor(_Observatory(state))
+    assert executor.night_phase() is None
+    executor.get_status()
+    assert executor.night_phase() == phase
 
 
 def test_skip_reaches_the_library_only_for_a_night_on_the_telescope() -> None:
@@ -484,6 +600,94 @@ def test_a_rejected_start_is_told_until_the_next_start(after_job: bool) -> None:
     assert (sent[-1]["failed"], sent[-1]["message"]) == (False, None)
 
 
+@pytest.mark.parametrize("after_job", [False, True])
+def test_a_start_that_takes_nothing_says_why(after_job: bool) -> None:
+    """The library raises nothing then, so the result is read."""
+    why = "You skipped everything that was left, so there is nothing to take."
+    observatory = _Observatory("idle")
+    sent: list[dict[str, Any]] = []
+
+    def take_nothing(schedule: Any) -> Any:
+        """Answer that nothing was left to take.
+
+        Returns
+        -------
+        result : `SimpleNamespace`
+            A skipped run.
+        """
+        if after_job:
+            with registered_job(job_type="observation_run", target_id="tonight"):
+                pass
+        return SimpleNamespace(outcome="skipped", reason=why)
+
+    observatory.start = take_nothing
+    executor = _executor(observatory, astrometrics_service=SimpleNamespace(update_session=sent.append))
+    executor.get_status()
+
+    executor.begin_imaging()
+    executor._library._thread.join(timeout=5.0)
+
+    assert (sent[-1]["failed"], sent[-1]["refused"], sent[-1]["message"]) == (True, True, why)
+    del observatory.start
+    executor.begin_imaging()
+    assert (sent[-1]["failed"], sent[-1]["refused"], sent[-1]["message"]) == (False, False, None)
+
+
+def test_a_start_ended_by_stop_is_no_failure() -> None:
+    """You pressed Stop, so nothing needs to say why nothing was sent."""
+    observatory = _Observatory("idle")
+    release = threading.Event()
+
+    def stopped(schedule: Any) -> Any:
+        """Answer as the library does when Stop came first.
+
+        Returns
+        -------
+        result : `SimpleNamespace`
+            A skipped run.
+        """
+        with registered_job(job_type="observation_run", target_id="tonight"):
+            release.wait(5)
+        return SimpleNamespace(outcome="skipped", reason="Stopped before the night was sent.")
+
+    observatory.start = stopped
+    executor = _executor(observatory)
+    executor.get_status()
+    executor.begin_imaging()
+
+    executor.stop_imaging()
+    release.set()
+    executor._library._thread.join(timeout=5.0)
+
+    status = executor.get_status()
+    assert (status["failed"], status["message"]) == (False, None)
+
+
+def test_a_refused_start_is_named_so() -> None:
+    """A refusal began no session, which the words say."""
+    observatory = _Observatory("idle")
+    sent: list[dict[str, Any]] = []
+
+    def reject(schedule: Any) -> Any:
+        """Refuse the plan.
+
+        Raises
+        ------
+        HardwareError
+            Always.
+        """
+        raise HardwareError("The telescope did not take the plan.")
+
+    observatory.start = reject
+    executor = _executor(observatory, astrometrics_service=SimpleNamespace(update_session=sent.append))
+    executor.get_status()
+
+    with pytest.raises(HardwareError):
+        executor.begin_imaging()
+
+    assert (sent[-1]["failed"], sent[-1]["refused"]) == (True, True)
+
+
 def test_next_target_skips_only_the_target_the_user_saw() -> None:
     """A late Next target never ends the target after the one meant."""
     observatory = _Observatory()
@@ -496,28 +700,127 @@ def test_next_target_skips_only_the_target_the_user_saw() -> None:
     assert "skip" in observatory.calls
 
 
+def test_finishing_the_target_being_taken_ends_it_first() -> None:
+    """The telescope goes on with the next, and the observation is complete."""
+    observatory = _Observatory()
+    schedule = _schedule()
+    schedule.observations[0].id = "mine"
+    executor = _executor(observatory)
+    edits: list[tuple[str, str]] = []
+    executor._plan_service = SimpleNamespace(
+        current_schedule=lambda: schedule,
+        edit_observation=lambda key, status: edits.append((key, status)),
+    )
+    executor.get_status()
+
+    executor.finish_observation("mine")
+
+    assert "skip" in observatory.calls
+    assert edits == [("mine", "complete")]
+
+
+@pytest.mark.parametrize(("frame_type", "has_work"), [("LIGHT", False), ("DARK", True)])
+def test_a_finished_observation_leaves_only_its_darks_to_take(frame_type: str, has_work: bool) -> None:
+    """Pictures of the sky it is short of do not turn Start on."""
+    observation = SimpleNamespace(
+        status="complete",
+        reason="",
+        plan=SimpleNamespace(exposures=[SimpleNamespace(frame_type=frame_type)]),
+        remaining=SimpleNamespace(exposures=[SimpleNamespace(frames_taken=3, frames_planned=10)]),
+    )
+
+    assert _frames_left(observation) is has_work
+
+
+def test_a_later_target_is_finished_without_ending_the_running_one() -> None:
+    """The library takes it out of the night; nothing is skipped."""
+    observatory = _Observatory()
+    schedule = _schedule()
+    schedule.observations[0].id = "mine"
+    executor = _executor(observatory)
+    edits: list[tuple[str, str]] = []
+    executor._plan_service = SimpleNamespace(
+        current_schedule=lambda: schedule,
+        edit_observation=lambda key, status: edits.append((key, status)),
+    )
+    executor.get_status()
+
+    executor.finish_observation("another")
+
+    assert "skip" not in observatory.calls
+    assert edits == [("another", "complete")]
+
+
 @pytest.mark.parametrize(
     ("method", "params", "is_refused"),
     [
-        ("plan:add_to_tonight", {"observation_id": "other"}, True),
-        ("plan:edit_schedule", {"schedule_id": "tonight", "observation_ids": []}, True),
-        ("plan:edit_observation", {"observation_id": "mine"}, True),
-        ("plan:edit_observation", {"observation_id": "other"}, False),
+        ("plan:add_to_tonight", {"observation_id": "other"}, False),
+        ("plan:edit_schedule", {"schedule_id": "tonight", "observation_ids": []}, False),
+        ("plan:edit_observation", {"observation_id": "mine"}, False),
+        ("plan:arrange_schedule", {}, True),
         ("plan:current_schedule", {}, False),
     ],
 )
-def test_a_session_refuses_changes_of_tonight(method: str, params: dict[str, Any], is_refused: bool) -> None:
-    """What the telescope was sent cannot be reordered, edited or added to."""
-    schedule = _schedule()
-    schedule.observations[0].id = "mine"
+def test_a_session_refuses_only_arranging_tonight(
+    method: str, params: dict[str, Any], is_refused: bool
+) -> None:
+    """The library refuses the changes a running night cannot take."""
     executor = _executor(_Observatory())
-    executor._plan_service = SimpleNamespace(current_schedule=lambda: schedule)
     executor.get_status()
     if is_refused:
         with pytest.raises(ConflictError, match="tonight's plan cannot change"):
             executor.refuse_if_locked(method, params)
     else:
         executor.refuse_if_locked(method, params)
+
+
+@pytest.mark.parametrize(("state", "is_sent"), [("running", True), ("pausing", False), ("paused", False)])
+def test_a_change_is_sent_to_a_running_night_only(state: str, is_sent: bool) -> None:
+    """A paused one gets it with Resume, which a send would press."""
+    observatory = _Observatory(state=state)
+    executor = _executor(observatory)
+    executor.get_status()
+    observatory.calls.clear()
+
+    executor.send_change()
+    if executor._send_thread is not None:
+        executor._send_thread.join(timeout=10)
+
+    assert ("start" in observatory.calls) == is_sent
+
+
+def test_a_change_made_while_one_is_being_sent_is_sent_after_it() -> None:
+    """The click is answered at once, and no two sends run together."""
+    observatory = _Observatory()
+    executor = _executor(observatory)
+    executor._plan_service = SimpleNamespace(current_schedule=_schedule, note_sent=lambda: None)
+    executor.get_status()
+    release, sending = threading.Event(), threading.Event()
+    sends: list[str] = []
+
+    def slow_start(schedule: Any) -> Any:
+        """Hold the first send until let go.
+
+        Returns
+        -------
+        result : `SimpleNamespace`
+            An accepted run.
+        """
+        sends.append("start")
+        sending.set()
+        release.wait(timeout=10)
+        return SimpleNamespace(outcome="ran", reason="")
+
+    observatory.start = slow_start
+    executor.send_change()
+    assert sending.wait(timeout=10)
+    executor.send_change()
+    executor.send_change()
+    assert sends == ["start"]
+    release.set()
+    executor._send_thread.join(timeout=10)
+
+    assert sends == ["start", "start"]
 
 
 def test_the_session_adds_up_tonight() -> None:
@@ -589,6 +892,31 @@ def test_the_session_words_the_step_for_every_app(
     assert step_label(step, guiding_state, is_parking=True) == "Parking"
 
 
+@pytest.mark.parametrize(
+    ("step", "camera", "guiding_state", "dra", "waits"),
+    [
+        # The night of 2026-12-29: RA stood still and Ekos held the pictures.
+        ("imaging", "Idle", "guiding", 1280.6, True),
+        ("imaging", "Exposing (3s)", "guiding", 1280.6, False),
+        # Between two pictures of a good run.
+        ("imaging", "Idle", "guiding", 0.7, False),
+        ("imaging", "Idle", "lost", 0.7, True),
+        ("aligning", "Idle", "guiding", 1280.6, False),
+    ],
+)
+def test_held_pictures_are_told_from_the_gap_between_two(
+    step: str, camera: str, guiding_state: str, dra: float, waits: bool
+) -> None:
+    """The card does not say "Taking pictures" while none is taken."""
+    telescope = {
+        "camera_status": camera,
+        "guiding_state": guiding_state,
+        "guiding_history": [{"dra": 0.4, "ddec": -0.2}, {"dra": dra, "ddec": -0.3}],
+    }
+    assert waits_for_guiding(step, telescope) is waits
+    assert waits_for_guiding("imaging", {"camera_status": "Idle"}) is False
+
+
 def test_no_time_is_left_while_the_mount_parks() -> None:
     """No setup time is added for a target whose count is not in yet."""
     observation = SimpleNamespace(
@@ -612,10 +940,60 @@ def test_no_time_is_left_while_the_mount_parks() -> None:
     assert totals["night_ends_at"] is None
 
 
+@pytest.mark.parametrize(
+    ("events", "waits"),
+    [
+        ([("gap", "running")], True),
+        ([("gap", "next"), ("target", "running")], False),
+        ([], False),
+    ],
+)
+def test_a_wait_for_a_set_time_is_read_from_the_nights_layout(
+    events: list[tuple[str, str]], waits: bool
+) -> None:
+    """Only a gap that is under way."""
+    app = _executor(_Observatory())
+    app._schedule = SimpleNamespace(
+        night_events=[SimpleNamespace(kind=kind, state=state) for kind, state in events]
+    )
+
+    assert app.waits_for_time() is waits
+
+
+@pytest.mark.parametrize(
+    ("state", "step", "is_parking", "unasked"),
+    [
+        ("running", "parking", False, True),
+        ("stopping", "parking", False, False),
+        ("running", "parking", True, False),
+        ("running", "waiting", False, False),
+    ],
+    ids=["every target given up", "Ekos closes", "a park of yours", "another step"],
+)
+def test_parking_that_nobody_asked_for_is_told_apart(
+    state: str, step: str, is_parking: bool, unasked: bool
+) -> None:
+    """Only an end that is under way counts as one."""
+    app = _executor(_Observatory())
+    app._has_read, app._is_parking = True, is_parking
+    app._publish = lambda: {"state": state, "step": step}
+
+    assert app.reads_unasked_park() is unasked
+
+
 def test_the_darks_are_downloaded_from_their_own_folder() -> None:
     """While the session takes them, not from the last target's folder."""
-    executor = SimpleNamespace(_library=SimpleNamespace(reported=SessionState(target_name="Darks")))
+    reported = SessionState(target_name="Calibration")
+    executor = SimpleNamespace(_library=SimpleNamespace(reported=reported), _calibration_folder="Dark")
     assert TargetImagingExecutor.dark_folder(executor) == "Dark"
+
+    # The frames being taken name the folder, and it is kept through a pause.
+    for name, folder in (("Flat L", "Flat"), ("Bias", "Bias"), ("Dark", "Dark"), ("Flat SPEC", "Flat")):
+        exposure = SessionExposure(filter=name, exposure_s=1.0, frames_taken=0, frames_planned=2)
+        executor._library.reported = reported.model_copy(update={"exposure": exposure})
+        assert TargetImagingExecutor.dark_folder(executor) == folder
+        executor._library.reported = reported
+        assert TargetImagingExecutor.dark_folder(executor) == folder
 
     executor._library.reported = SessionState(target_name="M 27")
     assert TargetImagingExecutor.dark_folder(executor) is None
@@ -762,7 +1140,7 @@ def test_a_start_with_only_darks_left_shows_the_darks_at_once() -> None:
     state = executor._library.read([owing], {})
     release.set()
 
-    assert (state.target_name, state.target_id, state.step) == ("Darks", None, "waiting")
+    assert (state.target_name, state.target_id, state.step) == ("Calibration", None, "waiting")
 
 
 @pytest.mark.parametrize(("phase", "message"), [("idle", "The darks were not taken.")])
@@ -980,6 +1358,23 @@ def test_until_the_first_job_is_taken_the_session_says_one_thing() -> None:
     assert (moving["step"], moving["can"]["skip"]) == ("moving", True)
 
 
+def test_a_call_that_still_watches_the_night_does_not_hold_next_target_off() -> None:
+    """The night was sent once it waits on a target."""
+    observatory = _Starting()
+    observatory.state, observatory.step, observatory.target = "running", "waiting", "M 81"
+    executor = _executor(observatory)
+    watching = threading.Event()
+    run = executor._library
+    run._thread = threading.Thread(target=watching.wait, args=(10,), daemon=True)
+    run._has_ended, run._is_taking = False, True
+    run._thread.start()
+
+    state = executor.get_status()
+    watching.set()
+
+    assert state["can"]["skip"]
+
+
 def test_a_filter_has_one_short_name_in_both_sources() -> None:
     """A run worked out by the app names a filter as Ekos does."""
     row = SimpleNamespace(filter=FilterType.SPEC, exposure_s=15.0, frames_taken=0, frames_planned=3)
@@ -1128,3 +1523,36 @@ def test_resume_asks_only_when_the_mount_will_move(state: str, confirmed: set[st
 
     assert answer["start_needs_daylight"] is asks
     assert answer["start_needs_solar_filter"] is (state == "paused")
+
+
+def test_next_target_waits_for_a_change_that_is_being_sent() -> None:
+    """A target added just before it is not left out of the night."""
+    observatory = _Observatory()
+    executor = _executor(observatory)
+    executor._plan_service = SimpleNamespace(current_schedule=_schedule, note_sent=lambda: None)
+    executor.get_status()
+    release, sending = threading.Event(), threading.Event()
+    order: list[str] = []
+
+    def slow_start(schedule: Any) -> Any:
+        """Hold the send until let go.
+
+        Returns
+        -------
+        result : `SimpleNamespace`
+            An accepted run.
+        """
+        sending.set()
+        release.wait(timeout=10)
+        order.append("sent")
+        return SimpleNamespace(outcome="ran", reason="")
+
+    observatory.start = slow_start
+    observatory.skip = lambda: order.append("skipped")
+    executor.send_change()
+    assert sending.wait(timeout=10)
+    threading.Timer(0.2, release.set).start()
+
+    executor.skip_target()
+
+    assert order == ["sent", "skipped"]

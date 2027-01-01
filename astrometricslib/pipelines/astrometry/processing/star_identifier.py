@@ -46,6 +46,11 @@ from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.plate_solution import PlateSolution
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import SourceDetector
+from astrometricslib.pipelines.astrometry.processing.catalog_matching import (
+    ADDED_CORE_STAR,
+    keep_bright_star_detections,
+    label_saturated_cores,
+)
 from astrometricslib.pipelines.astrometry.processing.detection_widths import measure_detection_widths
 from astrometricslib.pipelines.astrometry.processing.gaia_depth import (
     GaiaDepthPrediction,
@@ -73,6 +78,7 @@ from astrometricslib.pipelines.astrometry.processing.star_detection import (
     find_unique_stars,
 )
 from astrometricslib.utilities.exceptions import PlateSolveFailedError
+from astrometricslib.utilities.frame_identity import filter_is_spectral
 
 logger = logging.getLogger(__name__)
 
@@ -84,10 +90,10 @@ logger = logging.getLogger(__name__)
 
 # --- Gaia connection health -------------------------------------------------
 #
-# When a Gaia service keeps failing, the outside-service gateway pauses its
-# host (see `_internal/drivers/outside_services`), and every later tile
-# request fails at once with no network use. The pause is shared by every
-# process and ends on its own. This run only records that it happened (see
+# When a Gaia service fails, the outside-service gateway asks it no more in
+# the run (see `_internal/drivers/outside_services`), and every later tile
+# request fails at once with no network use. A later run tries once again.
+# This run only records that it happened (see
 # `_GaiaRunState.circuit_open`), so the quality summary can say so. Locally
 # cached Gaia data is still used; SIMBAD identification is unaffected.
 
@@ -265,6 +271,9 @@ class StarIdentifier(PlateSolutionSteps):
         self.simbad_region_failed: bool = False
         # Whether the last image header was a stack's (STACKCNT above 1).
         self.image_is_stack: bool = False
+        # Whether the last image header named the grating. The point-source
+        # test is not run on such an image: its stars are streaks.
+        self.image_is_spectral: bool = False
 
     def use_image_header(self, header: Any) -> None:
         """Set the Gaia query depth and observation time from an image header.
@@ -289,10 +298,12 @@ class StarIdentifier(PlateSolutionSteps):
         self.field_gaia_stars = None
         self.simbad_region_answer = None
         self.simbad_region_failed = False
+        self.saturated_cores = None
         try:
             self.image_is_stack = header is not None and int(header.get("STACKCNT", 0) or 0) > 1
         except TypeError, ValueError:
             self.image_is_stack = False
+        self.image_is_spectral = header is not None and filter_is_spectral(header.get("FILTER"))
 
     def _build_stellar_objects_from_sources(self, sources: list[dict]) -> list[StellarObject]:
         """Create a `StellarObject` for each dot of light found.
@@ -332,6 +343,53 @@ class StarIdentifier(PlateSolutionSteps):
             stellar_objects.append(obj)
         return stellar_objects
 
+    def _keep_bright_stars(
+        self, report: PointSourceReport | None, wcs: WCS, width: int, height: int, is_color_frame: bool
+    ) -> None:
+        """Put back the dropped detections that a bright catalog star sits on.
+
+        The point-source test runs before the field is solved, so it cannot
+        know that a detection is a bright star's (see
+        `keep_bright_star_detections`). The ones that come back join the run's
+        stars, ahead of the others, and the viewing list saved for the stack.
+
+        Parameters
+        ----------
+        report : `PointSourceReport` or `None`
+            What the test did to the run's list.
+        wcs : `astropy.wcs.WCS`
+            The solved sky map.
+        width, height : `int`
+            The image's size.
+        is_color_frame : `bool`
+            Whether the image was a color frame.
+        """
+        if not isinstance(report, PointSourceReport):
+            return
+        epoch = self._picture_epoch()
+        folder = self.local_catalog_folder
+        viewing = self.viewing_stars
+        if viewing is not None:
+            viewing.sources, _ = keep_bright_star_detections(
+                viewing.sources, viewing.report, wcs, width, height, folder, epoch
+            )
+        self.detected_unique_sources, returned = keep_bright_star_detections(
+            self.detected_unique_sources, report, wcs, width, height, folder, epoch
+        )
+        if not returned:
+            return
+        self._measure_widths(returned, is_color_frame)
+        first_free = len(self._sources_by_star) + 1
+        added = self._build_stellar_objects_from_sources(returned)
+        # Placeholder names that no other star of this image holds.
+        for number, star in enumerate(added, start=first_free):
+            star.id = star.name = f"Star_{number}"
+        self.stellar_objects[:0] = added
+        self.sources_detected = len(self.detected_unique_sources)
+        self.extended_detections_dropped_count = len(report.dropped)
+        if not report.dropped and FLAG_EXTENDED_DETECTIONS_DROPPED in self.astrometry_flags:
+            self.astrometry_flags.remove(FLAG_EXTENDED_DETECTIONS_DROPPED)
+
     def _measure_widths(self, unique_sources: list[dict], is_color_frame: bool) -> None:
         """Give each detection its width in pixels, for the detections table.
 
@@ -362,6 +420,8 @@ class StarIdentifier(PlateSolutionSteps):
         position, named by the star's id as it is now. When two stars have
         the same id (two detections the catalogs named as one star), the
         brighter detection keeps the row, so the table has one row per star.
+        A star added at the middle of a clipped core keeps its row over any
+        detection, and its flux and width are NaN.
 
         Parameters
         ----------
@@ -377,6 +437,7 @@ class StarIdentifier(PlateSolutionSteps):
             NaN when it could not be measured).
         """
         best: dict[str, tuple[float, float, float, float, float]] = {}
+        core_ids: set[str] = set()
         for star in stellar_objects:
             source = self._source_of(star)
             x = source.get("xcentroid", source.get("x_centroid"))
@@ -393,6 +454,12 @@ class StarIdentifier(PlateSolutionSteps):
                 float("nan") if radius is None else float(radius),
                 float("nan") if width is None else float(width),
             )
+            if star.id in core_ids:
+                continue
+            if source.get(ADDED_CORE_STAR):
+                core_ids.add(star.id)
+                best[star.id] = row
+                continue
             kept = best.get(star.id)
             if kept is None or (math.isfinite(row[2]) and (not math.isfinite(kept[2]) or row[2] > kept[2])):
                 best[star.id] = row
@@ -444,11 +511,17 @@ class StarIdentifier(PlateSolutionSteps):
         With `find_viewing_stars` set, one search gives both this list and
         the viewing list, which is kept as `viewing_stars` (see
         `find_run_stars`).
+
+        On a spectrum image (see `use_image_header`, which the caller calls
+        first) no detection is tested as a point source or dropped.
         """
         self.viewing_stars = None
+        test = not self.image_is_spectral
         if not self.find_viewing_stars:
-            return find_unique_stars(self.detector, data, is_color_frame=is_color_frame)
-        found = find_run_stars(self.detector, data, is_color_frame=is_color_frame)
+            return find_unique_stars(
+                self.detector, data, is_color_frame=is_color_frame, test_point_sources=test
+            )
+        found = find_run_stars(self.detector, data, is_color_frame=is_color_frame, test_point_sources=test)
         self.viewing_stars = found.viewing
         return found.sources, found.unique_sources
 
@@ -643,7 +716,7 @@ class StarIdentifier(PlateSolutionSteps):
         # The point-source test's worker processes start now, while the stars
         # are found, and stop when the step ends (also on an error), so they
         # do not sit idle through the plate solve and the catalog queries.
-        with point_source_worker_pool(start=not is_color_frame):
+        with point_source_worker_pool(start=not (is_color_frame or self.image_is_spectral)):
             sources, unique_sources = self.detect_stars(data, is_color_frame=is_color_frame)
         logger.debug("Detected %s sources, %s unique.", len(sources), len(unique_sources))
         self.sources_detected = len(unique_sources)
@@ -760,9 +833,13 @@ class StarIdentifier(PlateSolutionSteps):
                     record_plate_scale(wcs)
                     if solve_only:
                         return self.stellar_objects, wcs, self.detections
+                    self._keep_bright_stars(report, wcs, w, h, is_color_frame)
                     step(0.55, "Checking the solution against Gaia")
                     self._measure_wcs_against_gaia(wcs, all_detected_sources, h, w)
                     step(0.7, "Naming the stars with SIMBAD and Gaia")
+                    # A spectrum image's clipped areas are streaks, not stars.
+                    if self.image_is_stack and not self.image_is_spectral:
+                        self.saturated_cores = label_saturated_cores(data)
                     self.identify_stars_with_wcs(self.stellar_objects, wcs, w, h)
                 else:
                     reason = solve_failure_reason(self.solver) or "could not solve field"

@@ -25,11 +25,11 @@ The dialog has six tabs on the left: General, Observatory, Equipment, Processing
 | Observatory source | Real or Simulated. Simulated runs the app on a temporary copy of the library with a simulated telescope. A SIMULATOR chip then shows in the status header. Choosing Real deletes the temporary copy. On Windows it needs the one-time [setup of the simulated observatory](../../Installation.md#simulated-observatory), and it has a library of its own |
 | Set Up Simulator | Shown on Windows until the simulator is set up. It asks first, then shows the step that runs and an estimate in percent |
 | Mount Hostname | The computer name or address where the INDI server runs, as [Monitoring, control and planning](../../observatory/planning_control_review.md#equipment-connection) describes |
+| Telescope computer setup | Shown only while a step of [setting up the telescope computer](../../Installation.md#set-up-the-telescope-computer) needs your password. Open setup terminal opens a terminal that says what it will do and waits for Enter. Where no terminal can open, as on Windows or without a desktop, the row shows the command with a Copy button |
 | INDI Port | The port of the INDI server |
 | Remote Pictures Path | The folder on the telescope computer that holds captured frames |
 | Latitude (°), Longitude (°), Elevation (m) | Where the observatory is. North and east are positive. An empty elevation counts as 0. With latitude and longitude both empty the app has no location: it shows no rise, set or night times and will not move the mount. The fields are off while a session runs or is paused |
 | Use current location | Fills the three fields from this computer's location service, which your system settings turn on or off. Nothing is stored until Save. The button is not shown where there is no such service. In the simulator it is off, with Not available in the simulator beside it |
-| Allow Telescope Commands | Lets the app move the mount and run the camera. See [Telescope command permission](../../observatory/planning_control_review.md#telescope-command-permission). The change takes effect at once, without Save |
 
 ## Equipment tab
 
@@ -59,7 +59,7 @@ A phone app can watch and control the telescope from your home network. Create a
 
 With the key, a phone can do what the desktop app can, including deleting pictures and changing settings. It cannot run scripts or change its own key. Keep the key private.
 
-The phone app shows the telescope status and the running jobs. It can move the mount with the arrows, stop it, change tracking, park, unpark, and start or stop an alignment on the target picked on the computer. It also warns you when the mount stops tracking, or the telescope is lost, although nobody asked. Another program, such as Ekos, can turn tracking off without the app knowing why, so that gives a warning too.
+The phone app shows the telescope status and the running jobs, the same ones the desktop lists. It can move the mount with the arrows, stop it, change tracking, park, unpark, and start or stop an alignment on the target picked on the computer. It also warns you when the mount stops tracking, or the telescope is lost, although nobody asked. Another program, such as Ekos, can turn tracking off without the app knowing why, so that gives a warning too.
 
 The connection is not encrypted, so use it only on a network you trust. The app listens on port 5000, and a firewall on the computer may have to allow it. On Windows the app stays off the network until you create a key. Windows then asks once whether to allow it: allow private networks. Other computers get nothing from that port without the key. The simulated telescope works with the phone too, but not on Windows.
 

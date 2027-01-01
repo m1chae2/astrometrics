@@ -21,6 +21,22 @@
     font-size: var(--small-font-size);
 }
 
+/* The form for the night's darks, in the title bar in place of its button. */
+.darks-form {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.darks-form__field {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--text-dim);
+    font-size: var(--small-font-size);
+    white-space: nowrap;
+}
+
 /* Queue cards: one width, and one height, whatever they hold; from the left in running order. The rest of the row
    stays empty, and more cards than fit scroll sideways. These rules load last. */
 .execution-queue-strip .queue-list {
@@ -104,9 +120,35 @@
     min-width: 0;
 }
 
+/* With a note, the rows take only their own places, and the note takes the ones left over. A card with
+   no note is as it was, and every card keeps its size. The two class names outrank the rows' own grid. */
+.queue-card__rows.queue-card__rows--noted .exposure-rows {
+    grid-template-rows: none;
+    grid-auto-rows: 18px;
+    grid-auto-flow: row;
+}
+
+.queue-card__note {
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: var(--small-font-size);
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* The count of pictures with a problem, just above the progress line; the card keeps its size. */
 .queue-card__problems {
     margin-top: auto;
+    align-self: flex-start;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+}
+
+.queue-card__problems-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--status-yellow);
     font-size: var(--small-font-size);
     line-height: 1.2;

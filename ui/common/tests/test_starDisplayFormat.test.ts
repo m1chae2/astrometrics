@@ -15,7 +15,6 @@ import {
     formatClassSubtitle,
     formatStarListLabel,
     formatStarDisplayName,
-    formatTimeSpan,
     selectLightCurveSeries,
     spectralClassLetter,
     measuredSpectralClass,
@@ -103,7 +102,8 @@ describe('formatClassSubtitle', () => {
         expect(formatClassSubtitle('B', 0.924, false)).toBe('B · 92% likely');
     });
 
-    it('says emission-line star when the class has no probability by design', () => {
+    /** Emission lines speak against a type read from the continuum, so the class is marked as not certain. */
+    it('marks the class of an emission-line star with no probability as not certain', () => {
         expect(formatClassSubtitle('B', null, true)).toBe('B · emission-line star');
     });
 
@@ -135,14 +135,6 @@ describe('spectralClassLetter', () => {
         expect(spectralClassLetter(undefined)).toBe('');
         expect(spectralClassLetter('DA')).toBe(''); // white dwarf, not in the browser's set
         expect(spectralClassLetter('S5')).toBe('');
-    });
-});
-
-describe('formatTimeSpan', () => {
-    it('picks the largest sensible unit', () => {
-        expect(formatTimeSpan('2026-05-24T04:46:00Z', '2026-05-24T05:04:00Z')).toBe('18 min');
-        expect(formatTimeSpan('2026-05-24T00:00:00Z', '2026-05-24T05:00:00Z')).toBe('5.0 h');
-        expect(formatTimeSpan('2026-05-20T00:00:00Z', '2026-05-24T00:00:00Z')).toBe('4.0 d');
     });
 });
 
@@ -234,6 +226,14 @@ describe('spectral type and verdict helpers', () => {
         } as never);
         expect(description?.badgeText).toBe('Spectrum: G');
         expect(description?.hoverText).not.toContain('catalog');
+    });
+
+    /** The library gives an emission-line star no probability, so the badge names the class alone. */
+    it('shows the class of an emission-line star without a probability', async () => {
+        const { describeClassification } = await import('../utils/starDisplayFormat');
+        const description = describeClassification({ self_determined_spectral_type: 'Fe' } as never);
+        expect(description?.spectralClass).toBe('Fe');
+        expect(description?.badgeText).toBe('Spectrum: Fe');
     });
 
     it('describes nothing when no type was determined', async () => {
@@ -357,49 +357,7 @@ describe('spectral type and verdict helpers', () => {
         expect(groups.absorption.map((feature) => feature.name)).toEqual(['H-beta', 'H-gamma', 'H-alpha', 'G band']);
         expect(groups.emission.map((feature) => feature.name)).toEqual(['OIII']);
     });
-
-    it('keeps labels on one row when they are far apart and stacks close ones', async () => {
-        const { assignLabelRows } = await import('../utils/starDisplayFormat');
-        // 4600 A across 700 px is about 0.15 px per Angstrom; a 7-character label at 7 px is 49 px wide.
-        const far = [
-            { x: 4000, text: 'H-delta' },
-            { x: 5000, text: 'H-beta' },
-            { x: 6000, text: 'Na D' },
-        ];
-        expect(assignLabelRows(far, 4600, 700, 7, 6)).toEqual([0, 0, 0]);
-
-        // Ca H & K (3965) and H-delta (4117) are 152 A = 23 px apart: the second must move up.
-        const close = [
-            { x: 3965, text: 'Ca H & K' },
-            { x: 4117, text: 'H-delta' },
-        ];
-        expect(assignLabelRows(close, 4600, 700, 7, 6)).toEqual([0, 1]);
-    });
-
-    it('reuses the lower row once a label is clear of the one before it', async () => {
-        const { assignLabelRows } = await import('../utils/starDisplayFormat');
-        const labels = [
-            { x: 4000, text: 'Ca H & K' },
-            { x: 4100, text: 'H-delta' },
-            { x: 5000, text: 'H-beta' },
-        ];
-        expect(assignLabelRows(labels, 4600, 700, 7, 6)).toEqual([0, 1, 0]);
-    });
-
-    it('returns rows in the order the labels were given, however they are sorted on the axis', async () => {
-        const { assignLabelRows } = await import('../utils/starDisplayFormat');
-        const labels = [
-            { x: 4117, text: 'H-delta' },
-            { x: 3965, text: 'Ca H & K' },
-        ];
-        // The left-most label (index 1) takes row 0.
-        expect(assignLabelRows(labels, 4600, 700, 7, 6)).toEqual([1, 0]);
-        expect(assignLabelRows([], 4600, 700, 7, 6)).toEqual([]);
-        // With no known axis span every label is treated as overlapping, so they are all stacked.
-        expect(assignLabelRows(labels, 0, 700, 7, 6)).toEqual([1, 0]);
-    });
 });
-
 
 describe('shortFeatureName', () => {
     it('shortens every feature the backend tests', async () => {
@@ -429,7 +387,6 @@ describe('shortFeatureName', () => {
         expect(shortFeatureName('Plain name')).toBe('Plain name');
     });
 });
-
 
 describe('formatPeriod', () => {
     it('uses minutes, hours or days depending on length', async () => {

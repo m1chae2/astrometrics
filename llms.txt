@@ -22,7 +22,7 @@ Paths are relative to the repository root. The documentation site has seven grou
 
 - [Stacking](documentation/pipelines/stacking.md): calibration, frame checks, registration, rejection and combination. Code: astrometricslib/pipelines/stacking/.
 - [Astrometry](documentation/pipelines/astrometry.md): star detection, plate solving, and matching to Gaia and SIMBAD. Code: astrometricslib/pipelines/astrometry/.
-- [Photometry](documentation/pipelines/photometry.md): aperture photometry, the comparison ensemble, light curves and variability. Code: astrometricslib/pipelines/photometry/.
+- [Photometry](documentation/pipelines/photometry.md): frame calibration, aperture photometry, the comparison ensemble, light curves and variability. Code: astrometricslib/pipelines/photometry/.
 - [Spectroscopy](documentation/pipelines/spectroscopy.md): slitless extraction, wavelength and flux calibration, classification. Code: astrometricslib/pipelines/spectroscopy/.
 - [Asteroid detection](documentation/pipelines/asteroid_detection.md): moving-object search and known-object matching. Code: astrometricslib/pipelines/asteroid_detection/.
 

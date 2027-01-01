@@ -157,7 +157,8 @@ export const SelectableList: React.FC<SelectableListProps> = ({
     const endIndex = Math.min(items.length, firstVisibleIndex + rowsInViewport + OVERSCAN_ROWS);
     const visibleItems = items.slice(startIndex, endIndex);
 
-    // Scroll to a newly selected row, once: after that the list stays where the user scrolls it.
+    // The one row marked as selected: a pick still loading, else the selected item. A newly marked row
+    // is scrolled to once: after that the list stays where the user scrolls it.
     const wantedValue = pendingId || selectedId;
     const wantedIndex = useMemo(
         () => (wantedValue ? items.findIndex((item) => item.value === wantedValue) : -1),
@@ -211,7 +212,7 @@ export const SelectableList: React.FC<SelectableListProps> = ({
                 {visibleItems.map((item, relativeIndex) => {
                     const idx = startIndex + relativeIndex;
                     const radioId = `${listInstanceId}-radio-${idx}`;
-                    const isSelected = item.value === pendingId || item.value === selectedId;
+                    const isSelected = item.value === wantedValue;
                     const isHighlighted = highlightedIds?.has(item.value);
 
                     return (

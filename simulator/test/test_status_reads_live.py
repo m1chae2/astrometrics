@@ -30,6 +30,7 @@ from simulator.observatory import REFUSING_SSH_SCRIPT
 from simulator.test import indi_server_support as support
 from wayfindinglib import Wayfinder
 from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
+from wayfindinglib.observatory.control import hardware_operations
 from wayfindinglib.observatory.control.control_status import STATUS_PARTS
 
 pytestmark = support.needs_indi_simulators
@@ -230,15 +231,15 @@ def test_status_reads_leave_the_devices_and_the_database_alone(
 
         if mode == "monitor":
             # Connecting only listens.
-            equipment.connect()
+            hardware_operations.connect(equipment._context)
             time.sleep(1.0)
             assert world.listener.changes == []
 
-    equipment.connect()
+    hardware_operations.connect(equipment._context)
     wait_until(lambda: world.switched_on() == set(DEVICES))
     wait_until(lambda: observatory.get_status(parts=["mount"]).mount.connection_status == "Connected")
     # The connection exists already, and the command still answers.
-    equipment.connect()
+    hardware_operations.connect(equipment._context)
 
     # Another program switches a device off; the reads leave it off.
     support.set_property(world.port, f"{support.MOUNT_DEVICE}.CONNECTION.DISCONNECT=On")
@@ -261,7 +262,7 @@ def test_the_first_connect_switches_the_devices_on(world: World) -> None:
     """
     world.wayfinder.observatory.safety.set_mode("shadow", reason="live test")
     world.wayfinder.observatory.safety.set_mode("control", reason="live test")
-    world.wayfinder.observatory.equipment.connect()
+    hardware_operations.connect(world.wayfinder.observatory.equipment._context)
     wait_until(lambda: world.switched_on() == set(DEVICES))
 
 
@@ -279,7 +280,7 @@ def test_in_monitor_mode_no_setting_reaches_a_device(world: World) -> None:
     observatory = world.wayfinder.observatory
     observatory.safety.set_mode("shadow", reason="live test")
     observatory.safety.set_mode("control", reason="live test")
-    observatory.equipment.connect()
+    hardware_operations.connect(observatory.equipment._context)
     wait_until(lambda: world.switched_on() == set(DEVICES))
     mount = world.listener.getDevice(support.MOUNT_DEVICE)
     wait_until(lambda: bool(mount.getSwitch("TELESCOPE_SLEW_RATE")))

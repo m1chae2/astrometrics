@@ -28,12 +28,13 @@ from astrometricslib.exceptions import (
 from wayfindinglib.api.observatory import Observatory, equipment, guiding, mount, safety
 from wayfindinglib.api.observatory.internal_calls import InternalCalls
 from wayfindinglib.drivers.butler import DiskButler
+from wayfindinglib.drivers.control_record_store import POLAR_FROM_EKOS_ASSISTANT
 from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver, GuidingReading
 from wayfindinglib.models.equipment_and_site.focus_model import FocusModel
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
 from wayfindinglib.models.policy.delegation import DelegationPolicy, DelegationState, ObservatoryCapability
 from wayfindinglib.models.policy.safety import SafetyRule, SafetyRuleSet, SafetyVerdict
-from wayfindinglib.observatory.control import external_alignment
+from wayfindinglib.observatory.control import external_alignment, hardware_operations
 from wayfindinglib.observatory.performance.nights import ekos_log_ingestion, night_analysis
 from wayfindinglib.observatory.performance.nights.performance_envelope_tasks import get_performance_envelope
 
@@ -107,6 +108,9 @@ def observatory(app_config: AppConfiguration) -> Observatory:
         The constructed astrometrics.
     """
     butler = DiskButler(app_config=app_config)
+    # These tests begin with Allow Telescope Commands off. A new installation
+    # has it on, so it is set here.
+    butler.put(DelegationPolicy(id="default"), "delegation_policy", {"id": "default"})
     return Observatory(config=app_config, butler=butler)
 
 
@@ -361,8 +365,6 @@ def test_changing_the_active_equipment_changes_every_limit_with_no_other_step(
     assert before.equipment_fingerprint != after.equipment_fingerprint
     assert "telescope=short" in before.equipment_fingerprint
     assert "telescope=long" in after.equipment_fingerprint
-    assert before.tracking_risk.plate_scale_arcsec_per_px == pytest.approx(206.265 * 3.76 / 400.0)
-    assert after.tracking_risk.trailing_rms_arcsec == pytest.approx(1.25 * 206.265 * 5.94 / 1000.0)
 
 
 def test_the_envelope_is_honest_about_data_a_new_setup_does_not_have_yet(
@@ -379,8 +381,6 @@ def test_the_envelope_is_honest_about_data_a_new_setup_does_not_have_yet(
     for name in ("guiding_rms_limit", "trailing_limit", "guide_snr_low_limit", "guiding_rms_high_limit"):
         assert envelope.value(name) is None
         assert envelope.thresholds[name].value is None
-    assert envelope.tracking_risk.measured_target_count == 0
-    assert len(envelope.tracking_risk.scores) == len(envelope.tracking_risk.dec_deg)
 
 
 def test_save_and_active_guiding_spectrum_analysis_round_trip(
@@ -618,7 +618,7 @@ def test_connect_lazily_initializes_every_configured_driver(
     """
     monkeypatch.setenv("ASTROMETRICS_TESTING", "1")
 
-    assert observatory.equipment.connect() is None
+    assert hardware_operations.connect(observatory.equipment._context) is None
     assert observatory._driver is not None
 
 
@@ -900,12 +900,10 @@ def test_mount_driver_slew_end_to_end_against_simulator(observatory: Observatory
 
 
 def test_mount_driver_commands_refused_when_not_authoritative(observatory: Observatory) -> None:
-    """Verify mount commands are refused by default (monitoring mode).
+    """Verify mount commands are refused in monitoring mode.
 
-    `MOUNT_CONTROL` defaults to `DELEGATED`, not `AUTHORITATIVE` -- this
-    is the concrete mechanism behind "wayfindinglib starts in
-    monitoring mode": hardware commands fail closed until the operator
-    explicitly promotes the capability.
+    With `MOUNT_CONTROL` `DELEGATED`, not `AUTHORITATIVE`, hardware commands
+    fail closed until the operator promotes the capability.
     """
     from wayfindinglib.drivers.simulators.indi_simulator import SimulatorIndiInterface
 
@@ -958,7 +956,7 @@ def test_focuser_and_filter_wheel_end_to_end_against_simulator(observatory: Obse
 def test_focuser_and_filter_wheel_commands_refused_when_not_authoritative(
     observatory: Observatory,
 ) -> None:
-    """Verify focuser/filter-wheel commands fail closed by default."""
+    """Verify focuser/filter-wheel commands fail closed in monitoring mode."""
     from wayfindinglib.drivers.simulators.indi_simulator import SimulatorIndiInterface
 
     observatory._driver = SimulatorIndiInterface(config=observatory._context.config)
@@ -986,6 +984,7 @@ def test_mount_and_imaging_status_together_match_the_single_driver_read(observat
 
     golden = observatory._driver.get_status().model_dump(by_alias=True)
     golden.pop("guidingHistory", None)  # The backend's TelescopeService adds this.
+    golden.pop("parked")  # The public status says it in the tracking status.
     for display_text in ("ra", "dec", "altitude", "azimuth"):
         golden.pop(display_text)
 
@@ -1053,7 +1052,7 @@ def test_capture_image_and_guide_camera_end_to_end_against_simulator(observatory
 
 
 def test_capture_image_and_mount_sync_refused_when_not_authoritative(observatory: Observatory) -> None:
-    """Verify capture/sync commands fail closed by default."""
+    """Verify capture/sync commands fail closed in monitoring mode."""
     from wayfindinglib.drivers.simulators.indi_simulator import SimulatorIndiInterface
 
     observatory._driver = SimulatorIndiInterface(config=observatory._context.config)
@@ -1113,25 +1112,15 @@ def _quiet_guider(mocker: MockerFixture) -> GuidingDriver:
     return driver
 
 
-def test_another_programs_alignment_is_stored_as_syncs_and_polar_runs(
+def test_another_programs_alignment_is_stored_as_syncs(
     observatory: Observatory, mocker: MockerFixture
 ) -> None:
-    """Syncs by other programs and a polar run become stored records."""
+    """Syncs by other programs become stored records."""
     driver = mocker.MagicMock()
     driver.drain_external_syncs.return_value = [
         {"time": 1000.0, "status": "aligned", "delta_ra_arcsec": 12.5, "delta_dec_arcsec": -8.3}
     ]
     driver.status = {"TARGET_NAME": "M31"}
-    driver.drain_polar_alignment.return_value = {
-        "status": "aligned",
-        "total_error_arcsec": 42.0,
-        "alt_error_arcsec": 30.0,
-        "az_error_arcsec": -29.0,
-        "pole_ra": 1.0,
-        "pole_dec": 89.0,
-        "paa_points": [],
-        "timestamp": 1001.0,
-    }
     observatory._driver = driver
     observatory._context._guiding_driver = _quiet_guider(mocker)
 
@@ -1141,16 +1130,12 @@ def test_another_programs_alignment_is_stored_as_syncs_and_polar_runs(
     assert attempt["status"] == "aligned"
     assert attempt["delta_ra_arcsec"] == pytest.approx(12.5)
     assert attempt["target_name"] == "M31"
-    assert observatory._context.records.get_polar_alignments(limit=1)[0][
-        "total_error_arcsec"
-    ] == pytest.approx(42.0)
 
 
 def test_nothing_queued_stores_nothing(observatory: Observatory, mocker: MockerFixture) -> None:
     """An empty queue leaves the records as they are."""
     driver = mocker.MagicMock()
     driver.drain_external_syncs.return_value = []
-    driver.drain_polar_alignment.return_value = None
     observatory._driver = driver
     observatory._context._guiding_driver = _quiet_guider(mocker)
 
@@ -1159,36 +1144,38 @@ def test_nothing_queued_stores_nothing(observatory: Observatory, mocker: MockerF
     assert observatory._context.records.get_alignment_attempts(limit=5) == []
 
 
-def test_get_polar_alignment_prefers_the_live_run_then_the_last_stored_one(
-    observatory: Observatory, mocker: MockerFixture
-) -> None:
-    """A live run wins; then the last stored run; then idle."""
-    driver = mocker.MagicMock()
-    driver.get_polar_alignment_status.return_value = {"status": "idle", "paaPoints": []}
-    observatory._driver = driver
+def test_the_polar_alignment_is_what_ekos_last_measured(observatory: Observatory) -> None:
+    """The mount driver's estimate, stored without a source, is not shown."""
+    records = observatory._context.records
+    records.record_polar_alignment({"total_error_arcsec": 25000.0, "timestamp": 2000.0})
     assert external_alignment.read_polar_alignment(observatory._context).status == "idle"
 
-    observatory._context.records.record_polar_alignment({
+    records.record_polar_alignment({
         "status": "aligned",
-        "total_error_arcsec": 42.0,
-        "alt_error_arcsec": 30.0,
-        "az_error_arcsec": -29.0,
-        "pole_ra": 1.0,
-        "pole_dec": 89.0,
-        "paa_points": [],
+        "total_error_arcsec": 16.0,
+        "alt_error_arcsec": -1.0,
+        "az_error_arcsec": 16.0,
         "timestamp": 1001.0,
+        "source": POLAR_FROM_EKOS_ASSISTANT,
     })
-    stored = external_alignment.read_polar_alignment(observatory._context)
-    assert stored.status == "aligned"
-    assert stored.total_error_arcsec == pytest.approx(42.0)
 
-    driver.get_polar_alignment_status.return_value = {
-        "status": "in_progress",
-        "totalErrorArcsec": 99.0,
-        "paaPoints": [],
-    }
+    stored = external_alignment.read_polar_alignment(observatory._context)
+    assert (stored.status, stored.total_error_arcsec, stored.timestamp) == ("aligned", 16.0, 1001.0)
+    # The sky map draws the mount axis that far from the pole.
+    assert stored.pole_dec == pytest.approx(90.0 - 16.0 / 3600.0)
+
+
+def test_get_polar_alignment_passes_over_a_run_without_an_error(observatory: Observatory) -> None:
+    """A newer run without a real error does not hide the one before it."""
+    for error, timestamp in ((42.0, 1001.0), (float("nan"), 1002.0)):
+        observatory._context.records.record_polar_alignment({
+            "status": "aligned",
+            "total_error_arcsec": error,
+            "timestamp": timestamp,
+            "source": POLAR_FROM_EKOS_ASSISTANT,
+        })
     assert external_alignment.read_polar_alignment(observatory._context).total_error_arcsec == pytest.approx(
-        99.0
+        42.0
     )
 
 
@@ -1331,7 +1318,11 @@ def test_the_mount_status_tells_when_the_newest_alignment_was_made(observatory: 
         1000.0
     )
 
-    records.record_polar_alignment({"timestamp": 2000.0, "total_error_arcsec": 42.0})
+    records.record_polar_alignment({
+        "timestamp": 2000.0,
+        "total_error_arcsec": 42.0,
+        "source": POLAR_FROM_EKOS_ASSISTANT,
+    })
     mount = observatory.get_status(parts=["mount"]).mount
     assert mount.last_alignment_at.timestamp() == pytest.approx(2000.0)
     assert mount.polar_alignment.total_error_arcsec == pytest.approx(42.0)

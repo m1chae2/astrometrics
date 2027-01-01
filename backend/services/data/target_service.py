@@ -43,6 +43,7 @@ from backend.services.data.stack_kinds import (
     known_configurations,
     stack_setup,
 )
+from backend.services.data.stack_pictures import judge_by_stacks
 from backend.services.data.target_camera_index import build_target_camera_index, camera_identity
 from backend.services.data.target_transfer import (
     SetAsideFrameTransfer,
@@ -59,6 +60,36 @@ from backend.services.processing.calibration_service import CalibrationService
 from backend.services.subject_resolver import SubjectResolver
 
 logger = logging.getLogger(__name__)
+
+
+class StackPicture(BaseModel):
+    """What one stack made of one of the pictures of its setup and filter."""
+
+    state: str = Field(description='"included", "left_out", "not_stacked" or "set_aside".')
+    reason: str = Field(default="", description="Why, when the library or the stacking job said.")
+
+
+class LiveFrameChecks(BaseModel):
+    """What the backend adds to the library's frame statuses."""
+
+    live_verdicts: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            'By file path, for pictures in no stack yet that have a problem: "clouded", "trailed", '
+            '"out_of_focus" or "drifting".'
+        ),
+    )
+    set_aside_offsets: dict[str, float] = Field(
+        default_factory=dict,
+        description="By file path: the camera offset of each set-aside picture that has one.",
+    )
+    stack_pictures: dict[str, dict[str, StackPicture]] = Field(
+        default_factory=dict,
+        description=(
+            "By stack file, then by frame path: the pictures of the stack's camera, optic and filter, and "
+            "what that stack made of each."
+        ),
+    )
 
 
 class ListedStack(BaseModel):
@@ -92,6 +123,9 @@ class ListedStack(BaseModel):
     is_default_configuration : `bool`
         `True` when the stack was made with the default observatory
         configuration.
+    has_previous_stack : `bool`
+        `True` when the stack it replaced is still kept, so the two can be
+        compared.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -106,6 +140,7 @@ class ListedStack(BaseModel):
     is_spectrum: bool = Field(default=False)
     created_at: str | None = Field(default=None)
     is_default_configuration: bool = Field(default=False)
+    has_previous_stack: bool = Field(default=False)
 
 
 class ListedFile(BaseModel):
@@ -121,6 +156,8 @@ class ListedFile(BaseModel):
         The camera that took the frame.
     gain : `float` or `None`
         The gain (or ISO) setting, or `None` when not known.
+    offset : `float` or `None`
+        The camera offset, or `None` when not known.
     exposure_s : `float`
         The exposure in seconds.
     filter : `str`
@@ -138,6 +175,7 @@ class ListedFile(BaseModel):
     name: str
     camera: str = Field(default="Unknown")
     gain: float | None = Field(default=None)
+    offset: float | None = Field(default=None)
     exposure_s: float = Field(default=1.0)
     filter: str = Field(default="None")
     date: str = Field(default="Unknown")
@@ -626,6 +664,7 @@ class TargetService:
                 "name": os.path.basename(frame.path),
                 "camera": capture.camera,
                 "gain": capture.gain,
+                "offset": capture.offset,
                 "exposure_s": capture.exposure_s,
                 "filter": filter_str,
                 "date": local_time_text(frame.capture.started_at),
@@ -679,6 +718,11 @@ class TargetService:
                 is_spectrum=is_spectrum(stack, configurations),
                 created_at=None if created_at is None else created_at.isoformat(),
                 is_default_configuration=bool(default_id) and stack.configuration_id == default_id,
+                # A restack keeps the stack it replaced in `_previous`
+                # (see `processing.stacking.compare`).
+                has_previous_stack=os.path.isfile(
+                    os.path.join(os.path.dirname(path), "_previous", os.path.basename(path))
+                ),
             )
             listed.append((created_at, entry))
         # The sort is stable, so equally old stacks keep the walked order.
@@ -688,13 +732,15 @@ class TargetService:
     def get_frame_statuses(self, target_id: str) -> FrameStatusesAnswer:
         """Say what state each frame of a target is in, for the File Browser.
 
-        The library decides each state and finds the newest stack file
-        (`targets.frames.get_statuses`): ``included``, ``flagged`` (in the
-        stack, but its stars are stretched: at least the warning level and
-        kept by the set-aside check, with a ``reason`` giving the numbers),
-        ``not_stacked`` (taken after the latest stack file was written, or
-        the target has no stack) or ``set_aside`` (moved into an `_excluded`
-        folder).
+        The library decides each state (`targets.frames.get_statuses`):
+        ``included``, ``not_stacked`` or ``set_aside`` (moved into an
+        `_excluded` folder). Each frame is then judged by the
+        stack of its own camera, optic and filter
+        (`stack_pictures.judge_by_stacks`), so ``not_stacked`` means that
+        stack does not have it, and ``left_out`` that its run left it out. A
+        picture that is not stacked yet and that the check of each new picture
+        found a problem with is named in ``live_verdicts``. The camera offset
+        of the set-aside pictures is in ``set_aside_offsets``.
 
         Parameters
         ----------
@@ -706,16 +752,36 @@ class TargetService:
         report : `dict`
             ``frames`` (each with ``path``, ``name``, ``state``, ``kind``,
             ``reason``, ``date``, ``exposure_s``, ``elongation``,
-            ``original_path``, ``restorable`` and ``restore_note``) and
+            ``original_path``, ``restorable`` and ``restore_note``),
             ``stacked_at``, the time of the latest stack file in seconds since
-            1970, or `None`.
+            1970, or `None`, and the fields of `LiveFrameChecks`.
 
         Notes
         -----
         A target that is not in the library raises the library's
         `NotFoundError`.
         """
-        return self.astrometrics.targets.frames.get_statuses(self.subjects.target(target_id)).model_dump()
+        target = self.subjects.target(target_id)
+        report = self.astrometrics.targets.frames.get_statuses(target).model_dump()
+        report = judge_by_stacks(self.astrometrics, target, report, self._existing_stack_path)
+        problems = {
+            frame.path: frame.quality.verdict
+            for frame in target.frames
+            if frame.quality.verdict not in (None, "good")
+        }
+        report["live_verdicts"] = {
+            frame["path"]: problems[frame["path"]]
+            for frame in report["frames"]
+            if frame["state"] == "not_stacked" and frame["path"] in problems
+        }
+        report["set_aside_offsets"] = {}
+        if any(frame["state"] == "set_aside" for frame in report["frames"]):
+            report["set_aside_offsets"] = {
+                frame.path: frame.capture.offset
+                for frame in self.astrometrics.targets.frames.query(target, status="excluded").items
+                if frame.capture.offset is not None
+            }
+        return report
 
     def put_back_frames(self, target_id: str, paths: list[str]) -> RestoredFrames:
         """Move set-aside frames back into a target, where they stay.

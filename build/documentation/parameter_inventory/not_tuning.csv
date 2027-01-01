@@ -1,12 +1,7 @@
 file,name,reason
-astrometricslib/_internal/drivers/astrometry_net_client.py,ONLINE_SOLVE_ATTEMPT_LIMIT,"Network retry, timeout or physical ratio; affects only failure handling"
-astrometricslib/_internal/drivers/astrometry_net_client.py,ONLINE_SOLVE_RETRY_BACKOFF_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 astrometricslib/_internal/drivers/astroquery_gaia_reddening_driver.py,A_G_PER_E_B_V,Physical reddening ratio from published literature
-astrometricslib/_internal/drivers/astroquery_gaia_reddening_driver.py,CONSECUTIVE_FAILURE_LIMIT,"Network retry, timeout or physical ratio; affects only failure handling"
 astrometricslib/_internal/drivers/astroquery_gaia_reddening_driver.py,E_BP_RP_PER_E_B_V,Physical reddening ratio from published literature
 astrometricslib/_internal/drivers/astroquery_gaia_reddening_driver.py,GAIA_BATCH_SIZE,"Network retry, timeout or physical ratio; affects only failure handling"
-astrometricslib/_internal/drivers/astroquery_gaia_reddening_driver.py,GAIA_BATCH_TIMEOUT_SECONDS,Network timeout; affects only failure handling
-astrometricslib/_internal/drivers/astroquery_gaia_reddening_driver.py,GAIA_QUERY_TIMEOUT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 astrometricslib/_internal/drivers/calibration_library.py,_DARK_TEMPERATURE_CACHE_SIZE,"Memory cap of the dark-temperature cache; speed only, the temperature read is the same"
 astrometricslib/_internal/drivers/camera_profile_store.py,MAXIMUM_CONFIG_BACKUPS,"Plumbing: backups, geometry margin, progress, timeouts"
 astrometricslib/_internal/drivers/catalog_access.py,AbstractCatalogAccess.query_star_rows.offset,Paging start of a query; zero means the first row; not tuning
@@ -47,6 +42,27 @@ astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,MINIMUM_ADDEND
 astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,MINIMUM_BRIGHT_STAR_ROWS,Sanity check that a downloaded file is whole; affects only whether a download is accepted
 astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,MINIMUM_IAU_NAMES,Sanity check that a downloaded name list is whole; affects only whether a download is accepted
 astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,MINIMUM_OPENNGC_ROWS,Sanity check that a downloaded file is whole; affects only whether a download is accepted
+astrometricslib/_internal/drivers/local_catalogs/gaia_catalog.py,COMPLETE_TILE_LEVEL,Catalog format fact: the size of the tiles marked complete
+astrometricslib/_internal/drivers/local_catalogs/gaia_catalog.py,FORMAT_VERSION,Version number of the file layout
+astrometricslib/_internal/drivers/local_catalogs/gaia_catalog.py,MAGNITUDE_LIMIT,"The depth of the downloaded catalog, a chosen size of the file; a fainter star is asked for elsewhere"
+astrometricslib/_internal/drivers/local_catalogs/gaia_catalog.py,MAGNITUDE_SCALE,Catalog format fact: how a stored value is written
+astrometricslib/_internal/drivers/local_catalogs/gaia_catalog.py,MINIMUM_DECLINATION_DEG,"The southern edge of the downloaded catalog, a chosen size of the file"
+astrometricslib/_internal/drivers/local_catalogs/gaia_catalog.py,POSITION_SCALE,Catalog format fact: how a stored value is written
+astrometricslib/_internal/drivers/local_catalogs/gaia_catalog.py,PROPER_MOTION_SCALE,Catalog format fact: how a stored value is written
+astrometricslib/_internal/drivers/local_catalogs/gaia_catalog.py,REFERENCE_EPOCH,Catalog format fact: the epoch of the Gaia DR3 positions
+astrometricslib/_internal/drivers/local_catalogs/gaia_catalog.py,_SQL_CHUNK,Values per database query; plumbing
+astrometricslib/_internal/drivers/local_catalogs/gaia_catalog.py,_TILES_PER_CUT,Tiles read per step; changes the time only and never the stars found
+astrometricslib/_internal/drivers/local_catalogs/gaia_download.py,DECLINATION_MARGIN_DEG,Geometry margin so that a tile at the southern edge is whole
+astrometricslib/_internal/drivers/local_catalogs/gaia_download.py,DEFAULT_WORKERS,Download plumbing; affects only speed and failure handling
+astrometricslib/_internal/drivers/local_catalogs/gaia_download.py,EXPECTED_STORED_BYTES,Disk space check before a download
+astrometricslib/_internal/drivers/local_catalogs/gaia_download.py,FAILED_FILES_IN_A_ROW_LIMIT,Download plumbing; affects only speed and failure handling
+astrometricslib/_internal/drivers/local_catalogs/gaia_download.py,FOOTER_GUESS_BYTES,Download plumbing; affects only speed and failure handling
+astrometricslib/_internal/drivers/local_catalogs/gaia_download.py,MERGE_GAP_BYTES,Download plumbing; affects only speed and failure handling
+astrometricslib/_internal/drivers/local_catalogs/gaia_download.py,MINIMUM_FREE_BYTES,Disk space check during a download
+astrometricslib/_internal/drivers/local_catalogs/gaia_download.py,RETRY_PAUSES_SECONDS,Download plumbing; affects only speed and failure handling
+astrometricslib/_internal/drivers/local_catalogs/gaia_download.py,SPARE_DISK_BYTES,Disk space check before a download
+astrometricslib/_internal/drivers/local_catalogs/gaia_download.py,_FetchedRanges.read.size,Python file convention: read all
+astrometricslib/_internal/drivers/local_catalogs/gaia_download.py,_NORTHERN_SAMPLE_STEP_DEG,Spacing of the points that find the tiles north of the edge; geometry
 astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,HIPPARCOS_EPOCH,Catalog format fact: the epoch the Hipparcos positions are given at
 astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,HipparcosCatalog.cone.epoch,Default epoch of a query (J2000); a convention not a tuning value
 astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,MILLIARCSECONDS_PER_DEGREE,Unit conversion
@@ -63,16 +79,15 @@ astrometricslib/_internal/drivers/local_catalogs/vsx_variables.py,_CHUNK_ROWS,Ro
 astrometricslib/_internal/drivers/local_catalogs/vsx_variables.py,_KEPT_FLAGS,VSX variability flags the catalog defines as variable or suspected; catalog meaning not tuning
 astrometricslib/_internal/drivers/outside_services/gateway.py,_note.seconds,"Plumbing: a duration to record, zero when none"
 astrometricslib/_internal/drivers/outside_services/services.py,ASTROMETRY_NET_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
-astrometricslib/_internal/drivers/outside_services/services.py,BACKOFF_BASE_SECONDS,Back-off after trouble with an outside service; affects only failure handling (AST-D27)
-astrometricslib/_internal/drivers/outside_services/services.py,BACKOFF_CAP_SECONDS,Back-off after trouble with an outside service; affects only failure handling (AST-D27)
-astrometricslib/_internal/drivers/outside_services/services.py,BUSY_RETRIES,Back-off after trouble with an outside service; affects only failure handling (AST-D27)
-astrometricslib/_internal/drivers/outside_services/services.py,BUSY_WAIT_SECONDS,Back-off after trouble with an outside service; affects only failure handling (AST-D27)
 astrometricslib/_internal/drivers/outside_services/services.py,CDS_REQUESTS_PER_SECOND,Politeness limit toward an outside service; affects only failure handling and request spacing (AST-D26)
 astrometricslib/_internal/drivers/outside_services/services.py,DEFAULT_REQUESTS_PER_SECOND,Politeness limit toward an outside service; affects only failure handling and request spacing (AST-D26)
 astrometricslib/_internal/drivers/outside_services/services.py,DOWNLOAD_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
+astrometricslib/_internal/drivers/outside_services/services.py,ESA_AREA_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
 astrometricslib/_internal/drivers/outside_services/services.py,ESA_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
-astrometricslib/_internal/drivers/outside_services/services.py,FAILURES_BEFORE_BACKOFF,Back-off after trouble with an outside service; affects only failure handling (AST-D27)
+astrometricslib/_internal/drivers/outside_services/services.py,GAIA_CATALOG_COPY_REQUESTS_PER_SECOND,Politeness limit toward an outside service; affects only failure handling and request spacing (AST-D26)
+astrometricslib/_internal/drivers/outside_services/services.py,GAIA_CATALOG_COPY_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
 astrometricslib/_internal/drivers/outside_services/services.py,OPEN_METEO_TIMEOUT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+astrometricslib/_internal/drivers/outside_services/services.py,RATE_LIMIT_PAUSE_SECONDS,Back-off after trouble with an outside service; affects only failure handling (AST-D27)
 astrometricslib/_internal/drivers/outside_services/services.py,RETRY_AFTER_CAP_SECONDS,Back-off after trouble with an outside service; affects only failure handling (AST-D27)
 astrometricslib/_internal/drivers/outside_services/services.py,SIMBAD_REGION_TIMEOUT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 astrometricslib/_internal/drivers/outside_services/services.py,SIMBAD_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
@@ -82,16 +97,12 @@ astrometricslib/_internal/drivers/outside_services/services.py,VIZIER_TIMEOUT_SE
 astrometricslib/_internal/drivers/program_setup.py,DOWNLOAD_CHUNK_BYTES,software plumbing
 astrometricslib/_internal/drivers/program_setup.py,DOWNLOAD_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/program_setup.py,MSIEXEC_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
-astrometricslib/_internal/drivers/provenance_store.py,ProvenanceStore._connect.timeout,Timeout or wait; affects only failure handling
 astrometricslib/_internal/drivers/quality_store.py,LATEST_READ_MAXIMUM_CHANGED_SUBJECTS,Plumbing: query size
 astrometricslib/_internal/drivers/quality_store.py,LATEST_READ_MAXIMUM_ENTRIES,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/quality_store.py,LATEST_READ_MINIMUM_ROWS,Plumbing: query size
 astrometricslib/_internal/drivers/quality_store.py,MAXIMUM_SUBJECT_IDS_PER_QUERY,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/quality_store.py,SCHEMA_VERSION,software plumbing
 astrometricslib/_internal/drivers/siril/astrometry/plate_solve.py,SOLVE_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
-astrometricslib/_internal/drivers/siril/astrometry/sequence_solve.py,FRAMES_PER_GROUP,"Plumbing: timeout, cache size, retention or query size"
-astrometricslib/_internal/drivers/siril/astrometry/sequence_solve.py,SEQUENCE_BASE_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
-astrometricslib/_internal/drivers/siril/astrometry/sequence_solve.py,SEQUENCE_TIMEOUT_SECONDS_PER_FRAME,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/siril/astrometry/solve_driver.py,SirilPlateSolveDriver.solve.image_height,Fallback image size used only when the caller gives none
 astrometricslib/_internal/drivers/siril/astrometry/solve_driver.py,SirilPlateSolveDriver.solve.image_width,Fallback image size used only when the caller gives none
 astrometricslib/_internal/drivers/siril/core/_pipes_windows.py,PIPE_CONNECT_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
@@ -144,7 +155,6 @@ astrometricslib/foundation/config.py,[Observatory.Constraints] max_altitude,"Phy
 astrometricslib/foundation/config.py,[Observatory.Constraints] min_altitude,"Physical limit of altitude, used as the setting's default"
 astrometricslib/foundation/config.py,[Observatory.Guiding] phd2_port,Network port default
 astrometricslib/foundation/config.py,[Observatory.Telescope] focal_length_mm,0 means not set; equipment value
-astrometricslib/foundation/config.py,[Observatory.Telescope] focal_ratio,0 means not set; equipment value
 astrometricslib/foundation/config.py,[Observatory.Telescope] indi_port,Network port default
 astrometricslib/foundation/config.py,[Processing.Parallelism] max_concurrent_jobs,Plumbing: job concurrency
 astrometricslib/foundation/config.py,[Processing.Parallelism] worker_niceness,Process priority
@@ -202,16 +212,6 @@ astrometricslib/pipelines/asteroid_detection/detection.py,_LINEAR_FIT_TOTAL_SUM_
 astrometricslib/pipelines/asteroid_detection/detection.py,_POLAR_COS_DEC_LIMIT,Switch to exact distance near poles; accuracy guard
 astrometricslib/pipelines/asteroid_detection/detection.py,_SECONDS_PER_HOUR,unit or physical constant
 astrometricslib/pipelines/asteroid_detection/ephemeris.py,_DEFAULT_MAX_QUERIES_PER_RUN,Plumbing: query cap
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_ADES_TRACKLET_WIDTH,MPC/ADES report format width
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_ARCSEC_PER_DEGREE,unit or physical constant
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_DAY_FRACTION_UNITS_PER_DAY,unit or physical constant
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_DEGREES_PER_HOUR_OF_RA,unit or physical constant
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_DESIGNATION_WIDTH,MPC/ADES report format width
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_HOURS_PER_DAY,unit or physical constant
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_MPC_LINE_LENGTH,MPC/ADES report format width
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_OBSERVATORY_CODE_WIDTH,MPC/ADES report format width
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_SECONDS_OF_TIME_PER_HOUR,unit or physical constant
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_SECONDS_PER_DAY,unit or physical constant
 astrometricslib/pipelines/asteroid_detection/pipeline.py,_POSITION_ERROR_MATCH_RADIUS_VOTE_BINS,Fixed multiple of the vote bin (MOV-D09: three vote bins); relative
 astrometricslib/pipelines/asteroid_detection/record_quality.py,gate_for_measurement.ephemeris_candidates_unchecked,Count that means none unchecked
 astrometricslib/pipelines/astrometry/pre_processing/source_detection.py,BACKGROUND_SAMPLE_SEED,software plumbing
@@ -229,9 +229,7 @@ astrometricslib/pipelines/astrometry/processing/gaia_depth.py,_BAND_SAMPLES,Samp
 astrometricslib/pipelines/astrometry/processing/gaia_depth.py,predict_gaia_query_depth.central_obstruction_fraction,Argument default of 0 for an optic with no central obstruction; the caller passes the real value
 astrometricslib/pipelines/astrometry/processing/gaia_field_stars.py,_CHILDREN_PER_TILE,A HEALPix tile always has four children one level finer; structure
 astrometricslib/pipelines/astrometry/processing/gaia_field_stars.py,_DEPTH_TOLERANCE,Rounding tolerance when comparing stored and wanted depths; no result change
-astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_ESA_TIMEOUT_SECONDS,Network timeout; affects only failure handling
 astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_ROW_LIMIT,Plumbing: query size
-astrometricslib/pipelines/astrometry/processing/gaia_tile_queries.py,GAIA_VIZIER_TIMEOUT_SECONDS,Network timeout; affects only failure handling
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_CACHE_SIZE,How many images' star shapes are kept in memory; speed only
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_CFIT_FLOOR_WINDOW_DEX,"Structure of the point-source test (AST-26), not a tuned value"
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_CLEAN_SOURCES_PER_BLOCK,"Detections in one image block of the clean-star fit; speed, and a result changes only at the fit's noise level"
@@ -260,9 +258,7 @@ astrometricslib/pipelines/astrometry/processing/star_identifier.py,MAXIMUM_PLATE
 astrometricslib/pipelines/astrometry/runner.py,_OVERLAY_SHARE,Share of a progress bar; display only
 astrometricslib/pipelines/astrometry/runner.py,_PROCESS_SHARE,Share of a progress bar; display only
 astrometricslib/pipelines/astrometry/runner.py,_SAVE_SHARE,Share of a progress bar; display only
-astrometricslib/pipelines/astrometry/utilities/catalog_seeding.py,DEFAULT_MAX_ATTEMPTS,Retry count for remote service
 astrometricslib/pipelines/astrometry/utilities/catalog_seeding.py,DEFAULT_REQUEST_DELAY_SECONDS,Request pacing to remote service
-astrometricslib/pipelines/astrometry/utilities/catalog_seeding.py,_RETRY_BACKOFF_BASE_SECONDS,Retry backoff base
 astrometricslib/pipelines/astrometry/utilities/catalog_seeding.py,derive_field_centers.max_frames_per_target,Cap on frames read to find field centers; sampling only
 astrometricslib/pipelines/astrometry/utilities/catalog_seeding.py,measure_field_centers.max_frames_per_target,Cap on frames read to find field centers; sampling only
 astrometricslib/pipelines/photometry/post_processing/known_variability_labels.py,split_scores_by_catalog_status.chunk_size,Query batch size; plumbing
@@ -398,18 +394,12 @@ astrometricslib/pipelines/shared/registration_record.py,HOMOGRAPHY_LENGTH,Homogr
 astrometricslib/pipelines/shared/registration_record.py,REGISTRATION_RECORD_VERSION,software plumbing
 astrometricslib/pipelines/shared/session_identification.py,_resolve_frame_wcs_with_fit.solve_timeout,Plate-solve timeout; affects only failure handling
 astrometricslib/pipelines/shared/session_identification.py,resolve_frame_wcs.solve_timeout,Plate-solve timeout; affects only failure handling
-astrometricslib/pipelines/shared/simbad_object_types.py,CONSECUTIVE_FAILURE_LIMIT,Network retry limit of the SIMBAD backfills; affects only failure handling
-astrometricslib/pipelines/shared/simbad_object_types.py,TARGETS_PER_REQUEST,Batch size of a SIMBAD request; affects only how many requests are made
-astrometricslib/pipelines/shared/star_analysis.py,MAXIMUM_ROWS_PER_LIST,List length for display
-astrometricslib/pipelines/shared/star_analysis.py,TOP_CANDIDATES,List length for display
-astrometricslib/pipelines/shared/star_analysis.py,_round.digits,Rounding digits for display
 astrometricslib/pipelines/shared/star_catalog_queries.py,query_star_summaries.offset,Paging start of a query; zero means the first row; not tuning
 astrometricslib/pipelines/shared/star_finding.py,_PEAK_SEARCH_HALF_BOX_PX,"Search box for the finder's own peak pixel around a centroid; structure of the method (2 px finds every peak, checked on M 27 2026-12-16)"
 astrometricslib/pipelines/shared/star_overlay.py,BATCH_SIZE,Overlay pass size; affects only speed
 astrometricslib/pipelines/shared/target_overview.py,query_targets.offset,Pagination start; 0 means from the first row
 astrometricslib/pipelines/shared/target_records.py,_MOST_DOCUMENTS_CHANGED_FRACTION,"Share of changed targets above which the list is read in full; speed only, the result is identical"
 astrometricslib/pipelines/shared/target_sessions.py,SESSION_NIGHT_BOUNDARY_HOUR,Noon night boundary convention; duplicates item 193
-astrometricslib/pipelines/shared/variable_star_catalogs.py,FIELD_QUERY_TIMEOUT_SECONDS,Network deadline for one VizieR request; does not change any result
 astrometricslib/pipelines/shared/variable_star_catalogs.py,FIELD_RADIUS_DEGREES,Request size only; stars are matched the same way whatever the grouping
 astrometricslib/pipelines/shared/variable_star_catalogs.py,FIELD_ROW_LIMIT,Safety limit; an answer that reaches it is refused rather than used
 astrometricslib/pipelines/spectroscopy/pipeline.py,DISPERSION_ANGLE_DROP_ONE_TOLERANCE_DEGREES,"Acceptance limit of the SPE-43 tests, not read by the pipeline"
@@ -482,7 +472,6 @@ astrometricslib/pipelines/spectroscopy/processing/titanium_oxide_band.py,TITANIU
 astrometricslib/pipelines/spectroscopy/processing/titanium_oxide_band.py,TITANIUM_OXIDE_BLUE_SIDE_WINDOW_ANGSTROM,Published window of the Lick index TiO2 (Trager et al. 1998)
 astrometricslib/pipelines/spectroscopy/processing/titanium_oxide_band.py,TITANIUM_OXIDE_RED_SIDE_WINDOW_ANGSTROM,Published window of the Lick index TiO2 (Trager et al. 1998)
 astrometricslib/pipelines/spectroscopy/spectrum_tuning_data.py,_LOAD_CHUNK_SIZE,Batch size for reading stored stars in a tuning run; affects only memory use
-astrometricslib/pipelines/spectroscopy/utilities/calibration_tuner.py,_FRACTIONAL_PROMINENCE_STEP,Search step size
 astrometricslib/pipelines/spectroscopy/utilities/registration_quality.py,_UNBOUNDED_SIGMA,Unbounded sigma sentinel
 astrometricslib/pipelines/stacking/calibration_catalog.py,query_calibration_frames.offset,Pagination start; 0 means from the first row
 astrometricslib/pipelines/stacking/calibration_catalog.py,query_calibration_sets.offset,Pagination start; 0 means from the first row
@@ -502,6 +491,8 @@ astrometricslib/pipelines/stacking/frame_screening.py,QUALITY_ROWS_WINDOW,Progre
 astrometricslib/pipelines/stacking/frame_screening.py,SET_ASIDE_WINDOW,Progress-bar windows; display only.
 astrometricslib/pipelines/stacking/live_check.py,BACKLOG_THREADS,how many frames are read at once; no effect on a result
 astrometricslib/pipelines/stacking/metrics.py,_context_metric.definition_version,Version number of a metric definition
+astrometricslib/pipelines/stacking/noise_forecast.py,HOUR_S,unit or physical constant
+astrometricslib/pipelines/stacking/noise_forecast.py,hour_still_helps.usual_over_planned_sky,Neutral default: the new sky is the same as the old one
 astrometricslib/pipelines/stacking/noise_forecast.py,noise_ratio_after.usual_over_planned_sky,Neutral default: the new sky is the same as the old one
 astrometricslib/pipelines/stacking/post_processing/aperture_placement.py,APERTURE_SEED,software plumbing
 astrometricslib/pipelines/stacking/post_processing/aperture_size_noise.py,_BOOTSTRAP_SEED,software plumbing
@@ -536,6 +527,10 @@ astrometricslib/pipelines/stacking/post_processing/normalization_scale.py,EXPOSU
 astrometricslib/pipelines/stacking/post_processing/preview_cosmic_clarity.py,COSMIC_CLARITY_TIMEOUT_SECONDS,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/preview_graxpert.py,GRAXPERT_TIMEOUT_SECONDS,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/preview_graxpert.py,GRAXPERT_UNIT_LIMIT,GraXpert's own rescale threshold (it leaves an image alone when its brightest pixel is 1.0 or less); not a choice. Measured 2026-11-28.
+astrometricslib/pipelines/stacking/post_processing/preview_sharpen.py,DECONVOLUTION_TIMEOUT_SECONDS,"Sampling, numerics, plumbing or math constant."
+astrometricslib/pipelines/stacking/post_processing/preview_sharpen.py,STARNET_TIMEOUT_SECONDS,"Sampling, numerics, plumbing or math constant."
+astrometricslib/pipelines/stacking/post_processing/preview_sharpen.py,_NOISE_SQUARE_DATA_SHARE,Share of a square that must hold data for a noise measurement.
+astrometricslib/pipelines/stacking/post_processing/preview_sharpen.py,_NOISE_SQUARE_PIXELS,Size of the sample that the added noise is measured on.
 astrometricslib/pipelines/stacking/post_processing/quarter_turn.py,_TURNS_DEGREES,The four quarter turns of an image; geometry
 astrometricslib/pipelines/stacking/post_processing/sky_levelling.py,_FOOTPRINT_NOISE_WIDTHS,Detection level (three noise widths) of the star footprints kept out of the sky sample; a little texture taken as stars only leaves it out of the sky.
 astrometricslib/pipelines/stacking/post_processing/sky_levelling.py,_MINIMUM_SKY_SHARE,Fewest sky pixels needed to measure the sky levels; a sanity guard.
@@ -583,10 +578,6 @@ astrometricslib/pipelines/stacking/pre_processing/blink_pair.py,EDGE_MARGIN_PX,D
 astrometricslib/pipelines/stacking/pre_processing/blink_pair.py,REFERENCE_MINIMUM_FLUX_FRACTION,"Display choice of a reference star, picked by eye; does not act on data"
 astrometricslib/pipelines/stacking/pre_processing/blink_pair.py,REFERENCE_STAR_COUNT,Number of candidate stars offered to the caller for a display; not a detection limit
 astrometricslib/pipelines/stacking/pre_processing/calibration_assessment.py,MAXIMUM_FRAMES_OF_CONCERN,"Sampling, numerics, plumbing or math constant."
-astrometricslib/pipelines/stacking/pre_processing/frame_set_aside.py,EARLIER_COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN,Limit made for star values of definition version 1; kept so old results keep their warnings
-astrometricslib/pipelines/stacking/pre_processing/frame_set_aside.py,EARLIER_ELONGATION_RISE_ABOVE_MEDIAN,Limit made for star values of definition version 1; kept so old results keep their warnings
-astrometricslib/pipelines/stacking/pre_processing/frame_set_aside.py,EARLIER_STRETCHED_STAR_WARNING_ELONGATION,Limit made for star values of definition version 1; kept so old results keep their warnings
-astrometricslib/pipelines/stacking/pre_processing/frame_set_aside.py,EARLIER_TRAILED_ELONGATION_LIMIT,Limit made for star values of definition version 1; kept so old results keep their warnings
 astrometricslib/pipelines/stacking/pre_processing/frame_set_aside.py,MEASUREMENT_THREADS,software plumbing
 astrometricslib/pipelines/stacking/pre_processing/frame_set_aside.py,WARN_SET_ASIDE_FRACTION,Share of a session set aside above which a warning is added; it blocks nothing (STK-03)
 astrometricslib/pipelines/stacking/pre_processing/set_aside_listing.py,_SNAPSHOT_CACHE_SIZE,"Memory cap of the set-aside folder cache; speed only, the listing is the same"
@@ -625,10 +616,6 @@ astrometricslib/utilities/spectroscopy_models.py,ConfigLoader.load_spectroscopy_
 astrometricslib/utilities/stack_labels.py,LABELS_FILE_VERSION,Version number of the saved labels-file layout; plumbing
 astrometricslib/utilities/stack_preview_path.py,PREVIEW_JPEG_QUALITY,Output file quality setting
 astrometricslib/visualization/helpers.py,plot_astrometry.limit,Row or item cap that callers pass; plumbing
-astrometricslib/visualization/helpers.py,plot_fits_star_field.active_index,Index of the highlighted star; 0 means the first
-astrometricslib/visualization/helpers.py,plot_fits_star_field.percentile,Display stretch percentile; not used in results
-astrometricslib/visualization/helpers.py,plot_photometry_analysis.hspace,Plot layout spacing
-astrometricslib/visualization/helpers.py,plot_spectroscopy_analysis.hspace,Plot layout spacing
 astrometricslib/visualization/helpers.py,plot_target_dashboard.limit,Row or item cap that callers pass; plumbing
 astrometricslib/visualization/helpers.py,plot_target_photometry.limit,Row or item cap that callers pass; plumbing
 astrometricslib/visualization/helpers.py,plot_target_spectroscopy.limit,Row or item cap that callers pass; plumbing
@@ -639,6 +626,9 @@ astrometricslib/visualization/layers/dispersion_overlay.py,DispersionOverlay.ren
 astrometricslib/visualization/layers/image_overlay.py,ImageOverlay.render.percentile,Display stretch percentile; not used in results
 astrometricslib/visualization/layers/star_overlay.py,StarOverlay.render.active_index,Index of the highlighted star; 0 means the first
 astrometricslib/visualization/sky_placement.py,GRID_POINTS_PER_SIDE,Grid points for drawing a stack picture on a sky chart; display only
+wayfindinglib/drivers/ekos/dark_files.py,BIAS_EXPOSURE_S,"The shortest exposure of the camera, a fact of the sensor"
+wayfindinglib/drivers/ekos/dark_files.py,_FLAT_TOLERANCE_ADU,"The default of the KStars option that decides; Ekos ignores the value of the file"
+wayfindinglib/drivers/ekos/dark_files.py,_PREACTION_NONE,Numeric code of an Ekos file value
 wayfindinglib/observation/execution/ekos_guide.py,_CONNECTED,"a number of Ekos, fixed by KStars"
 wayfindinglib/observation/execution/ekos_guide.py,_ABORTED,"a number of Ekos, fixed by KStars"
 wayfindinglib/observation/execution/ekos_guide.py,_DISCONNECTED,"a number of Ekos, fixed by KStars"
@@ -646,9 +636,13 @@ wayfindinglib/observation/execution/ekos_guide.py,_CALIBRATION_ERROR,"a number o
 wayfindinglib/observation/execution/ekos_guide.py,_POLL_SECONDS,time between two looks; no effect on a result
 wayfindinglib/observation/execution/ekos_guide.py,_BEGIN_SECONDS,how long to wait for an answer; affects only failure handling
 wayfindinglib/observation/execution/ekos_guide.py,_GUIDING_SECONDS,how long to wait for an answer; affects only failure handling
+wayfindinglib/observation/execution/guider_equipment.py,CONNECT_WAIT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observation/execution/night_darks.py,_FLAT_PATIENCE_SECONDS,Time until the person is told that the light does not fit; changes no frame
+wayfindinglib/observation/execution/night_darks.py,_FULL_SCALE_ADU,"Full scale of 16 bits, used without a camera profile"
 wayfindinglib/observation/planning/night_window.py,SUNSET_ALTITUDE_DEG,"the definition of sunrise and sunset, a physical angle"
 wayfindinglib/observation/planning/start_time.py,SET_START_RESERVE_S,Small reserve before a set start; design choice
 wayfindinglib/shared/calibration_matching.py,_UNKNOWN_FLAT_EXPOSURE_S,"Placeholder in a suggested row, which the user sets"
+wayfindinglib/observatory/performance/nights/computer_health.py,JOURNAL_STARTS_READ,How many starts of the telescope computer are read; size only
 wayfindinglib/observatory/performance/nights/envelope_assembly.py,_SAMPLE_READ_LIMIT,Read limit never cuts a night; plumbing
 wayfindinglib/observatory/performance/guiding/guider_calibration_check.py,_SAME_CALIBRATION_SHARE,Rounding of the logged speeds; decides which runs share a calibration
 wayfindinglib/observatory/performance/guiding/guiding_spectrum.py,_FREQUENCY_POINTS,Frequency grid resolution; algorithm structure
@@ -664,9 +658,6 @@ wayfindinglib/shared/observation_reading.py,IMAGING_NOW_WINDOW_SECONDS,Display w
 wayfindinglib/shared/performance_envelope.py,EARLIER_BLUR_TOLERANCE_FRACTION,Limit made for star values of definition version 1; kept so old results keep their warnings
 wayfindinglib/shared/performance_envelope.py,MAD_TO_SIGMA,unit or physical constant
 wayfindinglib/shared/performance_envelope.py,SIDEREAL_RATE_ARCSEC_PER_SECOND,Physical sidereal rate
-wayfindinglib/observatory/performance/pointing/pointing_model.py,MINIMUM_POINTS,Fewest points a fit is tried with: the structure of a six-term fit
-wayfindinglib/observatory/performance/pointing/pointing_model.py,RANK_TOLERANCE,Numerical rank cutoff of the least-squares solve
-wayfindinglib/observatory/performance/pointing/pointing_model.py,_TERM_COUNT,Number of fitted terms: structure of the model
 wayfindinglib/shared/capture_overheads.py,wall_clock_estimate.autofocus_runs,Count of autofocus runs; 0 means none
 wayfindinglib/observatory/performance/focus/focus_drift.py,BOOTSTRAP_SEED,software plumbing
 wayfindinglib/observatory/performance/focus/focus_drift.py,_insufficient.dropped,Count of dropped items; 0 means none
@@ -687,8 +678,6 @@ wayfindinglib/shared/star_definitions.py,EARLIER_STAR_DEFINITION,Metric definiti
 wayfindinglib/shared/star_definitions.py,PRESENT_STAR_DEFINITION,Metric definition version
 wayfindinglib/observation/planning/target_sky.py,CLOSE_MOON_DEG,when a card says the Moon is close; a label on screen and no effect on any choice
 wayfindinglib/observation/planning/target_sky.py,CLOSE_MOON_LIT,when a card says the Moon is close; a label on screen and no effect on any choice
-wayfindinglib/observatory/performance/pointing/tracking_risk.py,DEC_STEP_DEG,Grid spacing for risk map; resolution only
-wayfindinglib/observatory/performance/pointing/tracking_risk.py,HA_STEP_DEG,Grid spacing for risk map; resolution only
 wayfindinglib/observatory/performance/guiding/unguided_mount_error.py,_GRID_OVERSAMPLING,numerical grid resolution
 wayfindinglib/observatory/performance/guiding/unguided_mount_error.py,_MAD_TO_SIGMA,unit or physical constant
 wayfindinglib/observatory/performance/guiding/unguided_mount_error.py,_NOISE_FLOOR_ARCSEC,Division guard for noise-free test data
@@ -696,6 +685,7 @@ wayfindinglib/observatory/performance/guiding/unguided_mount_error.py,reconstruc
 wayfindinglib/api/observatory/imaging.py,ImagingControl.capture.count,Frame count; 1 means one frame
 wayfindinglib/api/observatory/imaging.py,ImagingControl.capture.delay_s,Delay between frames; 0 means none
 wayfindinglib/api/observatory/internal_calls.py,InternalCalls.query_focus_models.offset,Query paging offset; 0 means from the first item
+wayfindinglib/observatory/control/computer_setup.py,_RETRY_SECONDS,Timeout or wait; affects only when a setup step is tried again
 wayfindinglib/observatory/control/context.py,PERFORMANCE_CACHE_ENTRIES,Cache size; plumbing
 wayfindinglib/api/observatory/performance.py,EquipmentPerformance.query.offset,Pagination start; 0 means from the first row
 wayfindinglib/api/observatory/internal_calls.py,InternalCalls.query_guider_calibrations.offset,Query paging offset; 0 means from the first item
@@ -724,6 +714,7 @@ wayfindinglib/drivers/catalog/deep_star_catalog_builder.py,_ANONYMOUS_ASYNC_ROW_
 wayfindinglib/drivers/catalog/deep_star_catalog_builder.py,_CONSECUTIVE_FAILURE_LIMIT,Stops download after repeated failures; plumbing
 wayfindinglib/drivers/catalog/deep_star_catalog_builder.py,_RETRY_BACKOFF_BASE_SECONDS,Network retry backoff
 wayfindinglib/drivers/catalog/deep_star_catalog_builder.py,estimate_catalog_size.sample_count,Number of chunks sampled to estimate catalog size; estimate only
+wayfindinglib/drivers/catalog/deep_star_catalog_driver.py,_FULL_GAIA_MAXIMUM_RADIUS_DEG,The widest view that reads the full Gaia catalog; a choice of the user
 wayfindinglib/drivers/catalog/deep_star_catalog_driver.py,_MAXIMUM_STARS_PER_QUERY,Plumbing: query size
 wayfindinglib/drivers/catalog/deep_star_catalog_driver.py,_NO_MAGNITUDE_LIMIT,Sentinel meaning no limit
 wayfindinglib/drivers/catalog/deep_star_store.py,BRIGHT_TIER_MAX_MAGNITUDE,Storage tier split; no result change
@@ -799,6 +790,7 @@ wayfindinglib/drivers/indi/property_wait.py,wait_for_report.poll_interval,Pollin
 wayfindinglib/drivers/indi/property_wait.py,wait_for_switch_state.poll_interval,Polling interval; plumbing
 wayfindinglib/drivers/indi/property_wait.py,wait_for_switch_state.timeout,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.B_ALSO,INDI protocol value
+wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.INDI_BLOB,INDI protocol value
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.B_NEVER,INDI protocol value
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.B_ONLY,INDI protocol value
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.IPS_ALERT,INDI protocol value
@@ -816,6 +808,12 @@ wayfindinglib/drivers/indi_worker.py,_ANSWER_TO_A_HELD_CALL_SECONDS,Turn taking 
 wayfindinglib/drivers/indi_worker.py,_PARENT_LIVENESS_CHECK_SECONDS,Parent liveness poll
 wayfindinglib/drivers/indi_worker.py,_WORKER_START_SECONDS,Time a process gets to start
 wayfindinglib/drivers/indi_worker.py,_LONG_CALLS,Timeout or wait; affects only failure handling
+wayfindinglib/drivers/phd2/calibration_step.py,CALIBRATION_DISTANCE_PIXELS,PHD2's own default for its calibration step calculator
+wayfindinglib/drivers/phd2/calibration_step.py,CALIBRATION_TARGET_STEPS,PHD2's own default for its calibration step calculator
+wayfindinglib/drivers/phd2/calibration_step.py,CALIBRATION_MIN_STEPS,PHD2's own limit
+wayfindinglib/drivers/phd2/calibration_step.py,CALIBRATION_MAX_STEPS,PHD2's own limit
+wayfindinglib/drivers/phd2/calibration_step.py,CALIBRATION_STEP_ROUNDING_MILLISECONDS,PHD2's own rounding
+wayfindinglib/drivers/phd2/calibration_step.py,CALIBRATION_MAX_DECLINATION_DEGREES,PHD2's own limit
 wayfindinglib/drivers/phd2/guide_log_parser.py,_PERCENT_THRESHOLD,Percent versus fraction format detection
 wayfindinglib/drivers/phd2/phd2_client.py,DEFAULT_PHD2_PORT,software plumbing
 wayfindinglib/drivers/phd2/phd2_client.py,PHD2Client.open_session.timeout_seconds,Timeout or wait; affects only failure handling
@@ -830,6 +828,7 @@ wayfindinglib/drivers/phd2/phd2_client.py,_READ_CHUNK_BYTES,software plumbing
 wayfindinglib/drivers/phd2/phd2_client.py,_RECONNECT_COOLDOWN_SECONDS,Reconnect backoff; failure plumbing
 wayfindinglib/drivers/phd2/phd2_client.py,_SESSION_EVENT_LIMIT,Event buffer size
 wayfindinglib/drivers/phd2/phd2_client.py,_SOCKET_TIMEOUT_SECONDS,Socket poll timeout
+wayfindinglib/drivers/phd2/phd2_events.py,WARNING_KEPT_SECONDS,how long a warning of PHD2 stays shown after it was last sent; no effect on a result
 wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.__init__.history_limit,Length of the kept history; plumbing
 wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.close.timeout_seconds,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.stop.timeout_seconds,Timeout or wait; affects only failure handling
@@ -893,10 +892,6 @@ wayfindinglib/observation/execution/night_reading.py,STAGE_FOCUSING,Status numbe
 wayfindinglib/observatory/performance/nights/performance_records.py,query_performance.offset,Pagination start; 0 means from the first row
 wayfindinglib/observatory/control/external_alignment.py,GATHER_SECONDS,Wait that groups records into one write; plumbing
 wayfindinglib/observatory/performance/capture/frame_end_detection.py,COUNTDOWN_JUMP_SECONDS,Plumbing: detection of a clock jump
-wayfindinglib/observatory/performance/guiding/guide_exposure_ladder_tasks.py,FRAME_WAIT_MARGIN_SECONDS,Wait margin; plumbing
-wayfindinglib/observatory/performance/guiding/guide_exposure_ladder_tasks.py,_POLL_SECONDS,Poll interval
-wayfindinglib/observatory/performance/guiding/guiding_log_ingestion.py,_REFIT_SAMPLE_LIMIT,Read limit; plumbing
-wayfindinglib/observatory/performance/guiding/guiding_log_ingestion.py,refit_and_persist_guiding_spectrum.limit,Row or item cap that callers pass; plumbing
 wayfindinglib/observatory/control/hardware_operations.py,SLEW_DONE_LOOKS,Looks in a row that end a wait; plumbing
 wayfindinglib/observatory/control/hardware_operations.py,SLEW_POLL_SECONDS,Polling interval of a wait; plumbing
 wayfindinglib/observatory/control/hardware_operations.py,SLEW_WAIT_TIMEOUT_SECONDS,Timeout of a wait for the mount; the wait ends with a status
@@ -910,7 +905,6 @@ wayfindinglib/observatory/performance/nights/live_session_status_task.py,get_liv
 wayfindinglib/observatory/performance/guiding/mount_error_tasks.py,_SAMPLE_READ_LIMIT,Read limit; plumbing
 wayfindinglib/observatory/performance/guiding/mount_error_tasks.py,measure_guiding_spectrum.limit,Row or item cap that callers pass; plumbing
 wayfindinglib/observatory/performance/nights/night_history.py,MAXIMUM_LIMIT,Reply count cap
-wayfindinglib/observatory/performance/pointing/pointing_log_ingestion.py,compute_pointing_model.limit,Row or item cap that callers pass; plumbing
 wayfindinglib/observatory/control/remote_transfer_tasks.py,EXAMPLE_FILE_COUNT,Example list size
 wayfindinglib/observatory/control/remote_transfer_tasks.py,PROGRESS_POLL_SECONDS,Progress poll interval
 wayfindinglib/observatory/control/safety_monitor.py,_NON_UNKNOWN_SEVERITY,Severity ordering
@@ -961,6 +955,22 @@ wayfindinglib/drivers/phd2/phd2_events.py,FAILED_SETTLE_KEPT_SECONDS,Time a stat
 wayfindinglib/observation/planning/target_rise.py,first_time_within.ceiling_deg,Straight up: no upper limit unless the telescope sets one
 wayfindinglib/models/session/night_session.py,EKOS_TIMED_FIRST_S,"A limit inside Ekos (MIN_RUN_SECS of its scheduler), not ours to tune"
 wayfindinglib/drivers/ekos/plan_files.py,_LONGEST_WAIT_S,Safety timeout of a wait script; only reached when something went wrong
+wayfindinglib/drivers/ekos/dawn_files.py,LAST_PICTURE_S,"how long the end at dawn waits for the picture under way; a safety limit, not tuning"
+wayfindinglib/drivers/ekos/dawn_files.py,_GUIDER_STOP_S,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/drivers/ekos/dawn_files.py,_LOCK_WAIT_S,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/drivers/ekos/change_files.py,HOLD_S,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/drivers/ekos/change_files.py,_ALIVE_S,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/drivers/ekos/scheduler_lock.py,STALE_MINUTES,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/drivers/ekos/plan_files.py,write_plan.first_order,The first number of the job file names
+wayfindinglib/observation/execution/ekos_session.py,_STOP_WAIT_S,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observation/execution/ekos_session.py,_STARTUP_WAIT_S,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observation/execution/ekos_session.py,_STARTUP_LOOKS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observation/execution/guider_equipment.py,_STOP_CAPTURE_S,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observation/execution/guider_equipment.py,_STOP_POLL_S,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observation/execution/night_reading.py,CAPTURE_PROGRESS,Numeric code of an Ekos D-Bus value
+wayfindinglib/observation/execution/night_reading.py,CAPTURE_CAPTURING,Numeric code of an Ekos D-Bus value
+wayfindinglib/observation/execution/night_reading.py,CAPTURE_SUSPENDED,Numeric code of an Ekos D-Bus value
+wayfindinglib/observation/execution/night_change.py,holding_scheduler.wait_s,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observation/execution/ekos_capture.py,capture.count,Number of pictures the caller asks for
 wayfindinglib/observation/execution/ekos_capture.py,capture.delay_s,No pause unless the caller asks for one
 wayfindinglib/observation/execution/ekos_capture.py,_CONNECTED,Numeric code of an Ekos D-Bus value
@@ -985,6 +995,7 @@ wayfindinglib/observatory/control/park_watch.py,_LONGEST_PARK_SECONDS,"Network r
 wayfindinglib/observatory/control/park_watch.py,_TRIES,"Network retry, timeout or physical ratio; affects only failure handling"
 wayfindinglib/observatory/control/external_alignment.py,LATE_SYNC_SECONDS,Recognizes a sync that the INDI session records late
 wayfindinglib/observatory/performance/nights/stored_results.py,NIGHT_RESULTS_VERSION,version number of the method behind stored results; no effect on a result
+wayfindinglib/observatory/performance/nights/ekos_log_ingestion.py,_POLAR_ALIGNED_ARCSEC,the limit of the word aligned for a polar error; no measurement depends on it
 astrometricslib/_internal/drivers/siril/stacking/partial_stacks.py,_BASE_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/siril/stacking/partial_stacks.py,_TIMEOUT_SECONDS_PER_FRAME,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/pipelines/stacking/noise_curve.py,_ERROR_DRAWS,Number of random draws for an error estimate; does not move the result
@@ -995,3 +1006,41 @@ astrometricslib/pipelines/stacking/noise_curve.py,_MINIMUM_REFERENCE_STARS,"Smal
 astrometricslib/pipelines/stacking/noise_curve.py,_MINIMUM_SKY_CIRCLES,"Smallest sample; below it the noise curve is refused, never changed"
 astrometricslib/pipelines/stacking/noise_curve.py,_REFERENCE_STAR_CANDIDATES,Sample size of the noise curve; changes only its error
 astrometricslib/pipelines/stacking/noise_curve.py,_SEED,"Fixed seed, so that a run repeats exactly"
+astrometricslib/pipelines/spectroscopy/frame_check.py,_KEPT_FRAMES,How many frames' readings are kept in memory; speed only
+astrometricslib/pipelines/spectroscopy/frame_check.py,_START_TRIES,Frames read to find a session's first star; limits the time taken only
+wayfindinglib/observatory/control/hardware_operations.py,_LAST_GUIDE_PULSE_SECONDS,Hardware wait: longer than the longest guide pulse (2.5 s)
+wayfindinglib/observation/execution/ekos_auto_connect.py,_TRIES,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observation/execution/ekos_auto_connect.py,_FIRST_PAUSE_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observation/execution/ekos_auto_connect.py,_IDLE,Numeric code of an Ekos D-Bus value
+wayfindinglib/observation/execution/ekos_session.py,_PENDING,Numeric code of an Ekos D-Bus value
+wayfindinglib/observation/execution/ekos_session.py,_ERROR,Numeric code of an Ekos D-Bus value
+wayfindinglib/observation/execution/ekos_auto_connect.py,_CLOCK_DIFFERENCE_SECONDS,Input sanity limit
+wayfindinglib/observation/execution/ekos_auto_connect.py,_DEVICE_WAIT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observation/execution/ekos_auto_connect.py,_DEVICE_FAILED_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+wayfindinglib/observation/execution/ekos_auto_connect.py,_DEVICE_POLL_SECONDS,Polling interval of a wait; plumbing
+wayfindinglib/observation/execution/ekos_auto_connect.py,_TELESCOPE_BIT,Bit of INDI's DRIVER_INTERFACE value; a fixed code
+wayfindinglib/observation/execution/ekos_auto_connect.py,_CAMERA_BIT,Bit of INDI's DRIVER_INTERFACE value; a fixed code
+wayfindinglib/observatory/control/camera_warm_up.py,WARM_UP_RATE_C_PER_MINUTE,"Owner's decision of 2026-12-30 (issue #350); how the camera is treated, changes no result"
+wayfindinglib/observatory/control/camera_warm_up.py,WARM_UP_TARGET_C,"Owner's decision of 2026-12-30 (issue #350); how the camera is treated, changes no result"
+wayfindinglib/observatory/control/camera_warm_up.py,_STEP_SECONDS,"Time between two steps of a warm-up, the same as INDI's own ramp"
+wayfindinglib/observatory/control/camera_warm_up.py,_POLL_SECONDS,Time between two looks
+wayfindinglib/observatory/control/camera_warm_up.py,_ANSWER_SECONDS,Time the camera gets to show a new setting
+wayfindinglib/observatory/control/camera_warm_up.py,_REACHED_WITHIN_C,Physical: how close a sensor reading counts as at its set temperature
+wayfindinglib/observatory/control/camera_warm_up.py,_OFF_PATH_C,Physical: a temperature change that shows another program set a temperature
+wayfindinglib/observatory/control/camera_warm_up.py,_RISE_C,INDI's own ramp threshold
+wayfindinglib/observatory/control/camera_warm_up.py,_IDLE_POWER_PERCENT,Physical: a cooler at this power does nothing
+wayfindinglib/observatory/control/camera_warm_up.py,_STALLED_SECONDS,Time limit of a warm-up that no longer rises
+wayfindinglib/observatory/control/camera_warm_up.py,_LONGEST_WARM_UP_SECONDS,Time limit; affects only failure handling
+wayfindinglib/observatory/control/camera_warm_up.py,_LONGEST_HAND_BACK_SECONDS,Time limit; affects only failure handling
+wayfindinglib/observatory/control/camera_warm_up.py,_SAME_SLOPE,Comparison tolerance of two settings
+wayfindinglib/observation/execution/ekos_align.py,_FAILED,Number of a state in KStars
+wayfindinglib/observation/execution/ekos_align.py,_SOLVE_ONLY,Number of a choice in KStars
+wayfindinglib/observation/execution/ekos_align.py,_CHECK_SECONDS,Wait timeout; plumbing
+wayfindinglib/observation/execution/play_takeup.py,_MOST_ARCMIN,"Safety cap of the design the person approved (never more than 1 degree); not tuned"
+wayfindinglib/observation/execution/play_takeup.py,_ALTITUDE_MARGIN_DEG,Safety margin of the design the person approved; not tuned
+wayfindinglib/observation/execution/play_takeup.py,_READY_SECONDS,Wait timeout; plumbing
+wayfindinglib/observation/execution/play_takeup.py,_DONE_SECONDS,Wait timeout; plumbing
+wayfindinglib/observation/execution/play_takeup.py,_POLL_SECONDS,Poll interval; plumbing
+astrometricslib/_internal/drivers/siril/stacking/calibration_masters.py,_MASTER_SCRIPT_TIMEOUT_SECONDS,Wait timeout; plumbing
+astrometricslib/pipelines/photometry/pre_processing/pixel_calibration.py,_SIRIL_FULL_SCALE_ADU,Siril's own factor between its floating-point files and ADU
+astrometricslib/pipelines/photometry/pre_processing/pixel_calibration.py,_DARK_CURRENT_PIXEL_STEP,Pixels sampled for a median; saves time and does not move the result

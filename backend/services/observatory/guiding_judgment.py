@@ -5,12 +5,17 @@ arcseconds, from the equipment in use, so it follows an equipment change.
 Guiding is high only when its total error (right ascension and declination
 combined) is above the limit. The desktop app and the phone app show this
 judgment and make none of their own.
+
+A guide reading carries the time of the telescope computer. `GuideArrival`
+moves the readings onto this computer's clock when that clock is wrong, so
+that guiding going on now is not taken for old.
 """
 
 import logging
 import math
 import sqlite3
 import time
+from collections.abc import Callable
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -21,6 +26,57 @@ logger = logging.getLogger(__name__)
 
 SAMPLE_MAX_AGE_SECONDS = 60.0
 """A guide sample older than this is not the guiding going on now."""
+
+
+CLOCK_TOLERANCE_SECONDS = 30.0
+"""A reading this far from the moment it came shows a wrong clock. Less is the
+time it took to get here."""
+
+
+class GuideArrival:
+    """Age the guide readings by when they came, not by their own clock."""
+
+    def __init__(self, clock: Callable[[], float] = time.time) -> None:
+        """Start with no difference between the clocks.
+
+        Parameters
+        ----------
+        clock : callable, optional
+            Unix time in seconds, of this computer.
+        """
+        self._clock = clock
+        self._has_read = False
+        self._newest: float | None = None
+        self._offset = 0.0
+
+    def on_this_clock(self, history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Give the readings with times of this computer's clock.
+
+        The difference is measured only from a reading that came since the
+        last call: an old one says nothing about the clock.
+
+        Parameters
+        ----------
+        history : `list` [`dict`]
+            The guide readings, oldest first; ``time`` in Unix seconds.
+
+        Returns
+        -------
+        history : `list` [`dict`]
+            The same readings, moved when the clocks differ.
+        """
+        try:
+            newest = float(history[-1]["time"]) if history else None
+        except KeyError, TypeError, ValueError:
+            return history
+        if self._has_read and newest is not None and newest != self._newest:
+            difference = self._clock() - newest
+            if abs(difference - self._offset) > CLOCK_TOLERANCE_SECONDS:
+                self._offset = difference if abs(difference) > CLOCK_TOLERANCE_SECONDS else 0.0
+        self._has_read, self._newest = True, newest
+        if not self._offset:
+            return history
+        return [{**item, "time": item["time"] + self._offset} for item in history]
 
 
 class GuidingVerdict(BaseModel):

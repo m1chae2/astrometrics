@@ -11,6 +11,8 @@ export interface ProcessingStatusProps {
     isProcessing: boolean;
     /** The status of the selected job's own record ("running", "completed", ...), when there is one. */
     jobStatus?: string | null;
+    /** Whether a job is selected, so the panel never says that none is. */
+    hasSelectedJob?: boolean;
     logLines: string[];
     onCancel?: () => void;
     onClear?: () => void;
@@ -38,11 +40,10 @@ export function chooseProcessingHeader(
     if (status && RUNNING_JOB_STATUSES.includes(status)) {
         return { title: 'Processing Active', isRunning: true, isSuccess: false };
     }
-    if (status === 'completed') {
-        return { title: 'Processing Successful', isRunning: isProcessing, isSuccess: !isProcessing };
-    }
-    if (status === 'failed') return { title: 'Processing Failed', isRunning: isProcessing, isSuccess: false };
-    if (status === 'cancelled') return { title: 'Cancelled', isRunning: isProcessing, isSuccess: false };
+    // A job that is over reads as it ended, whatever else still runs.
+    if (status === 'completed') return { title: 'Processing Successful', isRunning: false, isSuccess: true };
+    if (status === 'failed') return { title: 'Processing Failed', isRunning: false, isSuccess: false };
+    if (status === 'cancelled') return { title: 'Cancelled', isRunning: false, isSuccess: false };
 
     if (isProcessing) return { title: 'Processing Active', isRunning: true, isSuccess: false };
     return { title: hasLog ? 'Processing Complete' : 'Idle', isRunning: false, isSuccess: false };
@@ -51,6 +52,7 @@ export function chooseProcessingHeader(
 export const ProcessingStatus: React.FC<ProcessingStatusProps> = ({
     isProcessing,
     jobStatus,
+    hasSelectedJob = false,
     logLines,
     onCancel,
     onClear
@@ -74,6 +76,12 @@ export const ProcessingStatus: React.FC<ProcessingStatusProps> = ({
     // (including one started outside the UI, e.g. from a script).
     const { title, isRunning, isSuccess } = chooseProcessingHeader(isProcessing, jobStatus, logLines.length > 0);
 
+    // What the empty panel says. A selected job that has ended without a log line has nothing to add to
+    // its header, so the panel stays empty.
+    let waiting = 'No job selected.';
+    if (hasSelectedJob) waiting = isRunning ? 'Waiting for output...' : '';
+    else if (isProcessing) waiting = 'Waiting for output...';
+
     return (
         <div className={`processing-status-panel ${isSuccess ? 'processing-status-panel--success' : ''}`}>
             <div className="processing-status-header">
@@ -95,10 +103,8 @@ export const ProcessingStatus: React.FC<ProcessingStatusProps> = ({
                 </div>
             </div>
             <div className="processing-status-body" ref={containerRef}>
-                {logLines.length === 0 && (
-                    <div className="processing-status-body__waiting">
-                        {isProcessing ? 'Waiting for output...' : 'No job selected.'}
-                    </div>
+                {logLines.length === 0 && waiting && (
+                    <div className="processing-status-body__waiting">{waiting}</div>
                 )}
                 {logLines.map((line, index) => (
                     <div key={index}>{line}</div>

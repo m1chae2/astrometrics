@@ -1,14 +1,15 @@
-"""Purpose: Unit tests for reading dither events from a KStars log.
+"""Purpose: Unit tests for reading a KStars log.
 
-Description: The sample lines are cut from a real KStars log (session of
-2026-10-02), keeping each message the guider writes around a dither.
+Description: The sample lines keep the form of a real KStars log: each message
+the guider writes around a dither, and those of the Polar Alignment Assistant,
+with its angles. All values are made up.
 """
 
 from pathlib import Path
 
 import pytest
 
-from wayfindinglib.drivers.ekos.kstars_log_parser import parse_dither_events
+from wayfindinglib.drivers.ekos.kstars_log_parser import parse_dither_events, parse_polar_alignments
 
 
 def _line(time: str, message: str, module: str = "guide") -> str:
@@ -80,3 +81,73 @@ def test_a_missing_file_or_a_log_without_dithers_gives_no_events(tmp_path: Path)
     assert (
         parse_dither_events(_write_log(tmp_path, "[2026-10-02T21:09:22.464 MDT INFO ][ x] - hello\n")) == []
     )
+
+
+def _align(time: str, message: str) -> str:
+    """Build one line of the alignment module.
+
+    Returns
+    -------
+    line : `str`
+        The line, with the quotes inside the message escaped, as KStars does.
+    """
+    return _line(time, message.replace('"', '\\"'), module="align")
+
+
+def _refresh(number: int, az: str, alt: str, total: str) -> str:
+    """Build the line that Ekos writes after a picture during adjusting.
+
+    Returns
+    -------
+    message : `str`
+        The message.
+    """
+    return f'PAA Refresh({number}): Corrected az: {az}" alt: {alt}" total:  {total}"'
+
+
+_START = "Starting Polar Alignment Assistant process v3.0 ..."
+_STOP = "Stopping Polar Alignment Assistant process..."
+_FIRST = "Polar Alignment Error:  00° 42' 28\". Azimuth: -00° 39' 33\"  Altitude: -00° 15' 29\""
+_POLAR_LOG = "\n".join([
+    _align("20:00:00.000", _START),
+    _align("20:00:52.000", _FIRST),
+    _align("20:01:00.000", _refresh(1, "-00° 03' 06", " 00° 12' 32", "00° 12' 55")),
+    _align("20:03:00.000", _refresh(2, " 00° 00' 16", "-00° 00' 01", "00° 00' 16")),
+    _align("20:03:10.000", _STOP),
+    # A second run, ended before any refresh.
+    _align("21:00:00.000", _START),
+    _align("21:00:50.000", _FIRST),
+    _align("21:01:00.000", _STOP),
+    # A third that measured nothing.
+    _align("22:00:00.000", _START),
+    _align("22:00:10.000", _STOP),
+])
+
+
+def test_each_polar_alignment_run_gives_its_last_measurement(tmp_path: Path) -> None:
+    """After the refreshes, or the first error when there were none."""
+    runs = parse_polar_alignments(_write_log(tmp_path, _POLAR_LOG))
+
+    refreshed, unrefreshed = runs
+    assert refreshed == {
+        "timestamp": pytest.approx(1790992800.0),
+        "total_error_arcsec": 16.0,
+        "az_error_arcsec": 16.0,
+        "alt_error_arcsec": -1.0,
+    }
+    errors = (
+        unrefreshed["total_error_arcsec"],
+        unrefreshed["az_error_arcsec"],
+        unrefreshed["alt_error_arcsec"],
+    )
+    assert errors == pytest.approx((2548.0, -2373.0, -929.0))
+
+
+def test_a_log_cut_inside_a_run_still_gives_it(tmp_path: Path) -> None:
+    """It is dated by the first line read."""
+    text = _align("20:03:00.000", _refresh(9, "00° 01' 00", "00° 00' 30", "00° 01' 07"))
+
+    (run,) = parse_polar_alignments(_write_log(tmp_path, text))
+
+    assert run["total_error_arcsec"] == pytest.approx(67.0)
+    assert parse_polar_alignments(str(tmp_path / "missing.txt")) == []

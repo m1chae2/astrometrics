@@ -430,3 +430,28 @@ def test_the_driver_uses_the_source_and_skips_the_synthetic_mark(tmp_path: Path)
     assert "SYNTHETC" not in fits.getheader(destination)
     plain = ExposureDriver(1, tmp_path / "standin", Path("log"), Path("stats"), 60.0, "M 13", 16.695, 36.46)
     assert not plain.deliver_real_frame(_simulated(tmp_path), destination)
+
+
+def test_a_delivery_folder_gives_a_targets_frames_and_deletes_nothing(tmp_path: Path) -> None:
+    """Any camera, light frames only, in turn, and the backend not asked."""
+    folder = tmp_path / "frames"
+    files = [
+        _write_frame(folder / "M 13" / f"light_{night}.fits", **_real_card(f"2026-05-0{night}T03:00:00.000"))
+        for night in (2, 1)
+    ]
+    _write_frame(folder / "M 13" / "dark.fits", **_real_card("2026-05-01T02:00:00", IMAGETYP="Dark Frame"))
+    library = FakeLibrary([])
+    source = FrameSource(library, tmp_path / "cache", camera="Another camera", folder=folder)
+    simulated = _simulated(tmp_path)
+    taken = []
+
+    for number in range(2):
+        destination = tmp_path / "standin" / f"saved_{number}.fits"
+        assert _deliver(source, simulated, destination)
+        header = fits.getheader(destination)
+        assert header[DELIVERED_KEYWORD] and header["DATE-OBS"] == "2026-11-07T04:00:00.000"
+        taken.append(header["ODATEOBS"])
+
+    assert taken == ["2026-05-01T03:00:00.000", "2026-05-02T03:00:00.000"]
+    assert library.calls == []
+    assert all(path.exists() and DELIVERED_KEYWORD not in fits.getheader(path) for path in files)

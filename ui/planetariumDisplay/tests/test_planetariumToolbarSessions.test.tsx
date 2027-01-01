@@ -85,7 +85,15 @@ describe('PlanetariumToolbar session picker', () => {
     });
 });
 
-describe('PlanetariumToolbar Measured Stars layer', () => {
+describe('PlanetariumToolbar Layers menu', () => {
+    /** The sky marks no pointings and draws no tracking risk heatmap. */
+    it('offers no Sync Markers and no tracking risk layer', async () => {
+        const user = userEvent.setup();
+        renderToolbar('all');
+        await user.click(screen.getByRole('button', { name: /Layers/ }));
+        expect(screen.queryByRole('checkbox', { name: /Sync Markers|Tracking Risk/ })).toBeNull();
+    });
+
     /** The Layers menu offers "Measured Stars" and no longer "Deep Catalog". */
     it('labels the library star switch Measured Stars', async () => {
         const user = userEvent.setup();

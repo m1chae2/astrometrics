@@ -29,10 +29,20 @@ from backend.services.coordinate_text import (
     format_right_ascension,
     parse_coordinate_text,
 )
-from backend.services.observatory.guiding_judgment import judge_live, main_pixel_limit_arcsec
+from backend.services.observatory.axis_stop_watch import AxisStopWatch
+from backend.services.observatory.device_loss_watch import DeviceLossWatch, is_off_equipment
+from backend.services.observatory.guider_alerts import guider_alerts
+from backend.services.observatory.guiding_judgment import (
+    GuideArrival,
+    judge_live,
+    main_pixel_limit_arcsec,
+)
 from backend.services.observatory.guiding_loss_watch import GuidingLossWatch
 from backend.services.observatory.guiding_service import guiding_start_refusal
 from backend.services.observatory.mount_stop_watch import MountStopWatch, mount_command_in_request
+from backend.services.observatory.session_rules import CALIBRATION_NAME, connects_device
+from backend.services.observatory.telescope_warnings import TelescopeWarnings
+from backend.services.subject_resolver import find_camera
 
 logger = logging.getLogger(__name__)
 
@@ -173,13 +183,29 @@ class TelescopeService:
         self._stop_watch = MountStopWatch()
         # Fed by `poll` only.
         self._guiding_watch = GuidingLossWatch(limit=self._guiding_far_off_limit)
+        self._axis_watch = AxisStopWatch()
+        self._guide_arrival = GuideArrival()
+        self._telescope_warnings = TelescopeWarnings(
+            lambda: self.wayfinder.observatory.get_status(parts=["remote"]).remote.clock_difference_s
+        )
         self._session_step: Callable[[], str | None] | None = None
+        self._waits_for_time: Callable[[], bool] = lambda: False
+        self._reads_unasked_park: Callable[[], bool] = lambda: False
         self._filter_alerts: Callable[[], list[dict[str, str]]] = list
+        # What the guider warned about at the last reading of the status.
+        self._guider_warnings: list[dict[str, Any]] = []
+        # Fed by `poll` with statuses and by the RPC dispatch with commands.
+        self._device_watch = DeviceLossWatch(camera_role=self._camera_role)
+        self._night_phase: Callable[[], str | None] = lambda: None
+        # What to show while the devices are connected after a switch-on.
+        self._connection_notes: Callable[[], dict[str, Any]] = dict
         # False until the poll has reached the telescope once. Until then
         # the alerts are unknown, not empty.
         self._alerts_known = False
         self._download_folder: Callable[[], str | None] = lambda: None
-        self._camera_says_darks = False
+        self._camera_says_calibration = False
+        # The calibration folder the last pictures went to.
+        self._calibration_folder = "Dark"
 
     def set_filter_alerts(self, filter_alerts: Callable[[], list[dict[str, str]]]) -> None:
         """Add the alerts about the filter to those the poll publishes.
@@ -191,6 +217,28 @@ class TelescopeService:
         """
         self._filter_alerts = filter_alerts
 
+    def set_night_phase(self, night_phase: Callable[[], str | None]) -> None:
+        """Attach what says where a session stands.
+
+        Parameters
+        ----------
+        night_phase : callable
+            Gives the phase (`TargetImagingExecutor.night_phase`), or `None`
+            without a session. It must not wait for the telescope.
+        """
+        self._night_phase = night_phase
+
+    def set_connection_notes(self, connection_notes: Callable[[], dict[str, Any]]) -> None:
+        """Add the words about the connection to the status.
+
+        Parameters
+        ----------
+        connection_notes : callable
+            Gives them (`AutoConnectService.notes`). It must not wait for the
+            telescope.
+        """
+        self._connection_notes = connection_notes
+
     def set_download_folder(self, download_folder: Callable[[], str | None]) -> None:
         """Say which folder a finished frame belongs to, when not the target's.
 
@@ -198,7 +246,7 @@ class TelescopeService:
         ----------
         download_folder : callable
             Gives the folder, such as ``"Dark"`` while a session takes its
-            darks, or `None` for the target's own.
+            calibration frames, or `None` for the target's own.
         """
         self._download_folder = download_folder
 
@@ -212,6 +260,24 @@ class TelescopeService:
             the telescope.
         """
         self._session_step = session_step
+
+    def set_mount_excuses(
+        self, waits_for_time: Callable[[], bool], reads_unasked_park: Callable[[], bool]
+    ) -> None:
+        """Attach what the watch on tracking must know of a session.
+
+        Parameters
+        ----------
+        waits_for_time : callable
+            Says whether it waits for a set time
+            (`TargetImagingExecutor.waits_for_time`).
+        reads_unasked_park : callable
+            Says whether it reads "parking" with no end under way
+            (`TargetImagingExecutor.reads_unasked_park`). Neither must wait
+            for the telescope.
+        """
+        self._waits_for_time = waits_for_time
+        self._reads_unasked_park = reads_unasked_park
 
     def set_auto_download_service(self, auto_download_service: Any) -> None:
         """Attach the service that copies finished frames into the library.
@@ -257,6 +323,78 @@ class TelescopeService:
             logger.debug("The guiding limit is not known: %s", error)
             return None
         return None if limits is None else limits.guide_excursion_arcsec
+
+    def _read_devices(self) -> dict[str, dict[str, Any]] | None:
+        """Read the settings of every device the telescope computer offers.
+
+        Returns
+        -------
+        devices : `dict` or `None`
+            Device name to its INDI settings, or `None` when they cannot be
+            read.
+        """
+        try:
+            devices = self.wayfinder.observatory.get_status(parts=["device_properties"]).device_properties
+        except (AstrometricsError, OSError, RuntimeError) as error:
+            logger.debug("The devices could not be read: %s", error)
+            return None
+        return devices if isinstance(devices, dict) else None
+
+    def is_reconnect(self, method: str, params: dict[str, Any]) -> bool:
+        """Say whether a request connects a piece of equipment that is off now.
+
+        A session lets this one command through. The device is read at this
+        moment, so a Connect of a connected device stays refused.
+
+        Parameters
+        ----------
+        method : `str`
+            The RPC method about to run.
+        params : `dict`
+            Its parameters.
+
+        Returns
+        -------
+        is_reconnect : `bool`
+            `False` also when the device cannot be read.
+        """
+        device = connects_device(method, params)
+        if device is None:
+            return False
+        devices = self._read_devices()
+        return devices is not None and is_off_equipment(devices.get(device) or {})
+
+    def _camera_role(self, device_name: str) -> tuple[str, bool]:
+        """Say which camera of the equipment in use a device is.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The camera's name on the telescope computer.
+
+        Returns
+        -------
+        words : `str`
+            ``"guide camera"``, ``"main camera"``, or ``"camera"`` with the
+            device's name when it is neither.
+        guides : `bool`
+            Whether it is the camera that guides.
+        """
+        guide = main = named = None
+        try:
+            equipment = self.wayfinder.observatory.get_status(parts=["equipment"]).equipment
+            guide, main = equipment.guide_camera, equipment.camera
+            named = find_camera(self.wayfinder.astrometrics, device_name)
+        except (AstrometricsError, sqlite3.Error, OSError, RuntimeError) as error:
+            logger.debug("Could not tell which camera %s is: %s", device_name, error)
+        if named is not None and guide is not None and named.name == guide.name:
+            return "guide camera", True
+        if named is not None and main is not None and named.name == main.name:
+            # Without a guide camera, the main camera guides.
+            return "main camera", guide is None
+        if "guide" in device_name.casefold():
+            return "guide camera", True
+        return f"camera {device_name}", False
 
     def get_frame_copy_status(self, target_name: str | None) -> dict[str, Any]:
         """Say whether new frames of the target are being copied and measured.
@@ -329,10 +467,10 @@ class TelescopeService:
         return copy.deepcopy(self._last_status)
 
     def note_request(self, method: str, params: dict[str, Any]) -> None:
-        """Note an RPC request that commands the mount.
+        """Note an RPC request that commands the mount or a device.
 
         A stop of tracking that follows is then not reported as one nobody
-        asked for.
+        asked for, nor a disconnect as a device that dropped out.
 
         Parameters
         ----------
@@ -344,6 +482,7 @@ class TelescopeService:
         may_stop = mount_command_in_request(method, params)
         if may_stop is not None:
             self._stop_watch.note_command(may_stop)
+        self._device_watch.note_command(method, params)
 
     def get_unasked_stop(self) -> dict[str, Any] | None:
         """Say whether the mount stopped tracking although nobody asked.
@@ -386,8 +525,9 @@ class TelescopeService:
         """Do one round of the background loop.
 
         Only the background loop calls this. It reads the status, looks for a
-        stop nobody asked for and for lost guiding, and tells the automatic
-        download about the camera, which may start a copy of new frames.
+        stop nobody asked for, for lost guiding and for equipment that dropped
+        out, and tells the automatic download about the camera, which may start
+        a copy of new frames.
 
         Returns
         -------
@@ -409,18 +549,67 @@ class TelescopeService:
         try:
             step = self._session_step() if self._session_step is not None else None
             self._guiding_watch.observe(data, step)
+            self._axis_watch.observe(data)
             if data.get("connection_status") != "Disconnected":
                 self._alerts_known = True
+            phase = self._night_phase()
+            try:
+                self._device_watch.observe(data, phase, self._read_devices)
+                self._device_watch.tell_as_guiding_lost(self._guiding_watch.camera_lost)
+            except Exception:  # the other alerts are published all the same
+                logger.debug("Could not check for lost equipment", exc_info=True)
+            lost = self._device_watch.alerts()
+            self._telescope_warnings.look()
+            is_calibration = self._download_folder() is not None
+            warned = self._telescope_warnings.alerts(
+                data,
+                takes_the_sky=phase == "running" and step == "imaging" and not is_calibration,
+                # A night that only reads "parking" still asks for tracking.
+                phase="running" if self._reads_unasked_park() else phase,
+                # Calibration, and a wait for a set time, ask nothing of the
+                # mount.
+                step=None if is_calibration or self._waits_for_time() else step,
+                is_told=self._axis_watch.is_stopped(),
+                is_lost=self._device_watch.is_mount_lost(),
+            )
+            # A device seen dropping out is told, also without the mount, and
+            # so is a wrong clock, which keeps the mount from connecting.
+            self._alerts_known = self._alerts_known or bool(lost) or bool(warned)
             if self._alerts_known and self._astrometrics_service:
-                self._astrometrics_service.update_alerts(self._guiding_watch.alerts() + self._filter_alerts())
+                # A camera told as "Guiding lost" stands for that alert.
+                told = {alert["id"] for alert in lost}
+                guiding = [alert for alert in self._guiding_watch.alerts() if alert["id"] not in told]
+                # Without its mount nothing guides: the mount is the trouble.
+                if self._device_watch.is_mount_lost():
+                    guiding = []
+                # A standing axis is one trouble with the guiding it upsets.
+                guiding = self._axis_watch.instead_of(guiding)
+                raised = guiding + self._filter_alerts() + lost + warned
+                lost_soon_told = self._device_watch.guider_losses()
+                raised += guider_alerts(
+                    [
+                        item
+                        for item in self._guider_warnings
+                        if item["code"] not in lost_soon_told and not self._axis_watch.is_told(item)
+                    ],
+                    others=raised,
+                    phase=phase,
+                    guiding_state=data.get("guiding_state"),
+                )
+                self._astrometrics_service.update_alerts(raised)
         except Exception:  # a status detail must never break the telescope poll
             logger.debug("Could not check for lost guiding", exc_info=True)
         if self._auto_download_service:
-            folder = self._download_folder() or data.get("target_name")
-            if not folder and self._camera_says_darks:
-                # The last dark can end after the session has.
-                folder = "Dark"
+            folder = self._download_folder()
+            if folder:
+                self._calibration_folder = folder
+            folder = folder or data.get("target_name")
+            if not folder and self._camera_says_calibration:
+                # The last frame can end after the session has.
+                folder = self._calibration_folder
             self._auto_download_service.on_camera_status(data.get("camera_status"), folder)
+            if data.get("connection_status") not in (None, "Disconnected"):
+                self._auto_download_service.on_computer_reached()
         return data
 
     def get_status(self) -> dict[str, Any]:
@@ -489,6 +678,7 @@ class TelescopeService:
                 "refocus_limit_c": None,
             }
 
+        guider_warnings: list[dict[str, Any]] = []
         if data.get("connection_status") == "Disconnected":
             # The last samples of the night are not the guiding going on now.
             data["guiding_history"] = []
@@ -496,12 +686,14 @@ class TelescopeService:
         elif self._guiding_service:
             try:
                 guiding = self._guiding_service.get_status()
-                data["guiding_history"] = guiding.get("history", [])
+                data["guiding_history"] = self._guide_arrival.on_this_clock(guiding.get("history", []))
                 data["guiding_state"] = guiding.get("state")
+                guider_warnings = guiding.get("warnings") or []
             except AstrometricsError as e:
                 logger.debug("Failed to read the guiding status: %s", e)
                 data["guiding_history"] = []
                 data["guiding_state"] = None
+        self._guider_warnings = guider_warnings
 
         data.update(
             judge_live(
@@ -521,16 +713,17 @@ class TelescopeService:
         # by driver (e.g. from camera FITS_HEADER / OBJECT or mount metadata),
         # then fall back to coordinate matching against catalog targets.
         target_name = data.get("target_name")
-        # The camera keeps the last picture's object name. After darks it says
-        # "Darks", which is not a target.
-        self._camera_says_darks = str(target_name or "").casefold() == "darks"
-        if self._camera_says_darks:
+        # The camera keeps the last picture's object name. After calibration it
+        # says "Calibration" ("Darks" from an earlier version), no target.
+        names = (CALIBRATION_NAME.casefold(), "darks")
+        self._camera_says_calibration = str(target_name or "").casefold() in names
+        if self._camera_says_calibration:
             target_name = None
             data.pop("target_name", None)
         if target_name and self._position_disagrees(target_name, data.get("ra"), data.get("dec")):
             target_name = None
             data.pop("target_name", None)
-        # While the session takes its darks, the telescope is on no target.
+        # While the session takes calibration, the telescope is on no target.
         if self._download_folder() is not None:
             target_name = None
         elif not target_name:
@@ -540,6 +733,7 @@ class TelescopeService:
 
         data["frame_copy"] = self.get_frame_copy_status(target_name)
         data["unasked_stop"] = self.get_unasked_stop()
+        data.update(self._connection_notes())
 
         if self._astrometrics_service:
             self._astrometrics_service.update_telescope_state(data)
@@ -832,6 +1026,17 @@ class TelescopeService:
             `True` once the telescope has focused.
         """
         _LibraryFocus(self.wayfinder).refocus()
+        return True
+
+    def warm_camera(self) -> bool:
+        """Warm the camera slowly, then switch its cooler off.
+
+        Returns
+        -------
+        result : `bool`
+            `True` once the warm-up has started. It goes on after the answer.
+        """
+        self.wayfinder.observatory.imaging.warm_camera()
         return True
 
     def get_focuser_position(self) -> int:

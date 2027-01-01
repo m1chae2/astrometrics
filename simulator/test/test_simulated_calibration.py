@@ -115,13 +115,14 @@ def test_a_simulated_start_makes_every_capability_authoritative(
 def test_capture_focus_and_filter_commands_pass_the_safety_check(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Refused before the records exist, accepted after."""
+    """Refused while another program is in control, accepted after."""
     from wayfindinglib.observatory.control import hardware_operations
 
     wayfinder = _make_wayfinder(tmp_path, monkeypatch)
     context = wayfinder.observatory._context
+    with pytest.raises(PermissionDeniedError, match="AUTOFOCUS"):
+        wayfinder.observatory.imaging.move_focuser(10)
     wayfinder.observatory.safety.set_mode("shadow", reason="before")
-    wayfinder.observatory.safety.set_mode("control", reason="before")
     with pytest.raises(PermissionDeniedError, match="AUTOFOCUS"):
         wayfinder.observatory.imaging.move_focuser(10)
 

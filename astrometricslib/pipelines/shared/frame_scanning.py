@@ -115,9 +115,8 @@ def _populate_acquisition_conditions(
     )
 
     # FOCALLEN identifies the optic, which decides which frames may be
-    # stacked together. Left None when the header does not carry it;
-    # `scripts/backfill_focal_length` exists to fill those in
-    # deliberately rather than having the library guess.
+    # stacked together. Left None when the header does not carry it:
+    # the library does not guess.
     record.capture.focal_length_mm = _coerce_header_number(header.get("FOCALLEN"), float)
     record.capture.binning = _coerce_header_number(header.get("XBINNING"), int)
 

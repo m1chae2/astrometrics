@@ -35,6 +35,7 @@ from wayfindinglib import Wayfinder
 from wayfindinglib.astronomy.coordinate_transforms import current_epoch_to_icrs
 from wayfindinglib.data_access.telescope_options import FlipOption, write_flip_option
 from wayfindinglib.observation.execution import mount_syncs
+from wayfindinglib.observatory.control import hardware_operations
 
 pytestmark = support.needs_indi_simulators
 
@@ -70,7 +71,7 @@ def running_world(root: Path) -> Generator[World]:
         try:
             wayfinder.observatory.safety.set_mode("shadow", reason="live test")
             wayfinder.observatory.safety.set_mode("control", reason="live test")
-            wayfinder.observatory.equipment.connect()
+            hardware_operations.connect(wayfinder.observatory.equipment._context)
             assert listener.connectServer()
             observatory = wayfinder.observatory
             wait_until(
@@ -192,7 +193,7 @@ def test_the_mount_parks_at_its_step_count_from_anywhere(
     assert ready.altitude() == pytest.approx(40.0, abs=0.2)
     assert min(altitudes(ready.listener.positions[start:])) > FLOOR
     shown = ready.wayfinder.observatory.get_status(parts=["mount"]).mount
-    assert shown.parked is True
+    assert shown.tracking_status == "Parked"
     mount.unpark()
     wait_until(lambda: ready.switch("TELESCOPE_PARK")["UNPARK"], 5.0)
     assert not ready.switch("TELESCOPE_TRACK_STATE")["TRACK_ON"]
@@ -313,7 +314,9 @@ def test_the_buttons_work_until_ekos_flips(ready: World) -> None:
     write_flip_option(ready.config_path.parent / "wayfinding", FlipOption(is_on=True, offset_deg=10.0))
     mount = ready.wayfinder.observatory.mount
     ready.slew(-0.1, 40.0)
-    ready.raw("TELESCOPE_SLEW_RATE", "8x")
+    # 65 times the sky. "8x" is 605 times, and the mount then coasts
+    # 1.7 degrees after the stop, past the limit below.
+    ready.raw("TELESCOPE_SLEW_RATE", "6x")
     mount.move("west")
     wait_until(lambda: hours_past_meridian(ready.listener.positions[-1][1]) > 0.42, 60.0)
     mount.move("west", start=False)
@@ -349,7 +352,7 @@ def test_stop_ends_a_park(ready: World) -> None:
     before = steps(ready)
     time.sleep(2.0)
     assert steps(ready) == pytest.approx(before, abs=20)
-    assert ready.wayfinder.observatory.get_status(parts=["mount"]).mount.parked is False
+    assert ready.wayfinder.observatory.get_status(parts=["mount"]).mount.tracking_status != "Parked"
     ready.slew(-3.0, 40.0)
 
 

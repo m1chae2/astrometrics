@@ -73,6 +73,7 @@ import org.astrometrics.remote.service.secondsLeft
 import org.astrometrics.remote.service.setupCard
 import org.astrometrics.remote.service.spanOfTime
 import org.astrometrics.remote.service.startMessage
+import org.astrometrics.remote.service.targetTime
 import org.astrometrics.remote.service.timeLeft
 
 /** How strongly a chip is filled and edged with its color. */
@@ -361,7 +362,7 @@ private fun DarksCard(darks: PlannedObservation, plan: NightPlan, words: Words, 
             right = when {
                 darks.isDone -> stringResource(R.string.target_done)
                 plan.isAtDarks && plan.run == RunState.PAUSED -> stringResource(R.string.night_paused)
-                else -> darks.secondsLeft?.let { timeLeft(it, words) }
+                else -> darks.secondsLeft?.let { targetTime(it, darks.taken, plan.isAtDarks, words) }
             },
             below = darkRows(darks, words),
             belowRight = if (plan.isAtDarks || darks.taken > 0) {
@@ -374,7 +375,7 @@ private fun DarksCard(darks: PlannedObservation, plan: NightPlan, words: Words, 
 }
 
 /**
- * One observation: its target with the time left or a chip, and below them its pictures and when it runs.
+ * One observation: its target with its time or a chip, and below them its pictures and when it runs.
  * Until the desktop tells when, the whole exposure stands there.
  */
 @Composable
@@ -403,7 +404,7 @@ private fun ObservationRow(
         right = when {
             chip != null -> null
             isPaused && observation.isAwaited -> stringResource(R.string.night_paused)
-            left != null -> timeLeft(left, words)
+            left != null -> targetTime(left, observation.taken, isCurrent, words)
             isDone -> stringResource(R.string.target_done)
             else -> null
         },
@@ -579,7 +580,7 @@ private fun NightDialog(question: NightQuestion, plan: NightPlan, night: Desktop
             },
             onDismiss = onClose,
         )
-        NightQuestion.STOP -> StopDialog(night, canPark = plan.can.park, onClose)
+        NightQuestion.STOP -> StopDialog(night, canPark = plan.can.park, canTakeDarks = plan.can.takeDarks, onClose)
     }
 }
 
@@ -595,9 +596,9 @@ private fun MoveDialog(move: CardMove, plan: NightPlan, words: Words, answer: (B
     )
 }
 
-/** The two ways to stop, one below the other, as neither is the obvious one. */
+/** The ways to stop, one below the other, as none is the obvious one. */
 @Composable
-private fun StopDialog(night: DesktopNight, canPark: Boolean, onClose: () -> Unit) {
+private fun StopDialog(night: DesktopNight, canPark: Boolean, canTakeDarks: Boolean, onClose: () -> Unit) {
     AppDialog(
         title = stringResource(R.string.stop_question),
         onDismiss = onClose,
@@ -612,6 +613,12 @@ private fun StopDialog(night: DesktopNight, canPark: Boolean, onClose: () -> Uni
                 StopChoice(R.string.stop_and_park) {
                     onClose()
                     night.stop(park = true)
+                }
+            }
+            if (canTakeDarks) {
+                StopChoice(R.string.stop_and_take_darks) {
+                    onClose()
+                    night.takeDarks()
                 }
             }
         }

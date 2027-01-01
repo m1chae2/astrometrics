@@ -453,7 +453,8 @@ def test_every_setting_the_stacking_code_reads_is_accounted_for() -> None:
     the stacking code starts to read another one, a change to it would leave
     stacks looking up to date. The test finds every ``get_...`` call on the
     configuration in the stacking code and requires each to be on one of the
-    two lists in `stack_inputs.py`.
+    two lists in `stack_inputs.py`. A setting read with ``get_value`` is
+    listed by its key.
     """
     root = Path(si.__file__).resolve().parents[3]
     files = [
@@ -465,7 +466,12 @@ def test_every_setting_the_stacking_code_reads_is_accounted_for() -> None:
     for path in files:
         if "test" in path.parts[-2] or path.name.startswith("test_"):
             continue
-        found.update(pattern.findall(path.read_text(encoding="utf-8")))
+        text = path.read_text(encoding="utf-8")
+        found.update(name for name in pattern.findall(text) if name != "get_value")
+        reads = len(re.findall(r"\.get_value\(", text))
+        keys = re.findall(r"\.get_value\(\s*\"[^\"]+\",\s*\"([a-z_]+)\"", text)
+        assert len(keys) == reads, f"{path.name} reads a setting whose key this test cannot see."
+        found.update(keys)
     known = set(si.SETTINGS_THAT_CHANGE_A_STACK) | set(si.SETTINGS_THAT_DO_NOT_CHANGE_A_STACK)
 
     assert found - known == set(), (

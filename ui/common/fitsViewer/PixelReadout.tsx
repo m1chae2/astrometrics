@@ -36,19 +36,6 @@ export function formatPixelValue(value: number): string {
   return String(Number(value.toPrecision(6)));
 }
 
-/**
- * Writes the value part of the readout: one number for gray, or R, G and B for color.
- *
- * @param values The channel values.
- * @returns The text.
- */
-export function formatChannelValues(values: readonly number[]): string {
-  if (values.length === 3) {
-    return `R ${formatPixelValue(values[0])}  G ${formatPixelValue(values[1])}  B ${formatPixelValue(values[2])}`;
-  }
-  return values.map(formatPixelValue).join('  ');
-}
-
 /** Props for {@link PixelReadout}. */
 export interface PixelReadoutProps {
   /** The element that holds the image; pointer moves over it are read. */

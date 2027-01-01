@@ -65,11 +65,16 @@ from wayfindinglib.shared.frame_sharing import normalize_filter
 
 if TYPE_CHECKING:
     from astrometricslib import StellarObject, Target
+    from wayfindinglib.drivers.interfaces.camera_driver import CameraCooling
     from wayfindinglib.models.equipment_and_site.enclosure import EnclosureState
     from wayfindinglib.models.policy.safety import SafetyAssessment, SensorReadings
     from wayfindinglib.observatory.control.context import ControlContext
 
 logger = logging.getLogger(__name__)
+
+_LAST_GUIDE_PULSE_SECONDS = 3.0
+"""Wait after guiding stops, before a park. PHD2's longest pulse is 2.5 s by
+default."""
 
 PULSE_DIRECTIONS = {
     "north": "N",
@@ -208,7 +213,6 @@ def mount_status(context: ControlContext) -> MountControlStatus:
         connection_status=mount.connection_status,
         target_name=mount.target_name,
         pier_side=mount.pier_side,
-        parked=mount.parked,
         track_mode=mount.track_mode,
     )
 
@@ -603,14 +607,46 @@ def sync_mount(context: ControlContext, position: SkyPosition) -> None:
     _require_accepted(_run_sync(context.mount_driver.sync(*_mount_frame_position(position))), "sync")
 
 
+def _stop_guiding_for_park(context: ControlContext) -> None:
+    """Stop PHD2 and let its last pulse end, so that it cannot spoil a park.
+
+    A guide pulse that reaches the mount during a park can end the move of
+    one axis, and the mount still calls itself parked. On 2026-12-29 that
+    left the declination axis 29 degrees from home.
+
+    When another program is in charge of the guiding, its guide loop is not
+    the app's to stop. A guider that does not answer never holds up a park.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the policy and the guiding driver.
+    """
+    from wayfindinglib.drivers.phd2.guiding_driver import Phd2GuidingDriver
+
+    if not context.delegation_policy().is_authoritative(ObservatoryCapability.AUTOGUIDING):
+        return
+    driver = context.guiding_driver if context.has_guiding_driver else None
+    if not isinstance(driver, Phd2GuidingDriver):
+        return
+    try:
+        # "" says that PHD2 answers and does not guide.
+        was_guiding = driver.guiding_state() != ""
+        if driver.stop_guiding() and was_guiding:
+            time.sleep(_LAST_GUIDE_PULSE_SECONDS)
+    except (AstrometricsError, OSError) as error:
+        logger.warning("PHD2 did not stop guiding before the park: %s", error)
+
+
 @keeps_request_time
 def park(context: ControlContext) -> None:
     """Park the mount. Requires `MOUNT_CONTROL` to be `AUTHORITATIVE`.
 
     If this app has a capture run going, it is stopped and its exposure
-    aborted first (see `stop_own_capture`). It returns once the mount has
-    taken the park. `park_watch` follows it from there, and parks again when
-    it fails on the way.
+    aborted first (see `stop_own_capture`). Guiding is stopped as well (see
+    `_stop_guiding_for_park`). It returns once the mount has taken the park.
+    `park_watch` follows it from there, and parks again when it fails on the
+    way.
 
     Parameters
     ----------
@@ -623,6 +659,7 @@ def park(context: ControlContext) -> None:
     """
     require_authoritative(context, ObservatoryCapability.MOUNT_CONTROL)
     stop_own_capture(context)
+    _stop_guiding_for_park(context)
     context.motion_stop.set(by_park=True)
     context.mount_commands += 1
     _require_accepted(_run_sync(context.mount_driver.park()), "park")
@@ -1048,6 +1085,109 @@ def stop_capture(context: ControlContext) -> None:
     stop_own_capture(context)
 
 
+def check_camera_cooling_command(context: ControlContext) -> None:
+    """Refuse a command of a camera's cooling while the app only watches.
+
+    The cooling belongs to no capability, like the cooler settings of
+    `set_device_property`: any capability that is `AUTHORITATIVE` allows it.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the delegation policy.
+
+    Notes
+    -----
+    Raises `PermissionDeniedError` in monitor mode.
+    """
+    _require_not_monitor_mode(context)
+
+
+def camera_cooling(context: ControlContext, device: str | None = None) -> CameraCooling | None:
+    """Read the cooling of the cooled camera. A read.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the camera driver.
+    device : `str`, optional
+        The camera. `None` picks the main cooled camera.
+
+    Returns
+    -------
+    cooling : `CameraCooling` or `None`
+        `None` when there is no cooled camera.
+    """
+    return _run_sync(context.camera_driver.read_cooling(device))
+
+
+def set_camera_temperature(context: ControlContext, device: str, temperature_c: float) -> None:
+    """Set the temperature a camera's cooler holds.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the camera driver and the policy.
+    device : `str`
+        The camera.
+    temperature_c : `float`
+        In degrees Celsius.
+
+    Notes
+    -----
+    Raises `PermissionDeniedError` in monitor mode and `HardwareError` if the
+    camera does not take it.
+    """
+    check_camera_cooling_command(context)
+    _require_accepted(
+        _run_sync(context.camera_driver.set_temperature(device, temperature_c)), "set temperature"
+    )
+
+
+def set_camera_ramp_slope(context: ControlContext, device: str, slope_c_per_min: float) -> None:
+    """Set how fast a camera's driver may change its temperature.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the camera driver and the policy.
+    device : `str`
+        The camera.
+    slope_c_per_min : `float`
+        Degrees Celsius per minute; 0 is as fast as possible.
+
+    Notes
+    -----
+    Raises `PermissionDeniedError` in monitor mode and `HardwareError` if the
+    camera does not take it.
+    """
+    check_camera_cooling_command(context)
+    _require_accepted(
+        _run_sync(context.camera_driver.set_ramp_slope(device, slope_c_per_min)), "temperature ramp"
+    )
+
+
+def set_camera_cooler(context: ControlContext, device: str, on: bool) -> None:
+    """Switch a camera's cooler on or off.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the camera driver and the policy.
+    device : `str`
+        The camera.
+    on : `bool`
+        `True` to switch it on.
+
+    Notes
+    -----
+    Raises `PermissionDeniedError` in monitor mode and `HardwareError` if the
+    camera does not take it.
+    """
+    check_camera_cooling_command(context)
+    _require_accepted(_run_sync(context.camera_driver.set_cooler(device, on)), "cooler")
+
+
 def guide_expose(context: ControlContext, exposure_s: float, gain: float | None = None) -> Any:
     """Take one exposure with the guide camera.
 
@@ -1312,5 +1452,7 @@ def set_device_property(
         raise ConfigurationError(
             "The active mount does not use INDI, so it has no INDI properties.", report="status"
         )
+    # A new temperature or a cooler switch ends a warm-up before it is sent.
+    context.camera_warm_up.before_device_write(context, device_name, property_name, value, element)
     if not diagnostics.set_property(device_name, property_name, value, element):
         raise NotFoundError(f"No element {element!r} of {property_name!r} on INDI device {device_name!r}.")

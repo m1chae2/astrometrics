@@ -167,55 +167,25 @@ def record_success(host: str) -> None:
         connection.commit()
 
 
-def record_failure(
-    host: str,
-    *,
-    error_text: str,
-    immediate: bool,
-    retry_after_seconds: float | None,
-    failures_before_backoff: int,
-    backoff_base_seconds: float,
-    backoff_cap_seconds: float,
-) -> float:
-    """Count one failure and start or lengthen a pause when it is due.
+def record_failure(host: str, *, error_text: str, pause_seconds: float) -> None:
+    """Keep the pause a host asked for, for every process.
 
     Parameters
     ----------
     host : `str`
         The host name.
     error_text : `str`
-        What went wrong, for the log.
-    immediate : `bool`
-        `True` for a 429 or 503 reply, which starts a pause at once. Other
-        failures (timeouts, refused connections, server errors) start one
-        only after `failures_before_backoff` in a row.
-    retry_after_seconds : `float` or `None`
-        The pause the host asked for; used instead of the growing pause.
-    failures_before_backoff, backoff_base_seconds, backoff_cap_seconds
-        The service's rules (see `OutsideService`).
-
-    Returns
-    -------
+        What the host answered, for the log.
     pause_seconds : `float`
-        The length of the pause just started; 0 when the failure started none.
+        How long nothing is sent to it.
     """
     with closing(_open()) as connection:
         connection.execute("BEGIN IMMEDIATE")
-        now = _clock()
         row = connection.execute(
             "SELECT failures, paused_until FROM hosts WHERE host = ?", (host,)
         ).fetchone()
         failures = (row[0] if row else 0) + 1
-        paused_until = row[1] if row else 0.0
-        pause = 0.0
-        if retry_after_seconds is not None:
-            pause = retry_after_seconds
-        elif immediate:
-            pause = min(backoff_cap_seconds, backoff_base_seconds * 2 ** (failures - 1))
-        elif failures >= failures_before_backoff:
-            pause = min(backoff_cap_seconds, backoff_base_seconds * 2 ** (failures - failures_before_backoff))
-        if pause > 0:
-            paused_until = max(paused_until, now + pause)
+        paused_until = max(row[1] if row else 0.0, _clock() + pause_seconds)
         connection.execute(
             "INSERT INTO hosts (host, failures, paused_until, last_error) VALUES (?, ?, ?, ?) "
             "ON CONFLICT(host) DO UPDATE SET failures = excluded.failures, "
@@ -223,4 +193,3 @@ def record_failure(
             (host, failures, paused_until, error_text[:300]),
         )
         connection.commit()
-    return pause

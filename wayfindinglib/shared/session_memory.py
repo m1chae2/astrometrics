@@ -29,12 +29,25 @@ class SessionMemory:
     """The send whose darks this process has seen waiting."""
     darks_finished: bool = False
     """Set once the app itself ended a night after its darks."""
+    darks_more_until: float | None = None
+    """Until when, in Unix seconds, a target added while the darks waited can
+    still be taken. Once the darks are saved, the night stays paused until
+    then, so that you can uncover the telescope first."""
     darks_judged: bool = False
-    """Set once the level of the darks being taken was looked at."""
+    """Set once the level of the darks or biases being taken was looked at."""
     darks_message: str | None = None
-    """What to tell you of darks that are not dark."""
+    """What to tell you of calibration frames that cannot be used."""
     darks_rejected: set[str] = field(default_factory=set)
     """Pictures set aside as not dark."""
+    calibration_part: str = ""
+    """The list of calibration frames this app started last: ``flats``, or
+    ``covered`` for the darks and biases."""
+    flats_saved: int = 0
+    """The flats saved when progress was last seen."""
+    flats_progress_at: float | None = None
+    """When a start of the flats last saved one, on the forward-only clock."""
+    flats_log_mark: str = ""
+    """The capture tool's newest log line when the flats were started."""
     focus_lock: threading.Lock = field(default_factory=threading.Lock)
     """Held while this app has the telescope focus."""
     focus_holds_pause: bool = False
@@ -43,6 +56,8 @@ class SessionMemory:
     """What to tell you of a focus that failed."""
     pauses: int = 0
     """Pauses asked for, so that a focus does not resume a night you paused."""
+    paused_by_you: bool = False
+    """Set while a pause of yours holds, so that it is asked again if lost."""
     focus_log: tuple[float, str] | None = None
     """When the focus lines were last read, on the forward-only clock, and
     the lines."""
@@ -87,6 +102,9 @@ class SessionMemory:
     """Set while the app stops the night, when every job looks given up."""
     darks_starting: bool = False
     """Set while darks alone are being started: connect, park, wait."""
+    holds_darks: bool = False
+    """Whether darks wait to be taken or are being taken, as last seen. The
+    planner then keeps tonight's plan as it is, also with no target."""
     focus_retried: bool = False
     """Set once the focus tool has worked again after the sentence in
     `focus_message`."""
@@ -101,6 +119,14 @@ class SessionMemory:
     closing_checked: str | None = None
     """The send whose closing Ekos was asked about, and what it said."""
     closing_failure: str | None = None
+    change_id: str = ""
+    """The change of the plan that waits to be put into the running night."""
+    change_failed: bool = False
+    """Whether the last change did not reach the telescope."""
+    sent_plan: str = ""
+    """Tonight's plan as it was last sent, to see whether it changed since."""
+    replaced_jobs: set[str] = field(default_factory=set)
+    """Sequence files that a change of the night writes under new names."""
     shutdown_checked: bool = False
     """Whether nothing is left to give back of the owner's shutdown setting
     (`observation.execution.night_closing`)."""
@@ -120,6 +146,9 @@ class SessionMemory:
     """By send id, the observations of each sequence file (`sent.json`)."""
     connecting: bool = False
     """Set while Ekos's devices are connected for a night about to be sent."""
+    ekos_lock: threading.Lock = field(default_factory=threading.Lock)
+    """Held while Ekos is opened and its devices are connected, so that two
+    callers never do it at once."""
     job_counts: dict[str, tuple[str, int, int]] = field(default_factory=dict)
     """By sequence file of the present send: target id, frames asked, taken."""
     sequences: dict[str, Any] = field(default_factory=dict)

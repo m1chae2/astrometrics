@@ -356,6 +356,26 @@ describe('ObservationManager display', () => {
             ));
         });
 
+        /** The row drops a finished target; the planner must then only show it. */
+        it('shows a picked target that finishes as read only, and changes nothing', async () => {
+            let member: Observation = queued;
+            answerBackend({ 'plan:current_schedule': () => ({ ...tonight, observations: [member] }) });
+            const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+            const { container } = renderWithProviders(
+                <QueryClientProvider client={client}><ObservationManager /></QueryClientProvider>
+            );
+            await userEvent.click(await screen.findByRole('group', { name: 'M 51' }));
+            expect(screen.getByRole('button', { name: 'Add to List' })).toBeEnabled();
+            member = { ...queued, status: 'complete', is_plan_fixed: true };
+            await client.invalidateQueries();
+            await waitFor(() => expect(container.querySelectorAll('.imaging-card')).toHaveLength(0));
+            expect(screen.getByText('Image Planner – M 51')).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: 'Add to List' })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /row 1 of M 51/ })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: 'Test Image' })).not.toBeInTheDocument();
+            expect(callBackendMock.mock.calls.some(([action]) => String(action).startsWith('plan:edit'))).toBe(false);
+        });
+
         it('keeps the finished observations of past nights in the Complete tab', async () => {
             const past = { ...planned, id: 'c1', target_id: 'M 31', status: 'complete', night: '2026-10-03' };
             answerBackend({
@@ -367,6 +387,21 @@ describe('ObservationManager display', () => {
             renderDisplay();
             // Also a past night of a target that is in the queue now.
             expect(await screen.findByRole('tab', { name: /Complete.*2/ })).toBeInTheDocument();
+        });
+
+        it('lists a target finished tonight under Complete right away', async () => {
+            const finished = { ...queued, id: 'done-tonight', target_id: 'M 1', status: 'complete' };
+            answerBackend({ 'plan:current_schedule': () => ({ ...tonight, observations: [queued] }) });
+            const before = renderDisplay();
+            const count = Number((await screen.findByRole('tab', { name: /Complete.*\d/ })).textContent?.match(/\d+/)?.[0]);
+            before.unmount();
+            answerBackend({ 'plan:current_schedule': () => ({ ...tonight, observations: [queued, finished] }) });
+            renderDisplay();
+            const tab = await screen.findByRole('tab', { name: new RegExp(`Complete.*${count + 1}`) });
+            // It has no card in the schedule any more.
+            expect(screen.queryByRole('group', { name: 'M 1' })).not.toBeInTheDocument();
+            await userEvent.click(tab);
+            expect(screen.getByRole('button', { name: /^M 1, / })).toBeInTheDocument();
         });
 
         it('lists a queued observation only in the queue, and follows the selection there', async () => {
@@ -455,5 +490,73 @@ describe('ObservationManager display', () => {
             expect(await screen.findByRole('alert')).toHaveTextContent('revision conflict');
             expect(screen.queryByText('Select a target')).not.toBeInTheDocument();
         });
+    });
+});
+
+describe('ObservationManager note', () => {
+    beforeEach(() => { callBackendMock.mockReset(); localStorage.clear(); });
+
+    /** The calls so far that change the plan, or check or order tonight's schedule. */
+    const writes = () => callBackendMock.mock.calls.map(([action]) => action as string).filter((action) => [
+        'plan:create_observation', 'plan:edit_observation', 'plan:plan_again', 'plan:add_to_tonight',
+        'plan:edit_schedule', 'plan:arrange_schedule',
+    ].includes(action));
+
+    /** Opens the row of M 81 and gives its note field. */
+    async function openNote() {
+        await userEvent.click(await screen.findByRole('button', { name: 'Show the exposures of M 81' }));
+        return screen.getByRole('textbox', { name: 'Note for M 81' });
+    }
+
+    it('saves only the note from a row, and keeps what is typed in the planner', async () => {
+        let stored: Observation = { ...planned };
+        answerBackend({
+            'plan:list_observations': (params) => (!params.target && params.status.includes('planned') ? [stored] : []),
+            'plan:edit_observation': (params) => {
+                stored = { ...stored, notes: params.notes, revision: 5 };
+                return stored;
+            },
+        });
+        renderDisplay();
+        const field = await openNote();
+        const count = screen.getAllByRole('spinbutton')[0] as HTMLInputElement;
+        fireEvent.change(count, { target: { value: '25' } });
+        await userEvent.type(field, 'Why I want this');
+        await userEvent.tab();
+        await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
+            'plan:edit_observation', { observation_id: 'p1', notes: 'Why I want this', expected_revision: 4 },
+            expect.anything()
+        ));
+        await waitFor(() => expect(field).toHaveValue('Why I want this'));
+        expect(count).toHaveValue(25);
+        expect(writes()).toEqual(['plan:edit_observation']);
+    });
+
+    it('keeps a refused note in the field and says why', async () => {
+        answerBackend({ 'plan:edit_observation': () => { throw new Error('A session is running.'); } });
+        renderDisplay();
+        const field = await openNote();
+        await userEvent.type(field, 'Kept');
+        await userEvent.tab();
+        expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the observation: A session is running.');
+        expect(field).toHaveValue('Kept');
+    });
+
+    it('saves a note typed for an observation in the queue, from the planner', async () => {
+        const queued: Observation = { ...planned, id: 'q1', target_id: 'M 57' };
+        const schedule: ObservationSchedule = {
+            id: 's1', night: '2026-12-30', configuration_id: 'c', status: 'planned', revision: 1, observations: [queued],
+        };
+        answerBackend({
+            'plan:current_schedule': () => schedule,
+            'plan:edit_observation': (params) => ({ ...queued, notes: params.notes, revision: 5 }),
+        });
+        renderDisplay();
+        await userEvent.click(await screen.findByRole('group', { name: 'M 57' }));
+        await userEvent.type(screen.getByRole('textbox', { name: 'Note for M 57' }), 'Ring');
+        await userEvent.tab();
+        await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
+            'plan:edit_observation', { observation_id: 'q1', notes: 'Ring', expected_revision: 4 }, expect.anything()
+        ));
     });
 });

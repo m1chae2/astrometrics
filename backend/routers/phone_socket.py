@@ -12,7 +12,6 @@ replaced or removed is closed with code 4401.
 
 import asyncio
 import contextlib
-import json
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -26,6 +25,7 @@ from backend.routers.rpc_router import RpcOutcome, dispatch_rpc
 from backend.routers.rpc_socket import serve_rpc_socket
 from backend.services.infrastructure import phone_access
 from backend.services.infrastructure.phone_motion import MOTION_METHODS, RENEWED, SUPERSEDED, PhoneMotion
+from backend.services.infrastructure.socket_manager import event_text
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +199,7 @@ async def serve_events(websocket: WebSocket) -> None:
             "action": "system_state_update",
             "payload": container.astrometrics_service.get_state(),
         }
-        outbox.offer(state, json.dumps(state))
+        outbox.offer(state, event_text(state))
         container.socket_manager.add_listener(outbox.offer)
         await _run_until_one_ends(outbox.send_to(websocket), _discard_input(websocket), _key_gone(key))
     finally:

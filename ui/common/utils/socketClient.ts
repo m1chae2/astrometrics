@@ -155,7 +155,7 @@ interface PendingRpcCall {
 export interface RpcSocketCall {
     /** Settles with the result data, or rejects with a `BackendError`. */
     promise: Promise<unknown>;
-    /** Stops waiting for the reply. A reply that arrives later is dropped. */
+    /** Stops waiting for the reply and tells the backend. A reply that arrives later is dropped. */
     cancel: () => void;
 }
 
@@ -165,8 +165,9 @@ export interface RpcSocketCall {
  * A browser sends only 6 HTTP requests at a time to one host, so a slow call
  * can make quick calls wait. Calls on this socket have no such limit. The
  * app sends `{id, method, params}` and the backend answers `{id, result}` or
- * `{id, error}`, in any order. When the socket is not open, `callBackend`
- * sends the call over HTTP instead.
+ * `{id, error}`, in any order. When the app gives up on a call it sends
+ * `{cancel: id}`, and the backend skips a read that has not started. When the
+ * socket is not open, `callBackend` sends the call over HTTP instead.
  */
 class RpcSocket {
     private socket: WebSocket | null = null;
@@ -200,7 +201,11 @@ class RpcSocket {
                 reject(error);
             }
         });
-        return { promise, cancel: () => { this.pending.delete(id); } };
+        const cancel = () => {
+            // Only for a call still waiting: an answered or lost one has nothing to stop.
+            if (this.pending.delete(id) && this.isOpen()) this.socket?.send(JSON.stringify({ cancel: id }));
+        };
+        return { promise, cancel };
     }
 
     /** Opens the socket if it is not open or opening. Does nothing otherwise. */

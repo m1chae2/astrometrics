@@ -33,6 +33,7 @@ from astrometricslib.pipelines.stacking.post_processing.preview_settings import 
     preview_is_out_of_date,
     read_preview_settings,
 )
+from astrometricslib.pipelines.stacking.post_processing.preview_sharpen import SharpenOutcome
 from astrometricslib.pipelines.stacking.post_processing.sky_level import SkyLevelChoice
 from astrometricslib.pipelines.stacking.post_processing.stack_preview import write_stack_preview
 from astrometricslib.pipelines.stacking.post_processing.sun_like_balance import SunLikeBalance
@@ -79,11 +80,12 @@ def _configure(
     colour_calibration: bool = False,
     colour_method: str = "stars",
     star_width_match: bool = False,
+    sharpening: bool = False,
 ) -> None:
     """Give the module the commands for Siril, GraXpert and Cosmic Clarity.
 
-    The star toning and the star width matching are off unless asked for, so
-    the tests of the other steps see the pipeline without them.
+    The star toning, the star width matching and the sharpening are off unless
+    asked for, so the tests of the other steps see the pipeline without them.
     """
     configuration = SimpleNamespace(
         get_siril_executable=lambda: siril,
@@ -97,6 +99,10 @@ def _configure(
         get_preview_colour_calibration_enabled=lambda: colour_calibration,
         get_preview_colour_calibration_method=lambda: colour_method,
         get_preview_star_width_match_enabled=lambda: star_width_match,
+        # The sharpening has no getter of its own: it reads its key.
+        get_value=lambda section, key, fallback=None: (
+            ("true" if sharpening else "false") if key == "preview_sharpening_enabled" else fallback
+        ),
     )
     for module in (stack_preview, preview_settings):
         monkeypatch.setattr(module, "get_configuration", lambda: configuration)
@@ -478,6 +484,7 @@ def test_the_log_lists_every_step_that_ran(
     assert summary == (
         "Preview steps: GraXpert done; Colour calibration not used; "
         "Remove Green Noise not used (the stack has a single channel); "
+        "Sharpening not used (the setting is off); "
         "Siril stretch done; "
         "Cosmic Clarity done; Star toning done."
     )
@@ -1175,6 +1182,10 @@ def test_a_preview_writes_a_record_of_the_settings_it_used(
     # The test's stack file holds no pixels, so no stretch measurement is made.
     assert record["settings_used"].pop("stretch_sky") == {}
     assert record["settings_used"].pop("remove_green_noise")["ran"] is False
+    assert record["settings_used"].pop("sharpen") == {
+        "ran": False,
+        "reason": "the setting is off",
+    }
     assert record["settings_used"] == {
         "denoise": True,
         "denoise_strength": 0.8,
@@ -1221,6 +1232,7 @@ def test_a_preview_records_the_picture_settings_in_force(
         "colour_calibration_method": "stars",
         "remove_green_noise": True,
         "star_toning": True,
+        "sharpening": False,
         "star_width_match": False,
         "background_plane_limit": 0.03,
     }
@@ -1794,3 +1806,162 @@ def test_a_precise_pcc_gives_no_warning(
 
     assert not any(step.still_used for step in skipped)
     assert "colour_calibration_warning" not in read_preview_settings(str(stack))["settings_used"]
+
+
+def _stand_in_sharpening(monkeypatch: pytest.MonkeyPatch, outcome: SharpenOutcome) -> list[tuple[str, str]]:
+    """Put a stand-in in place of the sharpening.
+
+    Returns
+    -------
+    calls : `list` [`tuple` [`str`, `str`]]
+        Filled with the input and output file names of each call.
+    """
+    calls: list[tuple[str, str]] = []
+
+    def sharpen(input_path: str, output_path: str, work_folder: str, siril_executable: str) -> SharpenOutcome:
+        """Write the sharpened picture when told the step applies.
+
+        Returns
+        -------
+        outcome : `SharpenOutcome`
+            The outcome the test chose.
+        """
+        calls.append((Path(input_path).name, Path(output_path).name))
+        if outcome.applied:
+            Path(output_path).write_bytes(b"sharpened")
+        return outcome
+
+    monkeypatch.setattr(stack_preview, "sharpen_bright_parts", sharpen)
+    return calls
+
+
+def test_a_nebula_is_sharpened_before_a_stretch_chosen_without_it(
+    stack: Path, scratch_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sharpened picture is stretched; the sky is measured before it."""
+    _configure(monkeypatch, "siril-cli", None, sharpening=True)
+    programs = _Programs()
+    programs.install(monkeypatch)
+    calls = _stand_in_sharpening(monkeypatch, SharpenOutcome(True, iterations=4, noise_gain=1.19))
+    measured: list[str] = []
+    monkeypatch.setattr(
+        stack_preview,
+        "sky_background_for_file",
+        lambda path, *args: measured.append(Path(path).name),
+    )
+    steps: list[str] = []
+
+    assert write_stack_preview(str(stack), steps_log=steps, sharpening_kind="nebula") is not None
+
+    assert calls == [("stack.fits", "sharpened.fits")]
+    assert 'load "sharpened.fits"' in programs.siril_calls[0][1]
+    assert measured == ["stack.fits"]
+    assert "Bright parts sharpened (4 Richardson-Lucy steps, sky noise gain 1.19)" in steps
+    record = read_preview_settings(str(stack))
+    assert record is not None
+    assert record["settings_used"]["sharpen"] == {
+        "ran": True,
+        "reason": "",
+        "iterations": 4,
+        "noise_gain": 1.19,
+    }
+
+
+def test_a_failed_sharpening_still_gives_the_picture_without_it(
+    stack: Path, scratch_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failure is reported as a skipped step, and the picture is made."""
+    _configure(monkeypatch, "siril-cli", None, sharpening=True)
+    programs = _Programs()
+    programs.install(monkeypatch)
+    _stand_in_sharpening(monkeypatch, SharpenOutcome(False, "StarNet gave no starless picture", failed=True))
+    skipped: list[preview_steps.SkippedPreviewStep] = []
+
+    assert write_stack_preview(str(stack), skipped_steps=skipped, sharpening_kind="galaxy") is not None
+
+    assert 'load "stack.fits"' in programs.siril_calls[0][1]
+    assert skipped == [
+        preview_steps.SkippedPreviewStep(
+            "Sharpening", "Sharpening did not finish: StarNet gave no starless picture"
+        )
+    ]
+
+
+def test_a_skip_by_the_rules_is_no_notice(
+    stack: Path, scratch_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Too few stars is written in the record but is not a warning."""
+    _configure(monkeypatch, "siril-cli", None, sharpening=True)
+    _Programs().install(monkeypatch)
+    _stand_in_sharpening(monkeypatch, SharpenOutcome(False, "too few good stars"))
+    skipped: list[preview_steps.SkippedPreviewStep] = []
+    steps: list[str] = []
+
+    write_stack_preview(str(stack), steps_log=steps, skipped_steps=skipped, sharpening_kind="galaxy")
+
+    assert skipped == []
+    assert "Sharpening not used (too few good stars)" in steps
+
+
+@pytest.mark.parametrize("kind", ["globular_cluster", "star", "solar_system", None])
+def test_a_target_without_a_nebula_is_never_sharpened(
+    kind: str | None, stack: Path, scratch_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """These targets never start the step, even when a run asks for it."""
+    _configure(monkeypatch, "siril-cli", None, sharpening=True)
+    _Programs().install(monkeypatch)
+    calls = _stand_in_sharpening(monkeypatch, SharpenOutcome(True, iterations=4, noise_gain=1.1))
+
+    write_stack_preview(str(stack), PreviewSettings(sharpen=True), sharpening_kind=kind)
+
+    assert calls == []
+    record = read_preview_settings(str(stack))
+    assert record is not None
+    assert record["settings_used"]["sharpen"]["ran"] is False
+    assert record["settings_used"]["sharpen"]["reason"].startswith("the target")
+
+
+@pytest.mark.parametrize(
+    ("setting", "choice", "runs", "reason"),
+    [
+        (True, None, True, ""),
+        (True, False, False, "off for this run"),
+        (False, None, False, "the setting is off"),
+        (False, True, True, ""),
+    ],
+)
+def test_the_setting_and_one_run_turn_the_sharpening_on_and_off(
+    setting: bool,
+    choice: bool | None,
+    runs: bool,
+    reason: str,
+    stack: Path,
+    scratch_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run's choice wins over the setting."""
+    _configure(monkeypatch, "siril-cli", None, sharpening=setting)
+    _Programs().install(monkeypatch)
+    calls = _stand_in_sharpening(monkeypatch, SharpenOutcome(True, iterations=2, noise_gain=1.1))
+
+    write_stack_preview(str(stack), PreviewSettings(sharpen=choice), sharpening_kind="cluster")
+
+    assert bool(calls) is runs
+    record = read_preview_settings(str(stack))
+    assert record is not None
+    assert record["settings_used"]["sharpen"]["reason"] == reason
+    assert record["custom"] is (choice is not None)
+
+
+def test_a_changed_sharpening_setting_makes_the_picture_again(
+    stack: Path, scratch_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The saved record no longer matches once the setting is switched."""
+    _configure(monkeypatch, "siril-cli", None, sharpening=True)
+    _Programs().install(monkeypatch)
+    write_stack_preview(str(stack))
+    assert preview_is_out_of_date(str(stack)) is None
+
+    _configure(monkeypatch, "siril-cli", None, sharpening=False)
+
+    assert preview_is_out_of_date(str(stack)) == "the picture settings changed (sharpening)"

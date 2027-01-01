@@ -2,8 +2,9 @@
  * @file jobSubtitle.ts
  * @description Builds the subtitle of a Recent Jobs card from what the backend recorded on the job.
  * An analysis job names its steps ("Astrometry + Photometry"). A stacking job names the kind of
- * stack ("Luminance" or "Spectral"). A job with nothing recorded gets no subtitle from here, so the
- * card keeps showing its message.
+ * stack ("Luminance" or "Spectral"), and, when two jobs run in order, its place in that order and
+ * what the user must know about it, both in the backend's words. A job with nothing recorded gets
+ * no subtitle from here, so the card keeps showing its message.
  */
 import { ProcessingJob } from '../../common/types/backendTypes';
 
@@ -95,9 +96,13 @@ export const jobStepsSubtitle = (
         return steps ? analysisSubtitle(steps) : null;
     }
     if (job.job_type === 'stacking') {
-        const kinds = (metrics.stackKinds as string[] | undefined) ?? [];
+        // The app's jobs record `stack_kinds`; jobs saved earlier named it `stackKinds`.
+        const kinds = (metrics.stack_kinds as string[] | undefined) ?? (metrics.stackKinds as string[] | undefined) ?? [];
         const labels = kinds.map((kind) => STACK_KIND_LABELS[kind] ?? kind);
-        return labels.length > 0 ? labels.join(' + ') : null;
+        if (labels.length === 0) return null;
+        const order = [labels.join(' + '), metrics.order_note as string | undefined].filter(Boolean).join(', ');
+        const outcome = metrics.outcome_note as string | undefined;
+        return outcome ? `${order}. ${outcome}` : order;
     }
     return null;
 };

@@ -5,6 +5,7 @@
  */
 
 import { callBackend } from '../backendApi';
+import { BackendError } from '../backendError';
 
 /**
  * Fetches the list of active INDI device names.
@@ -39,7 +40,8 @@ export async function fetchIndiProperties(deviceName: string): Promise<Record<st
  * @param propertyName Name of the property.
  * @param value New value to apply.
  * @param element Optional element name.
- * @return Success indicator.
+ * @return Success indicator. True also when the device took the setting and a step after it failed, such as
+ *   PHD2 not connecting to the guide camera; `callBackend` has shown that error already.
  */
 export async function setIndiProperty(
     deviceName: string,
@@ -54,7 +56,7 @@ export async function setIndiProperty(
             value,
             element
         });
-    } catch {
-        return false;
+    } catch (error) {
+        return error instanceof BackendError && error.details['setting_taken'] === true;
     }
 }

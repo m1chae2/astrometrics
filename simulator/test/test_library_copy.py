@@ -9,6 +9,7 @@ real files stay the same (hash and modification time), and that leaving the
 mode unmounts and deletes only what the simulator made.
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -543,6 +544,30 @@ def test_the_offline_catalogs_reach_the_simulated_app_read_only(
         assert library_copy.teardown(root)
     assert _fingerprint(catalogs) == before
     assert not (root / "xdg_cache" / "astrometrics" / "catalogs" / "openngc").exists()
+
+
+def test_the_gaia_catalog_is_read_without_being_copied(tmp_path: Path) -> None:
+    """The big database is shown and answers, and is not copied."""
+    if not _overlay_works(tmp_path):
+        pytest.skip("fuse-overlayfs cannot mount here")
+    root, folder = tmp_path / "simulator", tmp_path / "cache" / "astrometrics" / "catalogs" / "gaia"
+    root.mkdir()
+    folder.mkdir(parents=True)
+    with contextlib.closing(sqlite3.connect(folder / "gaia_dr3.db")) as connection:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("CREATE TABLE stars (source_id INTEGER)")
+        connection.execute("INSERT INTO stars VALUES (7)")
+        connection.commit()
+
+    try:
+        assert library_copy.mount_catalogs(tmp_path / "cache", root) == ["gaia"]
+        shown = root / "xdg_cache" / "astrometrics" / "catalogs" / "gaia" / "gaia_dr3.db"
+        with contextlib.closing(sqlite3.connect(f"{shown.as_uri()}?mode=ro", uri=True)) as connection:
+            assert connection.execute("SELECT source_id FROM stars").fetchall() == [(7,)]
+        assert not (root / "overlay" / "catalogs" / "gaia" / "upper" / "gaia_dr3.db").exists()
+    finally:
+        assert library_copy.teardown(root)
+    assert (folder / "gaia_dr3.db").is_file()
 
 
 def test_a_user_with_no_catalogs_gets_none(tmp_path: Path) -> None:

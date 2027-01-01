@@ -4,7 +4,8 @@
  * picked in the library or in the Execution Queue. Its title names the target. The first line is for the
  * whole target: when it is to run, the dither and "Add missing darks". The second is for one set of
  * pictures: it adds a row, or saves the row whose pencil was pressed. An observation that has pictures
- * cannot be changed: its rows are then only read.
+ * cannot be changed: its rows are then only read. One in tonight's queue has its note under them, since
+ * no list shows it; the panel then grows with the note.
  * Last Image, with Image Quality beside it, takes the rest of the column, with Test Image in its head.
  * With nothing picked, the planner's fields and buttons are off.
  */
@@ -14,8 +15,9 @@ import { ImagePlanner, ImageConfig } from './ImagePlanner';
 import { StartLine } from './StartLine';
 import { DitherSettings } from './DitherSettings';
 import { ImageRow } from './ImageRow';
-import { PlanItem } from './context/PlanningContext';
+import { PlanItem } from './planItem';
 import { ExposureTable } from './ExposureTable';
+import { ObservationNote } from './ObservationNote';
 import { SectionPanel } from '../common/components/SectionPanel';
 import { InfoButton } from '../common/components/InfoButton';
 import { useCommandAvailability } from '../common/hooks/useCommandAvailability';
@@ -45,6 +47,11 @@ export interface ObservationEditorProps {
     onSetExposures?: (rows: ExposureRequest[]) => void;
     /** Saves when the observation is to run. */
     onChangeTiming?: (timing: ObservationTiming, timingAt: string | null) => void;
+    /**
+     * Saves the note; resolves to false when refused. It names the observation, because the field may
+     * still be saving its text when another one is picked. Omit to leave out the field.
+     */
+    onSaveNote?: (observation: Observation, note: string) => Promise<boolean>;
     /** Text of a refused save (for example a revision conflict), or null. Stays until dismissed. */
     errorMessage?: string | null;
     onDismissError?: () => void;
@@ -64,7 +71,7 @@ export interface ObservationEditorProps {
  */
 export const ObservationEditor: React.FC<ObservationEditorProps> = ({
     edited, onAddExposure, onUpdateExposure, onRemoveExposure, onChangeDither,
-    onChangeTiming, onSetExposures, isTonight = false, errorMessage = null, onDismissError,
+    onChangeTiming, onSaveNote, onSetExposures, isTonight = false, errorMessage = null, onDismissError,
     editingIndex = null, onEditingIndexChange, removedNotice = null, beside,
 }) => {
     /** Test image is a device command: greyed while another program controls the equipment and while a session runs. */
@@ -104,7 +111,8 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
         id: String(index),
         type: labelFromFrameType(request.frame_type),
         count: request.count,
-        exposure_s: request.exposure_s,
+        // An observation's own rows always name an exposure: the library refuses one without.
+        exposure_s: request.exposure_s ?? 0,
         filter: request.filter ?? FilterType.NONE,
         delay_s: request.delay_s ?? 0,
         name: undefined,
@@ -169,9 +177,9 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
     };
 
     const hasPictures = !!edited?.is_plan_fixed;
-    // What was sent to the telescope at the start of a session cannot change.
-    const isSent = !!edited && isTonight && isSessionRunning;
-    const isFixed = hasPictures || isSent;
+    /** A target of tonight while a session runs: only its exposures can change, until the telescope begins it. */
+    const isInSession = isTonight && isSessionRunning;
+    const isFixed = hasPictures || (isInSession && edited?.status === 'running');
     /** The one the telescope is on: it shows its rows and nothing to press. */
     const isBeingTaken = edited?.status === 'running';
 
@@ -194,11 +202,9 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
             <div className="weather-row">
             <SectionPanel
                 title={edited ? `Image Planner – ${edited.target_id}` : 'Image Planner'}
-                className="target-planner__planner"
+                className={edited && isTonight && onSaveNote
+                    ? 'target-planner__planner target-planner__planner--noted' : 'target-planner__planner'}
             >
-                        {isSent && !hasPictures && !isBeingTaken && (
-                            <p className="screen-reader-only">A session is running, so the plan cannot change.</p>
-                        )}
                         {edited && isFixed && requests.length > 0 && (
                             <ExposureTable rows={requests} target={edited.target_id} />
                         )}
@@ -216,13 +222,15 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
                                             onChange={onChangeTiming}
                                         />
                                     )}
-                                    <DitherSettings
-                                        enabled={dither.enabled}
-                                        everyN={dither.everyN}
-                                        scale={dither.pixels}
-                                        onChange={(enabled, everyNFrames, pixels) =>
-                                            onChangeDither({ enabled, every_n_frames: everyNFrames, pixels })}
-                                    />
+                                    {!isInSession && (
+                                        <DitherSettings
+                                            enabled={dither.enabled}
+                                            everyN={dither.everyN}
+                                            scale={dither.pixels}
+                                            onChange={(enabled, everyNFrames, pixels) =>
+                                                onChangeDither({ enabled, every_n_frames: everyNFrames, pixels })}
+                                        />
+                                    )}
                                     {!isSessionRunning && onSetExposures && offersDarks && (
                                         <Checkbox
                                             size="compact"
@@ -256,11 +264,22 @@ export const ObservationEditor: React.FC<ObservationEditorProps> = ({
                                 />
                             </fieldset>
                         )}
+                        {edited && isTonight && onSaveNote && (
+                            <ObservationNote
+                                key={edited.id}
+                                observationId={edited.id}
+                                target={edited.target_id}
+                                note={edited.notes ?? ''}
+                                reason={edited.suggestion?.reason}
+                                readOnly={isInSession}
+                                onSave={(note) => onSaveNote(edited, note)}
+                            />
+                        )}
             </SectionPanel>
             {beside}
             </div>
             <ImageRow
-                actions={edited && !isFixed && (
+                actions={edited && !isFixed && !isInSession && (
                     <>
                         {!cameraCommandable && <InfoButton label="Why unavailable?" text={cameraReason} />}
                         <Button

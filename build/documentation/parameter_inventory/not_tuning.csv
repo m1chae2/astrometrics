@@ -1079,3 +1079,6 @@ wayfindinglib/observation/execution/play_takeup.py,_ALTITUDE_MARGIN_DEG,Safety m
 wayfindinglib/observation/execution/play_takeup.py,_READY_SECONDS,Wait timeout; plumbing
 wayfindinglib/observation/execution/play_takeup.py,_DONE_SECONDS,Wait timeout; plumbing
 wayfindinglib/observation/execution/play_takeup.py,_POLL_SECONDS,Poll interval; plumbing
+astrometricslib/_internal/drivers/siril/stacking/calibration_masters.py,_MASTER_SCRIPT_TIMEOUT_SECONDS,Wait timeout; plumbing
+astrometricslib/pipelines/photometry/pre_processing/pixel_calibration.py,_SIRIL_FULL_SCALE_ADU,Siril's own factor between its floating-point files and ADU
+astrometricslib/pipelines/photometry/pre_processing/pixel_calibration.py,_DARK_CURRENT_PIXEL_STEP,Pixels sampled for a median; saves time and does not move the result

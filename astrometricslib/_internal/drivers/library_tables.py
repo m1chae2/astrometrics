@@ -4232,14 +4232,19 @@ class StarStore:
         )
 
     def write_light_curve_rows(
-        self, star_id: str, columns: Any, *, light_curve_meta: dict[str, Any] | None = None
+        self,
+        star_id: str,
+        columns: Any,
+        *,
+        light_curve_meta: dict[str, Any] | None = None,
+        replaced_frames: Sequence[tuple[str, str]] = (),
     ) -> int:
         """Write light-curve rows of one star straight from columns.
 
         A pipeline that keeps its numbers in plain arrays calls this and does
         not need to build a `TimeSeries` first. The rows replace those of the
-        same frames and leave the rows of other frames, in one transaction.
-        The star must already be saved.
+        same frames and of `replaced_frames`, and leave the rows of other
+        frames, in one transaction. The star must already be saved.
 
         Parameters
         ----------
@@ -4262,6 +4267,9 @@ class StarStore:
             New table metadata to keep with the star (``time_basis``,
             ``time_site``, ``saturation_level_adu``, ``nonlinear_level_adu``).
             The stored metadata stays when omitted.
+        replaced_frames : `~collections.abc.Sequence` [`tuple`], optional
+            ``(target_id, frame_path)`` of frames measured again: the star's
+            earlier rows of them go, also where `columns` has no new row.
 
         Returns
         -------
@@ -4287,6 +4295,14 @@ class StarStore:
                     details={"star_id": star_id},
                 )
             star_key = int(found["star_key"])
+            if replaced_frames:
+                connection.execute(
+                    "DELETE FROM photometry_measurements WHERE star_key = ? AND frame_key IN ("
+                    "SELECT f.frame_key FROM frames f JOIN targets t USING (target_key) "
+                    "WHERE (t.id, f.path) IN (SELECT json_extract(value, '$[0]'), "
+                    "json_extract(value, '$[1]') FROM json_each(?)))",
+                    (star_key, json.dumps([list(frame) for frame in replaced_frames])),
+                )
             _upsert_light_curve_rows(
                 connection, star_id, star_key, split_target_ids(found["target_id"]), plain
             )

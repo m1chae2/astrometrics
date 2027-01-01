@@ -513,7 +513,9 @@ class AstrometryQualitySummary(PipelineQualitySummaryBase):
 # meaningfully.
 # 1.6.0: a session is tied to the field with stars of at least 2 points (was
 # 5), and a session left untied is kept out of the joined normalized series.
-PHOTOMETRY_PIPELINE_VERSION = "1.6.0"
+# 1.7.0: frames are calibrated with the dark, bias and flat masters before
+# measuring, and the flux error counts the sky level as a median.
+PHOTOMETRY_PIPELINE_VERSION = "1.7.0"
 
 
 class FrameEnsembleComposition(BaseModel):

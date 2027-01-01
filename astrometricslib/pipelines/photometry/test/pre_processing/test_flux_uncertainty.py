@@ -90,10 +90,11 @@ def test_the_ccd_equation_matches_a_hand_worked_example() -> None:
 
     * Star: 1000 x 2 = 2000 e-.
     * Aperture sky and read noise: 50 x (20 + 25) = 2250 e-.
-    * Sky level: (50**2 / 300) x (20 + 25) = 375 e-.
+    * Sky level: (50**2 / 300) x (20 + 25) = 375 e- for a mean, and pi/2
+      times that for the median the ring is measured with.
     * Dark current of 3 e- per pixel: 50 x 3 = 150 e- in the aperture, and
-      (50**2 / 300) x 3 = 25 e- in the sky level, because each ring pixel
-      carries the same dark noise.
+      (pi/2) x (50**2 / 300) x 3 = (pi/2) x 25 e- in the sky level, because
+      each ring pixel carries the same dark noise.
     """
     noise = DetectorNoise(
         gain_e_per_adu=2.0, read_noise_e=5.0, gain_is_assumed=False, read_noise_is_assumed=False
@@ -102,8 +103,9 @@ def test_the_ccd_equation_matches_a_hand_worked_example() -> None:
     without_dark = aperture_flux_error_adu(1000.0, 10.0, 50.0, 300.0, noise)
     with_dark = aperture_flux_error_adu(1000.0, 10.0, 50.0, 300.0, noise, dark_current_e_per_pixel=3.0)
 
-    assert without_dark == pytest.approx(math.sqrt(2000.0 + 2250.0 + 375.0) / 2.0)
-    assert with_dark == pytest.approx(math.sqrt(2000.0 + 2250.0 + 375.0 + 150.0 + 25.0) / 2.0)
+    median = math.pi / 2.0
+    assert without_dark == pytest.approx(math.sqrt(2000.0 + 2250.0 + median * 375.0) / 2.0)
+    assert with_dark == pytest.approx(math.sqrt(2000.0 + 2250.0 + 150.0 + median * (375.0 + 25.0)) / 2.0)
 
 
 def test_with_unit_gain_and_no_noise_the_error_is_the_square_root_of_the_counts() -> None:
@@ -117,7 +119,7 @@ def test_a_negative_flux_or_sky_does_not_make_the_variance_negative() -> None:
     """A faint star or the sky can read below zero; the error stays real."""
     error = aperture_flux_error_adu(-50.0, -3.0, 50.0, 300.0, DetectorNoise(read_noise_e=4.0))
 
-    assert error == pytest.approx(math.sqrt(50.0 * 16.0 + (50.0**2 / 300.0) * 16.0))
+    assert error == pytest.approx(math.sqrt(50.0 * 16.0 + (math.pi / 2.0) * (50.0**2 / 300.0) * 16.0))
 
 
 def test_the_error_is_zero_for_a_star_too_near_the_edge_to_measure() -> None:

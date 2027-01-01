@@ -15,6 +15,10 @@ list. `measure_frames` runs all frames of all sessions:
   to the caller as it arrives, so the arrays of a frame are dropped as soon as
   the caller has taken them.
 
+A frame with a `FrameCalibration` is measured on its calibrated pixels
+(`pixel_calibration.calibrate_pixels`); saturation and the peak are still
+judged on the raw ones.
+
 A frame's work does not travel through the pool as arguments. The arguments of
 a session (its star positions, neighbor list and detector noise) and of a
 frame (its path and sky map) are written once to a folder, and a worker
@@ -69,6 +73,10 @@ from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import
 )
 from astrometricslib.pipelines.photometry.pre_processing.gpu_aperture_photometry import (
     measure_frame_batch_preferring_gpu,
+)
+from astrometricslib.pipelines.photometry.pre_processing.pixel_calibration import (
+    FrameCalibration,
+    calibrate_pixels,
 )
 from astrometricslib.pipelines.shared.neighbor_masking import NeighborField
 from astrometricslib.utilities.concurrency import resolve_worker_counts
@@ -199,6 +207,9 @@ class FrameJob:
         ``(indices, ra_deg, dec_deg)``: the sky positions, on this frame's
         date, of the stars that move (the Gaia stars outside the stack's
         area). Their positions replace the setup's. `None` when no star moves.
+    calibration : `FrameCalibration` or `None`
+        The master frames that calibrate this frame. `None` measures the raw
+        pixels.
     """
 
     path: str
@@ -206,6 +217,7 @@ class FrameJob:
     slot: int
     mapping: FrameMapping
     moved_sky: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+    calibration: FrameCalibration | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -221,7 +233,8 @@ class FrameMeasurement:
     airmass : `float`
         The airmass of the frame, NaN when it could not be found.
     flux_per_s, flux_error_per_s : `numpy.ndarray`
-        The sky-subtracted flux and its 1-sigma error, in ADU per second.
+        The sky-subtracted flux of the calibrated pixels and its 1-sigma
+        error, in ADU per second.
     is_saturated : `numpy.ndarray`
         `True` where the circle holds saturated pixels.
     peak_adu : `numpy.ndarray`
@@ -373,7 +386,8 @@ def measure_frame(job: FrameJob, setup: SessionMeasurementSetup, *, use_gpu: boo
             return {"status": _STATUS_REJECTED, "error": str(time_error)}
         airmass = compute_frame_airmass(header, setup.observatory_site)
         exposure_s = _read_exposure_seconds(header)
-        data = collapse_to_2d(np.asarray(raw, dtype=np.float32 if use_gpu else np.float64))
+        raw_pixels = collapse_to_2d(np.asarray(raw))
+        calibrated = calibrate_pixels(raw_pixels, job.calibration, np.float32 if use_gpu else np.float64)
 
         expected_x, expected_y = _expected_pixels(job, setup)
         placed = np.isfinite(expected_x) & np.isfinite(expected_y)
@@ -385,14 +399,25 @@ def measure_frame(job: FrameJob, setup: SessionMeasurementSetup, *, use_gpu: boo
         placed_x = np.where(placed, expected_x, _OFF_THE_FRAME_PX)
         placed_y = np.where(placed, expected_y, _OFF_THE_FRAME_PX)
         refine = setup.refine_centroid & placed
+        # A calibrated frame is measured with its raw pixels beside it, for
+        # the saturation and peak tests, and with its flat, for the gain at
+        # each star.
+        calibration_arguments: dict[str, Any] = {}
+        if job.calibration is not None:
+            calibration_arguments = {
+                "raw": raw_pixels,
+                "flat": calibrated.flat,
+                "dark_current_e_per_pixel": calibrated.dark_current_adu * setup.noise.gain_e_per_adu,
+            }
         batch: FrameBatchMeasurement = measure(
-            data,
+            calibrated.pixels,
             placed_x,
             placed_y,
             refine,
             saturation_threshold_adu=setup.saturation_threshold_adu,
             noise=setup.noise,
             neighbors=neighbors,
+            **calibration_arguments,
         )
         if frame_centroids_are_biased(batch, expected_x, expected_y):
             logger.warning(
@@ -401,13 +426,14 @@ def measure_frame(job: FrameJob, setup: SessionMeasurementSetup, *, use_gpu: boo
                 job.path,
             )
             batch = measure(
-                data,
+                calibrated.pixels,
                 placed_x,
                 placed_y,
                 np.zeros_like(refine),
                 saturation_threshold_adu=setup.saturation_threshold_adu,
                 noise=setup.noise,
                 neighbors=neighbors,
+                **calibration_arguments,
             )
     except Exception as error:
         logger.exception("Error processing %s", job.path)

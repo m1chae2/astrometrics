@@ -541,12 +541,16 @@ class CalibrationSelection:
         The gain, offset and binning of each library slot the frames came
         from, so a caller can tell which settings the chosen frames were
         taken at. Filled for bias and flat selections.
+    setting_flags : `list` [`str`]
+        The sentences of `flags` that say the frames were taken at another
+        gain or offset than the lights.
     """
 
     frames: list[str]
     flags: list[str] = field(default_factory=list)
     blocking_flags: list[str] = field(default_factory=list)
     chosen_settings: list[CalibrationSetting] = field(default_factory=list)
+    setting_flags: list[str] = field(default_factory=list)
 
 
 def _without_duplicates(paths: list[str]) -> list[str]:
@@ -1340,6 +1344,7 @@ class CalibrationLibrary(BaseModel):
                 if isinstance(exposure_slots, dict)
             }
         chosen, flags, blocking_flags = _choose_slots(slots, iso, offset, binning, "dark", light_label)
+        setting_flags = list(flags)
 
         by_temperature: dict[float | None, list[str]] = {}
         for setting_key, paths in chosen.items():
@@ -1380,7 +1385,9 @@ class CalibrationLibrary(BaseModel):
 
         for flag in [*flags, *blocking_flags]:
             logger.log(flag_log_level, flag)
-        return CalibrationSelection(_without_duplicates(frames), flags, blocking_flags)
+        return CalibrationSelection(
+            _without_duplicates(frames), flags, blocking_flags, setting_flags=setting_flags
+        )
 
     def get_dark_frames(
         self,
@@ -1497,7 +1504,11 @@ class CalibrationLibrary(BaseModel):
             logger.log(flag_log_level, flag)
         frames = _without_duplicates([path for paths in chosen.values() for path in paths])
         return CalibrationSelection(
-            frames, flags, blocking_flags, [parse_calibration_setting_key(key) for key in chosen]
+            frames,
+            flags,
+            blocking_flags,
+            [parse_calibration_setting_key(key) for key in chosen],
+            setting_flags=list(flags),
         )
 
     def get_bias_frames(
@@ -1623,7 +1634,11 @@ class CalibrationLibrary(BaseModel):
             logger.log(flag_log_level, flag)
         frames = _without_duplicates([path for paths in chosen.values() for path in paths])
         return CalibrationSelection(
-            frames, flags, blocking_flags, [parse_calibration_setting_key(key) for key in chosen]
+            frames,
+            flags,
+            blocking_flags,
+            [parse_calibration_setting_key(key) for key in chosen],
+            setting_flags=list(flags),
         )
 
     def _full_flat_set_with_own_bias(
@@ -2086,6 +2101,7 @@ class CalibrationLibrary(BaseModel):
             flags=[*selection.flags, *sentences],
             blocking_flags=list(selection.blocking_flags),
             chosen_settings=list(selection.chosen_settings),
+            setting_flags=list(selection.setting_flags),
         )
 
     def list_calibration_sets(

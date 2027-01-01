@@ -340,7 +340,7 @@ __device__ void load_ring(const float* img, int W, long ix, long iy, double cx, 
 }
 
 extern "C" __global__ void aperture_batch(
-    const float* img, int H, int W, const double* prm,
+    const float* img, const float* raw, const float* flat, int has_flat, int H, int W, const double* prm,
     const double* seed_x, const double* seed_y, const int* refine,
     const int* nb_first, const double* nb_x, const double* nb_y, const double* nb_peak,
     double* nb_radius, int has_neighbors,
@@ -377,8 +377,8 @@ extern "C" __global__ void aperture_batch(
             if (ix - BOX < 0 || iy - BOX < 0 || ix + BOX + 1 > W || iy + BOX + 1 > H) { ok = false; break; }
             int bad = 0;
             for (int i = tid; i < BW * BW; i += NT) {
-                float v = img[(iy - BOX + i / BW) * (long)W + ix - BOX + i % BW];
-                if (!isfinite(v) || (double)v >= saturation) bad = 1;
+                const long at = (iy - BOX + i / BW) * (long)W + ix - BOX + i % BW;
+                if (!isfinite(img[at]) || (double)raw[at] >= saturation) bad = 1;
             }
             if (block_sum_int(bad, ired) > 0) { ok = false; break; }
             long x0 = max(0L, ix - SKYHW), x1 = min((long)W, ix + SKYHW + 1);
@@ -430,11 +430,12 @@ extern "C" __global__ void aperture_batch(
     if (!measurable) return;
 
     // 2. The aperture: exact overlap weights, peak and saturation.
-    double sum_part = 0.0, peak_part = -INFD;
+    double sum_part = 0.0, square_part = 0.0, flat_part = 0.0, peak_part = -INFD, raw_peak_part = -INFD;
     int circle_pixels = 0, saturated_pixels = 0, any_nan = 0;
     for (int i = tid; i < AW * AW; i += NT) {
         int row = i / AW - APH, column = i % AW - APH;
-        float v = img[(iy + row) * (long)W + ix + column];
+        const long at = (iy + row) * (long)W + ix + column;
+        float v = img[at];
         double ox = (double)(ix + column) - cx, oy = (double)(iy + row) - cy;
         double far_corner = hypot(fabs(ox) + 0.5, fabs(oy) + 0.5);
         double near_corner = hypot(fmax(fabs(ox) - 0.5, 0.0), fmax(fabs(oy) - 0.5, 0.0));
@@ -446,19 +447,30 @@ extern "C" __global__ void aperture_batch(
                    - corner_area(left, top, radius) + corner_area(right, top, radius);
         }
         sum_part += weight * (double)v;
+        square_part += weight * weight;
+        if (has_flat) {
+            const float share = flat[at];
+            flat_part += weight * (isfinite(share) ? (double)share : 1.0);
+        }
         if (oy * oy + ox * ox < radius * radius) {
             circle_pixels++;
-            if ((double)v >= saturation) saturated_pixels++;
+            if ((double)raw[at] >= saturation) saturated_pixels++;
             if (v != v) any_nan = 1;
             peak_part = fmax(peak_part, (double)v);
+            raw_peak_part = fmax(raw_peak_part, (double)raw[at]);
         }
     }
     const double flux_sum = block_sum(sum_part, red);
+    const double squared_weights = block_sum(square_part, red);
+    const double flat_sum = block_sum(flat_part, red);
     double peak = block_max(peak_part, red);
+    double raw_peak = block_max(raw_peak_part, red);
     circle_pixels = block_sum_int(circle_pixels, ired);
     saturated_pixels = block_sum_int(saturated_pixels, ired);
-    if (block_sum_int(any_nan, ired) > 0) peak = NANVALUE;
+    if (block_sum_int(any_nan, ired) > 0) { peak = NANVALUE; raw_peak = NANVALUE; }
     const double area = 3.141592653589793 * radius * radius;
+    // The star's gain: the flat's mean over its own circle.
+    const double star_gain = has_flat ? gain * (flat_sum / area) : gain;
 
     // 3. The sky: the clipped median of the whole ring.
     const double inner_sq = inner * inner, outer_sq = outer * outer;
@@ -580,15 +592,17 @@ extern "C" __global__ void aperture_batch(
     crowded = block_sum_int(crowded, ired);
     if (tid == 0) {
         double net = flux_sum - area * sky;
-        double source_e = fmax(net, 0.0) * gain;
-        double background_e = fmax(sky, 0.0) * gain + read_noise * read_noise + dark;
-        double variance = source_e + area * background_e;
-        if (sky_count > 0.0) variance += (area * area / sky_count) * background_e;
+        double source_e = fmax(net, 0.0) * star_gain;
+        double background_e = fmax(sky, 0.0) * star_gain + read_noise * read_noise + dark;
+        double variance = source_e + squared_weights * background_e;
+        // The sky is a median: pi / 2 times the variance of a mean.
+        if (sky_count > 0.0)
+            variance += 0.5 * 3.141592653589793 * (area * area / sky_count) * background_e;
         out_flux[star] = net;
-        out_error[star] = sqrt(variance) / gain;
+        out_error[star] = sqrt(variance) / star_gain;
         out_sky[star] = sky;
         out_sigma[star] = sky_sigma;
-        out_peak[star] = peak;
+        out_peak[star] = raw_peak;
         out_saturated[star] = (circle_pixels > 0
                                && (double)saturated_pixels / (double)circle_pixels
                                       >= saturation_share) ? 1 : 0;
@@ -812,6 +826,8 @@ def measure_frame_batch_on_gpu(
     radius: float | None = None,
     annulus_inner: float | None = None,
     annulus_outer: float | None = None,
+    raw: np.ndarray | None = None,
+    flat: np.ndarray | None = None,
 ) -> FrameBatchMeasurement:
     """Measure all the stars of one frame on the GPU, in the order given.
 
@@ -839,6 +855,11 @@ def measure_frame_batch_on_gpu(
         The frame's detected stars.
     radius, annulus_inner, annulus_outer : `float`, optional
         The circle's radius and the ring's radii, in pixels.
+    raw : `numpy.ndarray`, optional
+        The raw frame of a calibrated `data`, for the peak and the saturation
+        tests. By default `data` is the raw frame.
+    flat : `numpy.ndarray`, optional
+        The flat `data` was divided by, for each star's gain.
 
     Returns
     -------
@@ -865,6 +886,8 @@ def measure_frame_batch_on_gpu(
     cupy = gpu_driver.cupy
     detector_noise = noise if noise is not None else DetectorNoise()
     frame_device = cupy.asarray(np.ascontiguousarray(data, dtype=np.float32))
+    raw_device = frame_device if raw is None else cupy.asarray(np.ascontiguousarray(raw, dtype=np.float32))
+    flat_device = None if flat is None else cupy.asarray(np.ascontiguousarray(flat, dtype=np.float32))
     parameters = cupy.asarray(
         _parameter_vector(geometry, saturation_threshold_adu, detector_noise, dark_current_e_per_pixel)
     )
@@ -889,6 +912,8 @@ def measure_frame_batch_on_gpu(
                 kernel,
                 cupy,
                 frame_device,
+                raw_device,
+                flat_device,
                 parameters,
                 x[chunk],
                 y[chunk],
@@ -909,6 +934,8 @@ def _measure_chunk_on_gpu(
     kernel: Any,
     cupy: Any,
     frame_device: Any,
+    raw_device: Any,
+    flat_device: Any,
     parameters: Any,
     x: np.ndarray,
     y: np.ndarray,
@@ -927,6 +954,10 @@ def _measure_chunk_on_gpu(
         The CuPy module, from the probe.
     frame_device : `cupy.ndarray`
         The frame on the card.
+    raw_device : `cupy.ndarray`
+        The raw frame on the card, `frame_device` when nothing calibrates it.
+    flat_device : `cupy.ndarray` or `None`
+        The flat on the card.
     parameters : `cupy.ndarray`
         The kernel's parameter array on the card.
     x, y, refine : `numpy.ndarray`
@@ -980,6 +1011,9 @@ def _measure_chunk_on_gpu(
         (_THREADS_PER_BLOCK,),
         (
             frame_device,
+            raw_device,
+            frame_device if flat_device is None else flat_device,
+            np.int32(flat_device is not None),
             np.int32(height),
             np.int32(width),
             parameters,
@@ -1014,6 +1048,8 @@ def measure_frame_batch_preferring_gpu(
     radius: float | None = None,
     annulus_inner: float | None = None,
     annulus_outer: float | None = None,
+    raw: np.ndarray | None = None,
+    flat: np.ndarray | None = None,
 ) -> FrameBatchMeasurement:
     """Measure a frame on the GPU when there is one, and on the CPU otherwise.
 
@@ -1026,6 +1062,7 @@ def measure_frame_batch_preferring_gpu(
     ----------
     data, x, y, refine_centroid, saturation_threshold_adu, noise
     dark_current_e_per_pixel, neighbors, radius, annulus_inner, annulus_outer
+    raw, flat
         As in `measure_frame_batch`.
 
     Returns
@@ -1041,6 +1078,8 @@ def measure_frame_batch_preferring_gpu(
         "radius": radius,
         "annulus_inner": annulus_inner,
         "annulus_outer": annulus_outer,
+        "raw": raw,
+        "flat": flat,
     }
     if gpu_driver.HAS_CUPY and gpu_driver.count_cuda_devices() > 0:
         try:

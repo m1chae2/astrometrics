@@ -163,6 +163,7 @@ def _run_two_sessions(
     monkeypatch: pytest.MonkeyPatch,
     failure_reasons: tuple[str | None, str | None],
     not_recentered_ids: frozenset[str] = frozenset(),
+    flat_fielded: tuple[bool, bool] = (True, True),
 ) -> tuple[Result, list[list[str]], list[str]]:
     """Run the runner on two stand-in sessions.
 
@@ -174,6 +175,8 @@ def _run_two_sessions(
         Each session's `normalization_failure_reason`.
     not_recentered_ids : `frozenset` [`str`]
         The ids of the stars the stand-in sessions could not re-center.
+    flat_fielded : `tuple` [`bool`, `bool`], optional
+        Whether a flat was applied to each session's frames.
 
     Returns
     -------
@@ -186,6 +189,8 @@ def _run_two_sessions(
         session.id: _fake_analyzer([f"{session.id}:Star_{n}" for n in range(3)], reason, not_recentered_ids)
         for session, reason in zip(sessions, failure_reasons, strict=True)
     }
+    for session, flat in zip(sessions, flat_fielded, strict=True):
+        analyzers[session.id].flat_fielded = flat
 
     def fake_measure_run(photometry_sessions: list, **_options: object) -> tuple:
         """Return the stand-in analyzers, and log one warning for each session.
@@ -428,3 +433,37 @@ def test_no_between_night_warning_when_every_star_was_re_centered(monkeypatch: p
     result, _, _ = _run_two_sessions(monkeypatch, (None, None))
 
     assert not any("between-night search" in warning.message for warning in result.payload["logged_warnings"])
+
+
+@pytest.mark.parametrize(
+    ("flat_fielded", "searched"),
+    [((True, True), True), ((True, False), True), ((False, False), False)],
+    ids=["both flat", "one without", "neither"],
+)
+def test_nights_without_flats_are_not_compared(
+    monkeypatch: pytest.MonkeyPatch, flat_fielded: tuple[bool, bool], searched: bool
+) -> None:
+    """Said once; with no flat-fielded night, nothing is compared."""
+    result, merged_session_ids, long_term_calls = _run_two_sessions(
+        monkeypatch, (None, None), flat_fielded=flat_fielded
+    )
+
+    messages = [warning.message for warning in result.payload["logged_warnings"]]
+    assert ("Nights without flats not compared" in messages) is not all(flat_fielded)
+    assert merged_session_ids == [["night-1", "night-2"]]
+    assert bool(long_term_calls) is searched
+
+
+@pytest.mark.parametrize(
+    ("older", "sentence"),
+    [(1, "1 light curve keeps older points"), (3, "3 light curves keep older points")],
+)
+def test_older_points_are_counted_in_the_job_warnings(
+    monkeypatch: pytest.MonkeyPatch, older: int, sentence: str
+) -> None:
+    """The job says how many light curves still hold older points."""
+    monkeypatch.setattr(RowWritingAccess, "count_light_curve_stars_of_older_runs", lambda *_: older)
+
+    result, _merged, _calls = _run_two_sessions(monkeypatch, (None, None))
+
+    assert sentence in [warning.message for warning in result.payload["logged_warnings"]]

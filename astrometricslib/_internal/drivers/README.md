@@ -29,7 +29,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `library_tables.py`, `catalog_access.py`, `local_database.py` | Read, save and back up the library database |
 | `library_migration.py`, `target_shape_fill.py` | Move an older library to the new layout and fill in the shapes of its objects |
 | `quality_store.py`, `provenance_store.py`, `job_ownership.py` | Store quality measurements and the history of each result, and protect the jobs behind them |
-| `calibration_library.py`, `batch_calibration.py` | Keep the calibration frames and choose them for a stack |
+| `calibration_library.py`, `batch_calibration.py` | Keep the calibration frames and choose them for a stack or a photometry run |
 | `camera_profile_store.py`, `observatory_configuration_store.py`, `default_configuration.py` | Keep the properties of cameras and sets of equipment |
 | `image.py`, `fits_access.py`, `filter_detection.py` | Read FITS files and tell what kind of frame each one is |
 | `frame_check_store.py` | Keeps what was measured from each raw frame |

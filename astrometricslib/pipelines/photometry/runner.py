@@ -649,6 +649,13 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         # frame table from here on.
         run_frames = join_session_frames([analyzer for analyzer, _ in per_session_results])
 
+        # Nights with a frame no flat was applied to. Their stars keep the
+        # optics' vignetting, which one scale factor per night cannot remove.
+        flatless_ids = {
+            session.id
+            for session, (analyzer, _) in zip(photometry_sessions, per_session_results, strict=True)
+            if analyzer.states and not getattr(analyzer, "flat_fielded", True)
+        }
         sessions_missing_wcs: list[str] = []
         compared_across_nights = False
         not_compared_ids: set[str] = set()
@@ -696,10 +703,16 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                     ", ".join(sorted(unnormalized_ids)),
                     extra=SESSION_NOTICE_LOG_EXTRA,
                 )
+            # With no flat-fielded night at all, the nights are joined as they
+            # are and no change between them is searched for.
+            has_flat_night = any(session.id not in flatless_ids for session, _ in merged_pairs)
+            if len(merged_pairs) > 1 and any(session.id in flatless_ids for session, _ in merged_pairs):
+                logger.warning("Nights without flats not compared")
             all_states, sessions_missing_wcs, cross_session_match_count = _match_and_merge_across_sessions(
                 [session for session, _ in merged_pairs],
                 [session_result for _, session_result in merged_pairs],
                 target,
+                flatless_session_ids=flatless_ids if has_flat_night else set(),
                 session_wcs_map=session_wcs_map,
                 session_tie_records=session_tie_records,
                 tie_star_ids_by_session=[
@@ -711,7 +724,11 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                     for _, session_result in merged_pairs
                 ],
             )
-            if cross_session_match_count > 0 and not (unnormalized_ids and not exclude_unnormalized):
+            if (
+                cross_session_match_count > 0
+                and has_flat_night
+                and not (unnormalized_ids and not exclude_unnormalized)
+            ):
                 from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
                     identify_long_term_variable_candidates,
                     long_term_amplitude_floor_mag,
@@ -832,6 +849,20 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 pipeline_name="photometry",
             )
             written_stars = [star for star in stored_objects if id(star) in state_of_star]
+            # The frames measured in the nights whose points are saved. Only
+            # their earlier points are replaced, so a night that failed keeps
+            # what it had.
+            result_session_ids = {
+                session.id for session, _ in (merged_pairs if id_prefix_enabled else [])
+            } or {session.id for session in photometry_sessions}
+            measured_paths: dict[str, list[str]] = {}
+            for session_id, path in zip(run_frames.session_id, run_frames.path, strict=True):
+                if (
+                    path
+                    and session_id in result_session_ids
+                    and session_id not in sessions_with_wrong_plate_solution
+                ):
+                    measured_paths.setdefault(session_id, []).append(path)
             save_light_curve_rows(
                 written_stars,
                 [state_of_star[id(star)] for star in written_stars],
@@ -839,6 +870,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 frames=run_frames,
                 meta=light_curve_meta,
                 target_id=target.id,
+                measured_paths=measured_paths,
             )
             # A rerun replaces what it measured: stars that were not saved
             # again, or fell below the floor, lose their points of these
@@ -847,8 +879,18 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 catalog_access,
                 target.id,
                 {star.id for star in stored_objects},
-                result.payload["run_frame_paths"],
+                [path for paths in measured_paths.values() for path in paths],
             )
+            # Points this run did not replace and an earlier method made.
+            older_count = catalog_access.count_light_curve_stars_of_older_runs(
+                target.id, PHOTOMETRY_PIPELINE_VERSION, job_id or ""
+            )
+            if older_count:
+                logger.warning(
+                    "1 light curve keeps older points"
+                    if older_count == 1
+                    else f"{older_count} light curves keep older points"
+                )
             saved_ids = {star.id for star in stored_objects}
             saved_states = [state for state in states_to_store if state.star_id in saved_ids]
 

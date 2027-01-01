@@ -175,6 +175,13 @@ class PhotometryPipeline(_Pipeline):
     ) -> RunResult:
         """Measure the brightness of a target's stars, night by night.
 
+        Each frame is calibrated before it is measured: the dark (or the
+        bias) is subtracted and the frame divided by the flat, with the
+        calibration frames stacking would choose. A frame with no matching
+        dark or flat is measured without it, which the job lists as a
+        warning, and a night without a flat is not compared with nights that
+        have one.
+
         Photometry takes its star list and the names from the stack's
         astrometry result (its identification file), and every frame's sky map
         from the stack's registration. It never runs astrometry: run

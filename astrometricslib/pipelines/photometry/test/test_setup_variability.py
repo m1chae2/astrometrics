@@ -136,7 +136,12 @@ class _RecordingAccess:
         self.written: dict[str, dict] = {}
 
     def write_light_curve_rows(
-        self, star_id: str, columns: dict, *, light_curve_meta: dict | None = None
+        self,
+        star_id: str,
+        columns: dict,
+        *,
+        light_curve_meta: dict | None = None,
+        replaced_frames: list | None = None,
     ) -> int:
         """Keep one write.
 
@@ -148,6 +153,8 @@ class _RecordingAccess:
             The columns written.
         light_curve_meta : `dict`, optional
             The table meta.
+        replaced_frames : `list`, optional
+            The frames whose earlier rows go.
 
         Returns
         -------

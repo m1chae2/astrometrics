@@ -111,6 +111,10 @@ from astrometricslib.pipelines.photometry.pre_processing.observation_times impor
     barycentric_julian_dates,
     time_basis_for,
 )
+from astrometricslib.pipelines.photometry.pre_processing.pixel_calibration import (
+    FrameCalibration,
+    calibrate_pixels,
+)
 from astrometricslib.pipelines.photometry.pre_processing.run_frame_measurement import (
     MINIMUM_SIGNAL_TO_NOISE_TO_REFINE_CENTROID,
     FrameJob,
@@ -1528,6 +1532,9 @@ class VariabilityAnalyzer:
         # before `process()` runs or when it measured nothing. The session id
         # is left empty; the runner fills it in.
         self.session_zero_points: SessionZeroPoints | None = None
+        # Whether a flat was applied to every frame of the session. Then the
+        # zero point uses stars from the whole frame.
+        self.flat_fielded = False
         # What the zero point needs beyond the light curves, filled during
         # `process()`: the path of each measured frame in the order the light
         # curves hold them (the reference frame first), the largest raw pixel
@@ -1663,6 +1670,7 @@ class VariabilityAnalyzer:
         seed_proper_motion: SeedProperMotion | None = None,
         centroid_decisions: RunCentroidDecisions | None = None,
         observer_site: ObservatorySite | None = None,
+        calibrations: Mapping[str, FrameCalibration] | None = None,
     ) -> SessionMeasurementPlan | None:
         """Measure the reference frame and list the frames still to measure.
 
@@ -1701,6 +1709,9 @@ class VariabilityAnalyzer:
         observer_site : `ObservatorySite`, optional
             The observatory, for the airmass of a frame whose header names no
             site. By default the site of the configuration file.
+        calibrations : `Mapping` [`str`, `FrameCalibration`], optional
+            The master frames of each picture. A picture without one is
+            measured on its raw pixels.
 
         Returns
         -------
@@ -1720,7 +1731,9 @@ class VariabilityAnalyzer:
         logger.info("[1/%s] Processing Reference %s...", len(image_paths), os.path.basename(reference_path))
 
         reference_header, reference_raw_data = read_header_and_data(reference_path, first_hdu_only=True)
-        reference_data = collapse_to_2d(reference_raw_data.astype(float))
+        calibrations = calibrations or {}
+        reference_calibration = calibrations.get(reference_path)
+        reference_data = calibrate_pixels(collapse_to_2d(reference_raw_data), reference_calibration).pixels
         self.reference_frame_shape = (int(reference_data.shape[0]), int(reference_data.shape[1]))
         # Every later frame is lined up with this one pixel for pixel,
         # so they are assumed to come from the same camera. That makes
@@ -1824,7 +1837,9 @@ class VariabilityAnalyzer:
         reference_mapping = FrameMapping.from_solutions(
             reference_wcs, reference_wcs, self.reference_frame_shape
         )
-        reference_job = FrameJob(reference_path, session_index, 0, reference_mapping)
+        reference_job = FrameJob(
+            reference_path, session_index, 0, reference_mapping, calibration=reference_calibration
+        )
         use_gpu = gpu_will_measure()
         if seed_stars is not None:
             self.reference_map_problem = self._reference_map_problem(
@@ -2015,6 +2030,7 @@ class VariabilityAnalyzer:
                         centroid_offset_ra,
                         centroid_offset_dec,
                     ),
+                    calibrations.get(path),
                 )
             )
         if self.frames_without_solution:
@@ -2490,6 +2506,7 @@ class VariabilityAnalyzer:
                 gain_e_per_adu=(
                     None if self.detector_noise.gain_is_assumed else self.detector_noise.gain_e_per_adu
                 ),
+                whole_frame=self.flat_fielded,
             )
         except (*DATA_ERRORS, np.linalg.LinAlgError) as zero_point_error:
             logger.warning("Catalog zero points could not be computed: %s", zero_point_error)

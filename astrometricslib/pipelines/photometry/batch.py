@@ -25,6 +25,7 @@ change and a reader can judge whether it is real.
 import contextvars
 import logging
 import math
+import tempfile
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
@@ -32,10 +33,13 @@ from typing import Any
 import astropy.units as u
 import numpy as np
 
+from astrometricslib._internal.drivers.calibration_library import CalibrationLibrary
 from astrometricslib._internal.drivers.catalog_access import POSITION_ONLY_STAR_ID_PREFIX
+from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.jobs.runner import get_current_job
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.foundation.paths import scratch_directory
 from astrometricslib.foundation.run_abandonment import RunAbandonedError, raise_if_abandoned
 from astrometricslib.foundation.run_bases import RunBasis, factor_for
 from astrometricslib.models.light_curve import SessionPhotometry
@@ -53,6 +57,14 @@ from astrometricslib.pipelines.photometry.post_processing.known_variability_labe
 )
 from astrometricslib.pipelines.photometry.pre_processing.observation_times import (
     TIME_BASIS_BJD_TDB_GEOCENTRIC,
+)
+from astrometricslib.pipelines.photometry.pre_processing.pixel_calibration import (
+    FrameCalibration,
+    clear_calibration_cache,
+)
+from astrometricslib.pipelines.photometry.pre_processing.run_calibration import (
+    choose_calibration_batches,
+    prepare_run_calibration,
 )
 from astrometricslib.pipelines.photometry.pre_processing.run_frame_measurement import (
     configured_worker_count,
@@ -203,7 +215,8 @@ def measure_run(
     The star list comes from the stack's detections, the frames' sky maps
     from the stack's registration, and what the catalogs say about the stars
     (magnitude, color, variability) is read once from the stars the library
-    holds. Then `measure_sessions` measures the frames.
+    holds. The dark, bias and flat masters of the frames are chosen and
+    built (`run_calibration`), and `measure_sessions` measures the frames.
 
     Parameters
     ----------
@@ -253,16 +266,26 @@ def measure_run(
         frame.path: (frame.configuration_id or "", _filter_name(frame.capture.filter), "")
         for frame in target.frames
     }
-    analyzers = measure_sessions(
-        sessions,
-        target=target,
-        star_list=star_list,
-        frame_maps=frame_maps,
-        frame_setups=frame_setups,
-        id_prefix_enabled=id_prefix_enabled,
-        apertures=apertures,
-        max_workers=max_workers,
-    )
+    config = get_configuration()
+    library = CalibrationLibrary(app_config=config)
+    batches = choose_calibration_batches(sessions, {frame.path: frame for frame in target.frames}, library)
+    # On the local disk: the system temporary folder is often in memory.
+    with tempfile.TemporaryDirectory(prefix="photometry_masters_", dir=scratch_directory()) as folder:
+        calibrations = prepare_run_calibration(batches, library=library, config=config, folder=folder)
+        try:
+            analyzers = measure_sessions(
+                sessions,
+                target=target,
+                star_list=star_list,
+                frame_maps=frame_maps,
+                frame_setups=frame_setups,
+                id_prefix_enabled=id_prefix_enabled,
+                apertures=apertures,
+                max_workers=max_workers,
+                calibrations=calibrations,
+            )
+        finally:
+            clear_calibration_cache()
     return analyzers, star_list
 
 
@@ -276,6 +299,7 @@ def measure_sessions(
     apertures: Sequence[tuple[float | None, str | None]],
     max_workers: int,
     frame_setups: Mapping[str, tuple[str, str, str]] | None = None,
+    calibrations: Mapping[str, FrameCalibration] | None = None,
 ) -> list[Any]:
     """Measure the stars of every session's frames, with one pool of workers.
 
@@ -319,6 +343,9 @@ def measure_sessions(
     frame_setups : `Mapping` [`str`, `tuple`], optional
         The setup, filter and channel of each frame path, kept in the light
         curves' frame table.
+    calibrations : `Mapping` [`str`, `FrameCalibration`], optional
+        The master frames of each frame path. A frame without one is measured
+        on its raw pixels.
 
     Returns
     -------
@@ -327,12 +354,12 @@ def measure_sessions(
         normalized).
     """
     from astrometricslib._internal.drivers.interfaces.plate_solve_driver import FrameSolve
-    from astrometricslib.foundation.config import get_configuration
     from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
         RunCentroidDecisions,
         VariabilityAnalyzer,
     )
 
+    calibrations = calibrations or {}
     site = get_configuration().get_observatory_site()
     proper_motion = star_list.proper_motion()
     blended_ids = {
@@ -359,6 +386,9 @@ def measure_sessions(
         # The first frame that has a sky map is the reference frame.
         ordered = [mapped[0], *(path for path in paths if path != mapped[0] and path in frame_maps.maps)]
         frame_solves = {path: FrameSolve(frame_maps.maps[path].wcs.to_header(relax=True)) for path in ordered}
+        analyzer.flat_fielded = all(
+            path in calibrations and calibrations[path].flat_path is not None for path in mapped
+        )
         reference_map = frame_maps.maps[mapped[0]]
         seeds = seed_stars_for_session(star_list, observation_datetime(reference_map))
         plans.append(
@@ -370,6 +400,7 @@ def measure_sessions(
                 seed_stars=seeds,
                 seed_proper_motion=proper_motion,
                 centroid_decisions=centroid_decisions,
+                calibrations=calibrations,
             )
         )
         analyzer.total_frames = len(paths)
@@ -987,6 +1018,7 @@ def _tie_sessions_to_the_field(
     tolerance_arcsec: float,
     target_id: str,
     tie_star_ids_by_session: Sequence[set[str]] | None = None,
+    flatless_session_ids: Collection[str] = (),
 ) -> list[Any]:
     """Scale every session onto the reference session's scale, in place.
 
@@ -1034,6 +1066,10 @@ def _tie_sessions_to_the_field(
         One set of star ids (`str`) per session.
         For each session, in the same order, the ids of the stars that may
         serve as tie stars. By default every star may.
+    flatless_session_ids : `~collections.abc.Collection` [`str`], optional
+        Sessions with a frame no flat was applied to. Their stars carry the
+        optics' vignetting, which one factor cannot remove, so they are left
+        untied.
 
     Returns
     -------
@@ -1066,8 +1102,12 @@ def _tie_sessions_to_the_field(
         levels_by_session[index] = _tie_levels(session_states, listed, minimum_points)
     # `max` returns the first of equal values, so a tie goes to the
     # earliest session.
+    flat_indices = [
+        index for index in solved_indices if photometry_sessions[index].id not in flatless_session_ids
+    ]
     reference_index = max(
-        solved_indices, key=lambda index: sum(level is not None for level in levels_by_session[index])
+        flat_indices or solved_indices,
+        key=lambda index: sum(level is not None for level in levels_by_session[index]),
     )
     reference_id = photometry_sessions[reference_index].id
     reference_stars = sky_states_by_session[reference_index] or []
@@ -1084,6 +1124,17 @@ def _tie_sessions_to_the_field(
                     reference_session_id=reference_id,
                     status=TIE_STATUS_REFERENCE,
                     tie_star_count=sum(level is not None for level in levels_by_session[index]),
+                )
+            )
+            continue
+        if session.id in flatless_session_ids:
+            # The run says once that these nights are not compared.
+            records.append(
+                SessionTieRecord(
+                    session_id=session.id,
+                    reference_session_id=reference_id,
+                    status=TIE_STATUS_UNTIED,
+                    reason="the night has no matching flats",
                 )
             )
             continue
@@ -1169,6 +1220,7 @@ def _match_and_merge_across_sessions(
     session_wcs_map: dict[str, Any] | None = None,
     session_tie_records: list[Any] | None = None,
     tie_star_ids_by_session: Sequence[set[str]] | None = None,
+    flatless_session_ids: Collection[str] = (),
 ) -> tuple[list[StarRunState], list[str], int]:
     """Find the same real star in different sessions and combine its data.
 
@@ -1205,6 +1257,8 @@ def _match_and_merge_across_sessions(
         One set of star ids (`str`) per session.
         For each session, the ids of the stars that may serve as tie stars
         (see `_tie_sessions_to_the_field`). By default every star may.
+    flatless_session_ids : `~collections.abc.Collection` [`str`], optional
+        Sessions left untied because no flat was applied to them.
 
     Returns
     -------
@@ -1254,6 +1308,7 @@ def _match_and_merge_across_sessions(
         tolerance_arcsec,
         target.id,
         tie_star_ids_by_session,
+        flatless_session_ids,
     )
     if session_tie_records is not None:
         session_tie_records.extend(tie_records)
@@ -1970,6 +2025,28 @@ def states_with_points(states: Sequence[StarRunState]) -> list[StarRunState]:
     ]
 
 
+def sessions_of_star(state: StarRunState, frames: FrameTable) -> set[str]:
+    """Name the sessions a star was measured in.
+
+    Parameters
+    ----------
+    state : `StarRunState`
+        The star.
+    frames : `FrameTable`
+        The run's frame table.
+
+    Returns
+    -------
+    session_ids : `set` [`str`]
+        The sessions of its summaries and of its points.
+    """
+    session_ids = {summary.session_id for summary in state.sessions}
+    for curve in (state.curve, state.saturated_points):
+        if curve is not None:
+            session_ids.update(frames.session_id[index] for index in curve.frame_index.tolist())
+    return session_ids
+
+
 def save_light_curve_rows(
     stars: Sequence[StellarObject],
     states: Sequence[StarRunState],
@@ -1978,6 +2055,7 @@ def save_light_curve_rows(
     frames: FrameTable,
     meta: Mapping[str, object],
     target_id: str,
+    measured_paths: Mapping[str, Sequence[str]] | None = None,
 ) -> int:
     """Write the light-curve rows of saved stars from the run's arrays.
 
@@ -2002,6 +2080,10 @@ def save_light_curve_rows(
         The table meta of the light curves.
     target_id : `str`
         The target that holds the frames.
+    measured_paths : `~collections.abc.Mapping`, optional
+        The frames measured in each session whose points this run saves. A
+        star's earlier points of the frames of its own sessions are replaced,
+        also where it has no new point.
 
     Returns
     -------
@@ -2013,7 +2095,14 @@ def save_light_curve_rows(
         columns = light_curve_columns(
             state.curve, frames, saturated_points=state.saturated_points, target_id=target_id
         )
-        catalog_access.write_light_curve_rows(star.id, columns, light_curve_meta=dict(meta))
+        replaced = [
+            (target_id, path)
+            for session_id in sessions_of_star(state, frames)
+            for path in (measured_paths or {}).get(session_id, ())
+        ]
+        catalog_access.write_light_curve_rows(
+            star.id, columns, light_curve_meta=dict(meta), replaced_frames=replaced
+        )
         star.__dict__.pop("light_curve", None)
         star._stored_parts = {"light_curve": True, "spectra": bool(star.__dict__.get("spectra"))}
         star._parts_loader = _LightCurveLoader(state, frames, dict(meta), target_id)

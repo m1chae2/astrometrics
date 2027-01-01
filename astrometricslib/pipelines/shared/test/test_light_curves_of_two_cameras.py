@@ -6,6 +6,7 @@ tests save stars the way the photometry runner does, on a throwaway catalog
 (never the real one).
 """
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import astropy.units as u
@@ -21,6 +22,7 @@ from astrometricslib._internal.drivers.test.library_measurement_support import (
     seed_measurement_targets,
 )
 from astrometricslib.foundation.config import AppConfiguration
+from astrometricslib.foundation.errors import StorageError
 from astrometricslib.models.light_curve import (
     PhotometrySummary,
     SessionPhotometry,
@@ -28,7 +30,13 @@ from astrometricslib.models.light_curve import (
     build_light_curve,
 )
 from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.pipelines.photometry.metrics import PHOTOMETRY_CHECKS, PHOTOMETRY_NOTICE_LOGGED_WARNINGS
 from astrometricslib.pipelines.shared.catalog_star_identity import merge_duplicate_into_survivor
+from astrometricslib.pipelines.shared.quality.notices import notice_measurement
+from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
+    PipelineRunContext,
+    record_run_measurements,
+)
 from astrometricslib.pipelines.shared.star_recording import (
     clear_stale_light_curves,
     merge_photometry_stellar_object,
@@ -276,3 +284,54 @@ def test_a_star_with_points_of_one_camera_only_is_removed(catalog: CatalogAccess
     _run(catalog, "A", ["Star 1"], "job-a2")
 
     assert set(_saved(catalog)) == {"Star 1"}
+
+
+def test_points_of_an_older_method_are_counted_until_their_frames_are_measured_again(
+    catalog: CatalogAccess,
+) -> None:
+    """A light curve keeps older points while a run has not replaced them."""
+    _run(catalog, "A", ["Star 1", "Star 2"], "job-a")
+    _run(catalog, "B", ["Star 1"], "job-b")
+    context = PipelineRunContext.from_options(
+        "M 13", "photometry", "9.0.0", {"job_id": "job-b", "measured_at": datetime.now(UTC)}
+    )
+    assert context is not None
+    spec = next(spec for spec in PHOTOMETRY_CHECKS if spec.name == PHOTOMETRY_NOTICE_LOGGED_WARNINGS)
+    record_run_measurements(
+        [notice_measurement(spec, 1.0, context, context.run_subject(), "made up")], config=catalog.config
+    )
+
+    # Camera A's run has no record of this version, so its two stars count.
+    assert catalog.count_light_curve_stars_of_older_runs("M 13", "9.0.0", "job-c") == 2
+    # The run's own job is never older.
+    assert catalog.count_light_curve_stars_of_older_runs("M 13", "9.0.0", "job-a") == 0
+
+
+def test_replaced_frames_lose_their_points_even_without_a_new_one(catalog: CatalogAccess) -> None:
+    """A measured frame with no new point keeps no older point."""
+    _run(catalog, "A", ["Star 1"], "job-a")
+    first_frame_only = _curve("A", "job-a2")[:1]
+
+    catalog.write_light_curve_rows(
+        "Star 1",
+        first_frame_only,
+        replaced_frames=[("M 13", frame_path("M 13", index)) for index in _CAMERAS["A"][3]],
+    )
+
+    assert _saved(catalog)["Star 1"]["flux"] == _FLUX_A[:1]
+
+
+def test_a_write_that_fails_keeps_the_points_it_would_have_replaced(catalog: CatalogAccess) -> None:
+    """Old points go and new ones come together, or neither."""
+    _run(catalog, "A", ["Star 1"], "job-a")
+    wrong = _curve("A", "job-a2")
+    wrong["frame_path"][0] = "/no/such/frame.fits"
+
+    with pytest.raises(StorageError):
+        catalog.write_light_curve_rows(
+            "Star 1",
+            wrong,
+            replaced_frames=[("M 13", frame_path("M 13", index)) for index in _CAMERAS["A"][3]],
+        )
+
+    assert _saved(catalog)["Star 1"]["flux"] == _FLUX_A

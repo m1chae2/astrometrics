@@ -140,7 +140,8 @@ theorem equivalentWidth_two_gaussianLines {center₂ sigma₂ W₂ : ℝ} (sigma
   have second := integrable_gaussianDepth (center := center₂) (W := W₂) sigma₂_pos
   have overlap := first.mul_bdd second.aestronglyMeasurable
     (ae_of_all _ fun x => abs_gaussianDepth_le x)
-  have sum := first.add second
+  have sum : Integrable fun x =>
+      gaussianDepth center sigma W x + gaussianDepth center₂ sigma₂ W₂ x := first.add second
   rw [gaussianLine_gaussianLine, equivalentWidth_continuum_mul continuum_nonzero,
     integral_sub sum overlap, integral_add first second, integral_gaussianDepth sigma_pos,
     integral_gaussianDepth sigma₂_pos]

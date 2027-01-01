@@ -919,7 +919,7 @@ class Watch:
     step: Step
     evening: Evening
     steps: list[tuple[str, str]] = field(default_factory=list)
-    guider: set[str] = field(default_factory=set)
+    guider: list[tuple[datetime, str]] = field(default_factory=list)
     cores: set[int] = field(default_factory=set)
 
     def look(self) -> None:
@@ -931,7 +931,21 @@ class Watch:
             return
         self.steps.append((now["target_name"] or "", now["step"] or ""))
         if self.steps[-1] == (SECOND_TARGET, "imaging"):
-            self.guider.add(guider_state(self.evening.guider_port))
+            state = guider_state(self.evening.guider_port)
+            self.guider.append((datetime.now(UTC), state))
+
+    def guider_between(self, start: datetime, end: datetime) -> set[str]:
+        """Give what the guider said from one moment to another.
+
+        Ekos stops the guider with the last picture, a moment before the
+        session leaves its imaging step. So the pictures set the limits.
+
+        Returns
+        -------
+        states : `set` [`str`]
+            Such as ``Guiding``.
+        """
+        return {state for moment, state in self.guider if start <= moment <= end}
 
 
 def two_targets_and_the_first_processed_meanwhile(evening: Evening) -> None:
@@ -991,15 +1005,16 @@ def two_targets_and_the_first_processed_meanwhile(evening: Evening) -> None:
         first, second = (sorted(map(date_taken, evening.frames(name))) for name in (sample, SECOND_TARGET))
         gaps = [(later - sooner).total_seconds() for sooner, later in pairwise(second)]
         during = sum(began <= moment <= ended for moment in second)
+        guider = watch.guider_between(second[0], second[-1] + timedelta(seconds=SECOND_EXPOSURE_S))
         said = f"{sample} {len(first)} frames; {SECOND_TARGET} {len(second)}, gaps {gaps} s; "
         said += f"processing {(ended - began).total_seconds():.0f} s, {during} pictures of {SECOND_TARGET} "
-        said += f"began during it; library {held_before} -> {held_after}; guider {watch.guider}; "
+        said += f"began during it; library {held_before} -> {held_after}; guider {guider}; "
         said += f"Siril on cores {sorted(watch.cores)} of {sorted(os.sched_getaffinity(0))}"
         print(said)
         assert (len(first), len(second)) == (2 * processing.SAMPLE_COUNT, SECOND_COUNT), said
         assert max(gaps) <= LONGEST_GAP_S, said
         assert during >= 1 and held_after > held_before, f"Nothing went on during the processing. {said}"
-        assert watch.guider == {"Guiding"}, said
+        assert guider == {"Guiding"}, said
         assert watch.cores and watch.cores <= app_cores(), said
         observations = app.call("plan:current_schedule")["observations"]
         assert [(item["target_id"], item["status"]) for item in observations] == [

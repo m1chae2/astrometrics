@@ -13,7 +13,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -300,7 +300,7 @@ def test_the_watch_notes_the_guider_while_the_second_target_is_imaged() -> None:
     watch.look()
     thread.join(timeout=10)
 
-    assert watch.guider == {"Guiding"}
+    assert [state for _moment, state in watch.guider] == ["Guiding"]
     now["state"] = "paused"
     with pytest.raises(AssertionError, match="The imaging stopped"):
         watch.look()
@@ -392,3 +392,15 @@ def test_the_simulated_flats_and_bias_leave_the_library() -> None:
     processing.remove_simulated_calibration(app)
 
     assert {kind: len(held) for kind, held in frames.held.items()} == {"flat": 0, "dark": 1, "bias": 0}
+
+
+def test_the_guider_is_judged_only_while_pictures_are_taken() -> None:
+    """Its stop after the last picture is no fault; one before it is."""
+    start = datetime(2027, 1, 2, 5, 8, 4, tzinfo=UTC)
+    end = start + timedelta(seconds=125)
+    watch = night.Watch(step=None, evening=None)
+    watch.guider = [(start + timedelta(seconds=10), "Guiding"), (end + timedelta(seconds=1), "Stopped")]
+    assert watch.guider_between(start, end) == {"Guiding"}
+
+    watch.guider.append((end - timedelta(seconds=20), "LostLock"))
+    assert watch.guider_between(start, end) == {"Guiding", "LostLock"}

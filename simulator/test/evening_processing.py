@@ -54,6 +54,19 @@ GAIA_FOLDERS = [
 ]
 """Where the account keeps Siril's Gaia catalog, which is only read."""
 
+SETTINGS_TEMPLATE = REPOSITORY / "astrometricslib" / "astrometrics.config.example.toml"
+CAMERA_SECTION = "Observatory.Camera.ZWO ASI533MM Pro"
+GRATING_SETTINGS = (
+    "dispersion_orientation",
+    "dispersion_direction",
+    "grating_lines_per_mm",
+    "grating_distance_mm",
+    "dispersion_start_px",
+    "max_extraction_length_px",
+)
+"""The camera's settings that say where a star's spectrum lies. The simulated
+world has none, because its own pictures show no spectra."""
+
 SAMPLE_TARGET = "M 13"
 SAMPLE_COUNT = 5
 """The sample frames of each kind: 5 Luminance and 5 Spectroscopy."""
@@ -158,8 +171,9 @@ def prepare_processing(config_path: Path, environment: dict[str, str], run_root:
     """Give a backend that has not started yet Siril and the catalogs.
 
     It stops unless the world's libraries and the backend's folders lie in the
-    test's folder. Siril gets the picture check's stand-in for StarNet2, so
-    that the real program is never run.
+    test's folder. The camera gets the grating of the settings template, which
+    took the sample frames. Siril gets the picture check's stand-in for
+    StarNet2, so that the real program is never run.
 
     Parameters
     ----------
@@ -187,6 +201,11 @@ def prepare_processing(config_path: Path, environment: dict[str, str], run_root:
         settings = settings.replace(section, f"{section}\n{line}", 1)
     elif not replaced:
         settings = f"{settings.rstrip()}\n\n{section}\n{line}\n"
+
+    template = tomllib.loads(SETTINGS_TEMPLATE.read_text(encoding="utf-8"))[CAMERA_SECTION]
+    grating = [f'{key} = "{template[key]}"' for key in GRATING_SETTINGS if key not in parsed[CAMERA_SECTION]]
+    header = f'["{CAMERA_SECTION}"]'
+    settings = settings.replace(header, "\n".join([header, *grating]), 1)
     config_path.write_text(settings, encoding="utf-8")
 
     linked = Path(environment["XDG_DATA_HOME"]) / "astrometrics" / "siril" / catalog.name

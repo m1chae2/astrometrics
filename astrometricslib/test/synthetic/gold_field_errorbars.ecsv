@@ -1,0 +1,26 @@
+# %ECSV 1.0
+# ---
+# datatype:
+# - {name: role, datatype: string}
+# - {name: source_id, datatype: int64}
+# - {name: blue, datatype: float64, format: .4f}
+# - {name: middle, datatype: float64, format: .4f}
+# - {name: red, datatype: float64, format: .4f}
+# meta: !!omap
+# - {command: python -m astrometricslib.test.synthetic.repeat_study FOLDER --seeds 0-4 --noiseless N --publish}
+# - seeds: [0, 1, 2, 3, 4]
+# - {commit: 98ee74b6 plus the uncommitted generator}
+# - {generator_sha256: d56f7ed93e4dddc631d091482756236b2e70fdbca02b81953cebc6d89a00ac7c}
+# - {siril: 1.4.6}
+# - {python: 3.15.3}
+# - packages: {astropy: 8.0.3, numpy: 2.5.5, photutils: 3.1.1, scipy: 1.18.1, specutils: 2.5.0}
+# schema: astropy-2.0
+role source_id blue middle red
+a_planck 1978443325910675712 0.7414486127089582 0.8880821557059685 0.9933110030349126
+a_star 1978611654276233472 0.840950366577621 0.9287371129882749 1.0592999478434815
+a_star 1978695904351262080 0.8573863436147868 0.908623742221589 1.0262400174955544
+a_star 1978552830400569600 1.01569037511675 1.0706418879680186 1.0887575725068874
+emission 1978555647899068544 0.7582398364245394 0.8681302091041758 1.1064961880323108
+g_star 1978522009714007168 0.9631807087607339 1.011893474845939 1.0712632294524524
+k_star 2170875933990745088 0.947285125854775 0.9388760748548481 0.9865066571372858
+variable 1978634950173758976 0.9100689935101273 0.9720769678561676 0.9334125194483774

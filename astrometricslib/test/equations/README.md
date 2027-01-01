@@ -49,6 +49,8 @@ Lean is a program that accepts a proof only when every step follows. This folder
 | `make_pixels_table.py` | Makes up the pixels |
 | `make_calibrated_table.py` | Makes up the calibrated pixels |
 | `test_line_width_matches_lean.py` | Compares the pipeline with Lean |
+| `test_pixels_match_lean.py` | Compares the notebook's SymPy equations and drawn pixels with Lean |
+| `test_equation_register.py` | Checks that the notebook, its equations and the proofs name the same things |
 
 Names and files follow the [conventions of Physlib](https://github.com/leanprover-community/physlib/tree/HEAD/docs/ContributionHandbook), the Lean library for physics.
 

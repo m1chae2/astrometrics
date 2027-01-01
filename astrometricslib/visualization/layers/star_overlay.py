@@ -21,7 +21,7 @@ class StarOverlay:
         Color and size configuration.
     """
 
-    def __init__(self, axis, config) -> None:  # ruff: ignore[missing-type-function-argument]
+    def __init__(self, axis, config) -> None:  # ruff: ignore[unannotated-parameter]
         self.ax = axis
         self.config = config
 

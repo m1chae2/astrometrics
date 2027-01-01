@@ -25,7 +25,7 @@ class SpectrumOverlay:
         only `axis` is drawn, with the corrected spectrum.
     """
 
-    def __init__(self, axis, fig, config: VisualizationConfig, corrected_axis=None) -> None:  # ruff: ignore[missing-type-function-argument]
+    def __init__(self, axis, fig, config: VisualizationConfig, corrected_axis=None) -> None:  # ruff: ignore[unannotated-parameter]
         self.ax = axis
         self.ax_corrected = corrected_axis
         self.fig = fig
@@ -43,10 +43,10 @@ class SpectrumOverlay:
         index: int,
         star_name: str,
         spectral_type: str,
-        wavelengths,  # ruff: ignore[missing-type-function-argument]
-        intensities,  # ruff: ignore[missing-type-function-argument]
-        quantum_efficiency_corrected_intensities=None,  # ruff: ignore[missing-type-function-argument]
-        response_corrected_intensities=None,  # ruff: ignore[missing-type-function-argument]
+        wavelengths,  # ruff: ignore[unannotated-parameter]
+        intensities,  # ruff: ignore[unannotated-parameter]
+        quantum_efficiency_corrected_intensities=None,  # ruff: ignore[unannotated-parameter]
+        response_corrected_intensities=None,  # ruff: ignore[unannotated-parameter]
     ) -> None:
         """Plot the 1D extracted spectrum.
 

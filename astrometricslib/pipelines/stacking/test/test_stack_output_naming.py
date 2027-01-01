@@ -26,7 +26,7 @@ def _frame(camera: str = "Nikon D5300", focal_length_mm: float | None = 300.0) -
 class _Target:
     """A target stand-in exposing only the frames list."""
 
-    def __init__(self, frames) -> None:  # ruff: ignore[missing-type-function-argument]
+    def __init__(self, frames) -> None:  # ruff: ignore[unannotated-parameter]
         self.id = "NamingTestTarget"
         self.frames = frames
 

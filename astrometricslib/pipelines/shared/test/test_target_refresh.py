@@ -249,7 +249,7 @@ def test_several_threads_can_refresh_together(config: AppConfiguration) -> None:
                 catalog.query()
                 catalog.get("M 1")
                 catalog.get("M 2")
-        except BaseException as error:  # ruff: ignore[blind-except]
+        except BaseException as error:  # ruff: ignore[catch-exception-or-base-exception]
             failures.append(error)
 
     def writer() -> None:
@@ -259,7 +259,7 @@ def test_several_threads_can_refresh_together(config: AppConfiguration) -> None:
                 other.merge_and_record(
                     "target_catalog", [Target(id="M 2", name=f"v{index}")], lambda _old, new: new
                 )
-        except BaseException as error:  # ruff: ignore[blind-except]
+        except BaseException as error:  # ruff: ignore[catch-exception-or-base-exception]
             failures.append(error)
 
     threads = [threading.Thread(target=reader) for _ in range(6)] + [threading.Thread(target=writer)]

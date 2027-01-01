@@ -14,7 +14,7 @@ from astrometricslib.pipelines.shared.target_sessions import (
 )
 
 
-def _timestamp(year, month, day, hour, minute=0) -> float:  # ruff: ignore[missing-type-function-argument]
+def _timestamp(year, month, day, hour, minute=0) -> float:  # ruff: ignore[unannotated-parameter]
     """Return a Unix timestamp for a local naive datetime, for readability.
 
     Returns

@@ -27,11 +27,11 @@ _FRAME_TIMESTAMPS = [0.0, 600.0, 1200.0, 1800.0]
 
 
 def _write_frame_fits(
-    path,  # ruff: ignore[missing-type-function-argument]
-    star_pixel_xy,  # ruff: ignore[missing-type-function-argument]
-    right_ascension_deg=150.0,  # ruff: ignore[missing-type-function-argument]
-    declination_deg=0.0,  # ruff: ignore[missing-type-function-argument]
-    include_radec=True,  # ruff: ignore[missing-type-function-argument]
+    path,  # ruff: ignore[unannotated-parameter]
+    star_pixel_xy,  # ruff: ignore[unannotated-parameter]
+    right_ascension_deg=150.0,  # ruff: ignore[unannotated-parameter]
+    declination_deg=0.0,  # ruff: ignore[unannotated-parameter]
+    include_radec=True,  # ruff: ignore[unannotated-parameter]
 ) -> None:
     """Create a fake, tiny photo with one dot in it."""
     rng = np.random.default_rng(0)
@@ -45,7 +45,7 @@ def _write_frame_fits(
     fits.PrimaryHDU(data.astype(np.float32), header=header).writeto(path, overwrite=True)
 
 
-def _write_stack_fits(path) -> None:  # ruff: ignore[missing-type-function-argument]
+def _write_stack_fits(path) -> None:  # ruff: ignore[unannotated-parameter]
     """Create a fake stacked image with map coordinates."""
     header = fits.Header()
     header["NAXIS1"] = 64
@@ -65,7 +65,7 @@ def _write_stack_fits(path) -> None:  # ruff: ignore[missing-type-function-argum
     fits.PrimaryHDU(np.zeros((64, 64), dtype=np.float32), header=header).writeto(path, overwrite=True)
 
 
-def _build_moving_target(tmp_path: Path, include_radec=True) -> Target:  # ruff: ignore[missing-type-function-argument]
+def _build_moving_target(tmp_path: Path, include_radec=True) -> Target:  # ruff: ignore[unannotated-parameter]
     """Create a fake target with 4 photos showing a dot in a straight line.
 
     Returns
@@ -88,7 +88,7 @@ def _build_moving_target(tmp_path: Path, include_radec=True) -> Target:  # ruff:
     return target
 
 
-def _light_frames(target):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+def _light_frames(target):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter]
     """Build the frame pairs `AsteroidDetectionPipeline.process` expects.
 
     Returns

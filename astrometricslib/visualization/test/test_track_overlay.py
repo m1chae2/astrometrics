@@ -44,7 +44,7 @@ def _build_wcs() -> WCS:
     return WCS(header)
 
 
-def _make_candidate(**overrides) -> AsteroidDetectionCandidate:  # ruff: ignore[missing-type-kwargs]
+def _make_candidate(**overrides) -> AsteroidDetectionCandidate:  # ruff: ignore[unannotated-kwargs]
     defaults = {
         "id": "candidate-1",
         "target_id": "M 13",

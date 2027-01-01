@@ -221,7 +221,7 @@ class GapStore:
         `default_database_path`).
     """
 
-    def __init__(self, path: Path | None = None):  # ruff: ignore[missing-return-type-special-method]
+    def __init__(self, path: Path | None = None):  # ruff: ignore[missing-return-annotation-for-special-method]
         """Create the database file and table if they do not exist."""
         self.path = path or Path(os.environ.get(DATABASE_ENVIRONMENT_VARIABLE) or default_database_path())
         self.path.parent.mkdir(parents=True, exist_ok=True)

@@ -144,7 +144,7 @@ class _RealObjects:
                     from wayfindinglib import Wayfinder
 
                     self._root = Wayfinder()
-            except Exception:  # ruff: ignore[blind-except] -- help only: a failure leaves no names
+            except Exception:  # ruff: ignore[catch-exception-or-base-exception] -- help only: a failure leaves no names
                 self._root = None
         return self._root
 

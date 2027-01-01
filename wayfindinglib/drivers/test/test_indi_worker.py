@@ -106,7 +106,7 @@ class _DummySession:
         """
         return self.calls
 
-    def isServerConnected(self) -> bool:  # ruff: ignore[invalid-function-name] (PyIndi's own name)
+    def isServerConnected(self) -> bool:  # ruff: ignore[non-lowercase-function-name] (PyIndi's own name)
         """Report a server that is down.
 
         Returns

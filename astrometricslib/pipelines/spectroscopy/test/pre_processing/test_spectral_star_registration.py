@@ -42,11 +42,11 @@ def _spectral_star(star_id: str, x: float, y: float) -> SpectralPlacement:
 
 
 def _build_matched_fields(
-    rng,  # ruff: ignore[missing-type-function-argument]
-    count=20,  # ruff: ignore[missing-type-function-argument]
-    rotation_deg=0.4,  # ruff: ignore[missing-type-function-argument]
-    translation=(3.0, -2.0),  # ruff: ignore[missing-type-function-argument]
-    jitter_px=1.5,  # ruff: ignore[missing-type-function-argument]
+    rng,  # ruff: ignore[unannotated-parameter]
+    count=20,  # ruff: ignore[unannotated-parameter]
+    rotation_deg=0.4,  # ruff: ignore[unannotated-parameter]
+    translation=(3.0, -2.0),  # ruff: ignore[unannotated-parameter]
+    jitter_px=1.5,  # ruff: ignore[unannotated-parameter]
 ) -> tuple[Any, ...]:
     """Build a reference field and a rotated/translated/jittered copy.
 
@@ -253,7 +253,7 @@ def test_estimate_registration_offset_with_a_solution_ignores_stored_positions_a
 
 
 def _solution_field(
-    shift=(-163.0, 47.0),  # ruff: ignore[missing-type-function-argument]
+    shift=(-163.0, 47.0),  # ruff: ignore[unannotated-parameter]
     count: int = 12,
 ) -> tuple[WCS, list[ReferenceStar], list[ReferenceStar]]:
     """Build a plate solution, catalog stars and spectral detections.

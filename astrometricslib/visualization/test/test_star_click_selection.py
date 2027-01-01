@@ -42,7 +42,7 @@ def _pixels(centers: dict[str, tuple[float, float]]) -> StarPixels:
     )
 
 
-def _click_at(fig, inaxes, xdata: float, ydata: float) -> None:  # ruff: ignore[missing-type-function-argument]
+def _click_at(fig, inaxes, xdata: float, ydata: float) -> None:  # ruff: ignore[unannotated-parameter]
     """Fire a real button_press_event, with xdata/ydata forced to given values.
 
     A genuine `MouseEvent` is used (not a bare stand-in) because

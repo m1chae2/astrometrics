@@ -18,7 +18,7 @@ from astrometricslib.scripts.run_all_target_processing import (
 class _Target:
     """A target stand-in exposing only its id."""
 
-    def __init__(self, target_id) -> None:  # ruff: ignore[missing-type-function-argument]
+    def __init__(self, target_id) -> None:  # ruff: ignore[unannotated-parameter]
         self.id = target_id
 
 

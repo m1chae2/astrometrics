@@ -714,7 +714,7 @@ async def dispatch_rpc(
             logger.warning("RPC method not found: %s", method)
             info = ErrorInfo(code="not_found", message=f"Method not found: {exc!s}", request_id=request_id)
             return RpcOutcome(error=info, rpc_code=-32601)
-        except Exception as exc:  # ruff: ignore[blind-except] -- RPC boundary: every failure becomes an error reply
+        except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] -- RPC boundary: every failure becomes an error reply
             info = to_error_info(exc, request_id)
             _log_rpc_failure(method, exc, info)
             return RpcOutcome(error=info, rpc_code=info.rpc_code)

@@ -286,17 +286,17 @@ _CAPTURE_SETTING_FIELD_OF_COLUMN = {
 # These statements are built only from the fixed column names above, never
 # from caller input, so no value can reach the SQL text.
 _INSERT_CAPTURE_SETTING_SQL = (
-    f"INSERT INTO quality_capture_setting ({', '.join(_CAPTURE_SETTING_FIELDS)}) "  # ruff: ignore[hardcoded-sql-expression]
+    f"INSERT INTO quality_capture_setting ({', '.join(_CAPTURE_SETTING_FIELDS)}) "  # ruff: ignore[suspicious-sql-string-construction]
     f"VALUES ({', '.join('?' * len(_CAPTURE_SETTING_FIELDS))}) "
     "ON CONFLICT DO NOTHING"
 )
 # "IS" compares NULL equal to NULL, unlike "=".
 _SELECT_CAPTURE_SETTING_ID_SQL = (
-    "SELECT capture_setting_id FROM quality_capture_setting WHERE "  # ruff: ignore[hardcoded-sql-expression]
+    "SELECT capture_setting_id FROM quality_capture_setting WHERE "  # ruff: ignore[suspicious-sql-string-construction]
     + " AND ".join(f"{name} IS ?" for name in _CAPTURE_SETTING_FIELDS)
 )
 _INSERT_MEASUREMENT_SQL = (
-    f"INSERT INTO quality_measurements ({', '.join(_MEASUREMENT_COLUMNS)}) "  # ruff: ignore[hardcoded-sql-expression]
+    f"INSERT INTO quality_measurements ({', '.join(_MEASUREMENT_COLUMNS)}) "  # ruff: ignore[suspicious-sql-string-construction]
     f"VALUES ({', '.join('?' * len(_MEASUREMENT_COLUMNS))}) "
     "ON CONFLICT (run_id, metric, subject_level, subject_id, channel) DO NOTHING"
 )
@@ -985,7 +985,7 @@ class QualityStore:
             where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
             # The WHERE text is built only from the fixed clauses above.
             rows = connection.execute(
-                "SELECT * FROM quality_calibration_identity"  # ruff: ignore[hardcoded-sql-expression]
+                "SELECT * FROM quality_calibration_identity"  # ruff: ignore[suspicious-sql-string-construction]
                 + where
                 + " ORDER BY recorded_at, run_id, subject_id",
                 parameters,
@@ -1232,7 +1232,7 @@ class QualityStore:
         # `source` and the conditions are fixed strings chosen by the caller;
         # every caller value travels as a bound parameter.
         sql = (
-            f"SELECT m.* FROM {source} AS m "  # ruff: ignore[hardcoded-sql-expression]
+            f"SELECT m.* FROM {source} AS m "  # ruff: ignore[suspicious-sql-string-construction]
             "LEFT JOIN quality_capture_setting AS cs "
             "ON cs.capture_setting_id = m.capture_setting_id "
             f"{where} ORDER BY m.measured_at, m.row_id"

@@ -23,7 +23,7 @@ from astrometricslib.models.quality.quality_summary import (
 )
 
 
-def _make_asteroid_detection_metrics(**overrides) -> AsteroidDetectionPipelineQualityMetrics:  # ruff: ignore[missing-type-kwargs]
+def _make_asteroid_detection_metrics(**overrides) -> AsteroidDetectionPipelineQualityMetrics:  # ruff: ignore[unannotated-kwargs]
     defaults = {
         "frames_with_wcs_estimate": 40,
         "frames_excluded_missing_pointing_metadata": 0,

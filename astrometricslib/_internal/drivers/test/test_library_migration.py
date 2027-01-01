@@ -318,7 +318,7 @@ def _turn_frames_back(connection: sqlite3.Connection) -> None:
     )
     assignments = ", ".join(f'"{column}" = ?' for column in _FULL_FRAME)
     connection.execute(
-        # ruff: ignore[hardcoded-sql-expression] -- constant column names
+        # ruff: ignore[suspicious-sql-string-construction] -- constant column names
         f"UPDATE frames SET {assignments} WHERE path = ?",
         [*_FULL_FRAME.values(), _FULL_FRAME["path"]],
     )

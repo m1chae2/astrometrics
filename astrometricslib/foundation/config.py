@@ -406,7 +406,7 @@ class _TomlSectionedConfig:
         if self._after_reload is not None:
             self._after_reload()
 
-    def write(self, fileobj) -> None:  # ruff: ignore[missing-type-function-argument]
+    def write(self, fileobj) -> None:  # ruff: ignore[unannotated-parameter]
         """Serialize this config to `fileobj`, keeping comments/formatting."""
         fileobj.write(tomlkit.dumps(self._document))
 
@@ -1603,7 +1603,7 @@ class AppConfiguration:
             config_dict[section] = dict(self.app_config[section])
         return config_dict
 
-    def get_value(self, section, key, fallback=None) -> Any:  # ruff: ignore[missing-type-function-argument]
+    def get_value(self, section, key, fallback=None) -> Any:  # ruff: ignore[unannotated-parameter]
         """Safe wrapper for getting a config value.
 
         Returns
@@ -1817,7 +1817,7 @@ class AppConfiguration:
         value = (value or "").strip()
         return value or None
 
-    def get(self, *args, **kwargs) -> Any:  # ruff: ignore[missing-type-args, missing-type-kwargs]
+    def get(self, *args, **kwargs) -> Any:  # ruff: ignore[unannotated-args, unannotated-kwargs]
         """Proxy to internal ConfigParser get method.
 
         Returns
@@ -1828,7 +1828,7 @@ class AppConfiguration:
         """
         return self.app_config.get(*args, **kwargs)
 
-    def update_config(self, new_config_dict) -> None:  # ruff: ignore[missing-type-function-argument]
+    def update_config(self, new_config_dict) -> None:  # ruff: ignore[unannotated-parameter]
         """Update the configuration with the provided dictionary and saves it.
 
         Args: new_config_dict: Dictionary { "SectionName": { "Key": "Value" } }

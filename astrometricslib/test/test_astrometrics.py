@@ -69,7 +69,7 @@ def test_astrometrics_keeps_no_copy_of_the_star_catalog(
         dataset_types_read: list[str] = []
         original_get = CatalogAccess.get
 
-        def _counting_get(self, dataset_type, selector):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+        def _counting_get(self, dataset_type, selector):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter]
             dataset_types_read.append(dataset_type)
             return original_get(self, dataset_type, selector)
 

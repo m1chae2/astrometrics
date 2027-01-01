@@ -248,7 +248,7 @@ def test_analysis_gives_the_classifier_the_measured_resolution(monkeypatch: pyte
     """The classifier must be told the spectrum's own resolution."""
     received = {}
 
-    def fake_classify(wavelength, intensity, resolution_element_angstrom, **_options):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument, missing-type-kwargs]
+    def fake_classify(wavelength, intensity, resolution_element_angstrom, **_options):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter, unannotated-kwargs]
         received["resolution_element_angstrom"] = resolution_element_angstrom
         return unclassified_result("stand-in classifier")
 

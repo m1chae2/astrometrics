@@ -369,7 +369,7 @@ class SpectroscopyConfig(BaseModel):
         ),
     )
 
-    def with_overrides(self, **kwargs) -> SpectroscopyConfig:  # ruff: ignore[missing-type-kwargs]
+    def with_overrides(self, **kwargs) -> SpectroscopyConfig:  # ruff: ignore[unannotated-kwargs]
         """Return a new `SpectroscopyConfig` instance with overrides applied.
 
         Parameters

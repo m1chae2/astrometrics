@@ -26,7 +26,7 @@ class _FakeDevice:
         """
         self._name = name
 
-    def getDeviceName(self) -> str:  # ruff: ignore[invalid-function-name]
+    def getDeviceName(self) -> str:  # ruff: ignore[non-lowercase-function-name]
         """Return the device name.
 
         Returns
@@ -114,7 +114,7 @@ class _FakeCamera(_FakeDevice):
         for element, key in zip(self._info, ("CCD_MAX_X", "CCD_MAX_Y"), strict=True):
             element.name = key
 
-    def getNumber(self, property_name: str) -> Any:  # ruff: ignore[invalid-function-name]
+    def getNumber(self, property_name: str) -> Any:  # ruff: ignore[non-lowercase-function-name]
         """Return the fake property for CCD_EXPOSURE or CCD_INFO.
 
         Parameters

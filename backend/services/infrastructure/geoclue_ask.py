@@ -77,7 +77,7 @@ def ask(desktop_id: str, seconds: float) -> dict:
     loop = GLib.MainLoop()
     found: dict = {}
 
-    def on_update(_bus, _sender, _path, _interface, _signal, parameters) -> None:  # ruff: ignore[missing-type-function-argument]
+    def on_update(_bus, _sender, _path, _interface, _signal, parameters) -> None:  # ruff: ignore[unannotated-parameter]
         """Read the new position and end the wait."""
         place = parameters.unpack()[1]
         values = call(bus, place, PROPERTIES, "GetAll", GLib.Variant("(s)", (f"{BUS_NAME}.Location",)))[0]

@@ -30,7 +30,7 @@ from astrometricslib.models.test.frame_support import make_frame
 class _NullContext:
     """A context manager that does nothing, standing in for the Siril lock."""
 
-    def __enter__(self):  # ruff: ignore[missing-return-type-special-method]
+    def __enter__(self):  # ruff: ignore[missing-return-annotation-for-special-method]
         return self
 
     def __exit__(self, *exception_details: object) -> bool:
@@ -42,14 +42,14 @@ def test_process_target_does_not_hang_when_siril_dies_at_launch(
 ) -> None:
     """A Siril that exits before opening its pipes fails fast, not forever."""
 
-    def fake_build_directories(self, id, image_files, camera_filter=None, job_logger=None):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+    def fake_build_directories(self, id, image_files, camera_filter=None, job_logger=None):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter]
         target_folder = tmp_path / "work" / id
         for subdirectory in ("biases", "darks", "flats", "lights", "process"):
             (target_folder / subdirectory).mkdir(parents=True, exist_ok=True)
         (target_folder / "lights" / "light_00000.fits").touch()
         return str(target_folder)
 
-    def fake_run_siril_headless(self, command_pipe, output_pipe, **kwargs: object):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+    def fake_run_siril_headless(self, command_pipe, output_pipe, **kwargs: object):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter]
         # Stands in for a Siril that crashes immediately: a real process
         # that exits right away, having opened neither FIFO.
         process = subprocess.Popen(["true"], stdout=subprocess.PIPE)

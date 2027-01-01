@@ -66,7 +66,7 @@ def _session_state(
     return make_state(star_id, normalized, day_offset=day_offset, ra_deg=ra_deg, dec_deg=20.0)
 
 
-def _session_summary(state: StarRunState, session_id: str, ensemble_size: int, ensemble_flux: float):  # ruff: ignore[missing-return-type-private-function]
+def _session_summary(state: StarRunState, session_id: str, ensemble_size: int, ensemble_flux: float):  # ruff: ignore[missing-return-annotation-for-private-function]
     """Record what one session contributed to a star.
 
     Parameters

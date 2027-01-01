@@ -615,7 +615,7 @@ def _whole_tiles(connection: sqlite3.Connection, tiles: list[int], level: int) -
     for start in range(0, len(holders), _SQL_CHUNK):
         chunk = holders[start : start + _SQL_CHUNK]
         marks = ",".join("?" * len(chunk))
-        query = f"SELECT tile FROM complete_tiles WHERE tile IN ({marks})"  # ruff: ignore[hardcoded-sql-expression]
+        query = f"SELECT tile FROM complete_tiles WHERE tile IN ({marks})"  # ruff: ignore[suspicious-sql-string-construction]
         stored.update(row[0] for row in connection.execute(query, chunk))
     return {tile for tile in tiles if tile >> finer in stored}
 

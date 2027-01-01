@@ -18,7 +18,7 @@ from astrometricslib._internal.drivers.siril import stacking as siril_stacking
 from astrometricslib._internal.drivers.siril.stacking import purge_stale_work_directories
 
 
-def _write_frame(path, width, height) -> str:  # ruff: ignore[missing-type-function-argument]
+def _write_frame(path, width, height) -> str:  # ruff: ignore[unannotated-parameter]
     """Write a FITS frame of the given geometry.
 
     Returns

@@ -27,7 +27,7 @@ from astrometricslib.utilities import parallel_batch
 WORKER_MEMORY_LIMIT_MB = 4096
 
 
-def _worker_that_logs(item_id, level_name):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+def _worker_that_logs(item_id, level_name):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter]
     logger = logging.getLogger("astrometricslib.tasks.fake_pipeline")
     getattr(logger, level_name)(f"log line for {item_id}")
     print(f"print line for {item_id}")
@@ -106,7 +106,7 @@ class TestWorkerOutputCapture:
         package_logger = logging.getLogger("astrometricslib")
         handlers_before = list(package_logger.handlers)
 
-        def _exploding_worker(item_id) -> Never:  # ruff: ignore[missing-type-function-argument]
+        def _exploding_worker(item_id) -> Never:  # ruff: ignore[unannotated-parameter]
             raise RuntimeError("boom")
 
         try:

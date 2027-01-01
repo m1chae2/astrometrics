@@ -17,11 +17,11 @@ class TrackOverlay:
         Color configuration.
     """
 
-    def __init__(self, axis, config) -> None:  # ruff: ignore[missing-type-function-argument]
+    def __init__(self, axis, config) -> None:  # ruff: ignore[unannotated-parameter]
         self.ax = axis
         self.config = config
 
-    def render(self, candidates: list, wcs) -> list:  # ruff: ignore[missing-type-function-argument]
+    def render(self, candidates: list, wcs) -> list:  # ruff: ignore[unannotated-parameter]
         """Draw each candidate's detections as a timestamp-ordered path.
 
         Parameters

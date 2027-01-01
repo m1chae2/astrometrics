@@ -891,7 +891,7 @@ class CalibrationLibrary(BaseModel):
     # not measure the same frames twice.
     _measuring_lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
 
-    def __init__(self, app_config=None, **data) -> None:  # ruff: ignore[missing-type-function-argument, missing-type-kwargs]
+    def __init__(self, app_config=None, **data) -> None:  # ruff: ignore[unannotated-parameter, unannotated-kwargs]
         """Initialize calibration library with optional shared config."""
         super().__init__(**data)
         if app_config is None:
@@ -993,7 +993,7 @@ class CalibrationLibrary(BaseModel):
             if hasattr(self, property_id) and value:
                 setattr(self, property_id, value)
 
-    def _get_iso_gain(self, header) -> str:  # ruff: ignore[missing-type-function-argument]
+    def _get_iso_gain(self, header) -> str:  # ruff: ignore[unannotated-parameter]
         """Extract ISO or GAIN from header.
 
         Returns
@@ -1008,7 +1008,7 @@ class CalibrationLibrary(BaseModel):
             iso = "800"
         return str(iso)
 
-    def _get_offset(self, header) -> Any:  # ruff: ignore[missing-type-function-argument]
+    def _get_offset(self, header) -> Any:  # ruff: ignore[unannotated-parameter]
         """Extract the camera offset from a header.
 
         Returns

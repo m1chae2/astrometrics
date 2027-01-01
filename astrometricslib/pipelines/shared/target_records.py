@@ -881,7 +881,7 @@ def create_new_target(api: Any, name: str, sky: SkyCoord | None, simbad: Callabl
 def reindex_frames(
     target: Target,
     prune_missing: bool = False,
-    catalog_access=None,  # ruff: ignore[missing-type-function-argument]
+    catalog_access=None,  # ruff: ignore[unannotated-parameter]
     refresh_headers: bool = False,
 ) -> list[str]:
     """Update the saved list of images from the actual files on disk.

@@ -358,7 +358,7 @@ def resolve_catalog_positions_in_one_request(
     # ADQL for a web service, not SQL for a database of ours; every name is
     # passed through `quote_adql`.
     query = (
-        "SELECT ident.id AS queried_id, basic.ra AS ra, basic.dec AS dec, "  # ruff: ignore[hardcoded-sql-expression] -- ADQL, quoted
+        "SELECT ident.id AS queried_id, basic.ra AS ra, basic.dec AS dec, "  # ruff: ignore[suspicious-sql-string-construction] -- ADQL, quoted
         "basic.otype AS otype, basic.galdim_majaxis AS galdim_majaxis "
         "FROM ident JOIN basic ON basic.oid = ident.oidref "
         f"WHERE ident.id IN ({id_list})"

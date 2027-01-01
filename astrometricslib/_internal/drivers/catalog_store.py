@@ -349,7 +349,7 @@ def tile_status(config: Any, tiles: Iterable[int]) -> dict[int, float | None]:
             chunk = wanted[start : start + _SQL_CHUNK]
             marks = ",".join("?" * len(chunk))
             for tile, depth in connection.execute(
-                f"SELECT tile, complete_to_g FROM gaia_tiles WHERE tile IN ({marks})",  # ruff: ignore[hardcoded-sql-expression]
+                f"SELECT tile, complete_to_g FROM gaia_tiles WHERE tile IN ({marks})",  # ruff: ignore[suspicious-sql-string-construction]
                 chunk,
             ):
                 depths[int(tile)] = depth
@@ -486,7 +486,7 @@ def _cached_rows(config: Any, tiles: list[int], held: set[int], g_max: float) ->
                 fainter = "" if g_min is None else " AND g >= ?"
                 values = [*chunk, g_max] if g_min is None else [*chunk, g_max, g_min]
                 cursor = connection.execute(
-                    f"SELECT {_STAR_COLUMNS} FROM gaia_stars WHERE tile IN ({marks}) AND g < ?{fainter}",  # ruff: ignore[hardcoded-sql-expression]
+                    f"SELECT {_STAR_COLUMNS} FROM gaia_stars WHERE tile IN ({marks}) AND g < ?{fainter}",  # ruff: ignore[suspicious-sql-string-construction]
                     values,
                 )
                 found.extend(cursor.fetchall())
@@ -527,7 +527,7 @@ def stars_by_source_id(
             chunk = wanted[start : start + _SQL_CHUNK]
             marks = ",".join("?" * len(chunk))
             cursor = connection.execute(
-                f"SELECT {_STAR_COLUMNS} FROM gaia_stars WHERE source_id IN ({marks})",  # ruff: ignore[hardcoded-sql-expression]
+                f"SELECT {_STAR_COLUMNS} FROM gaia_stars WHERE source_id IN ({marks})",  # ruff: ignore[suspicious-sql-string-construction]
                 chunk,
             )
             found.extend(_star_tuple(row, include_proper_motion) for row in cursor.fetchall())
@@ -570,7 +570,7 @@ def dust_by_source_id(
             chunk = wanted[start : start + _SQL_CHUNK]
             marks = ",".join("?" * len(chunk))
             cursor = connection.execute(
-                "SELECT source_id, ebpminrp_gspphot, ag_gspphot FROM gaia_stars "  # ruff: ignore[hardcoded-sql-expression]
+                "SELECT source_id, ebpminrp_gspphot, ag_gspphot FROM gaia_stars "  # ruff: ignore[suspicious-sql-string-construction]
                 f"WHERE dust_checked = 1 AND source_id IN ({marks})",
                 chunk,
             )

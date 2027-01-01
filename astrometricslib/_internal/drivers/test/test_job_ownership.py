@@ -105,7 +105,7 @@ def _library(folder: Path, sources: dict = _SOURCES, *, stack_job_column: bool =
             row.update({name: _named(value, job_id) for name, value in values.items()})
             connection.execute(
                 # The names come from `_SOURCES` above, so the text is safe.
-                f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",  # ruff: ignore[hardcoded-sql-expression]
+                f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",  # ruff: ignore[suspicious-sql-string-construction]
                 tuple(row.values()),
             )
         if stack_job_column:

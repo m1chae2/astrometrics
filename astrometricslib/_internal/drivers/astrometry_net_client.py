@@ -148,7 +148,7 @@ class AstrometryNetOnlineClient:
         sources: list[dict[str, Any]],
         width: int,
         height: int,
-        **kwargs,  # ruff: ignore[missing-type-kwargs]
+        **kwargs,  # ruff: ignore[unannotated-kwargs]
     ) -> fits.Header | None:
         """Try to solve by sending just the star locations to the internet.
 

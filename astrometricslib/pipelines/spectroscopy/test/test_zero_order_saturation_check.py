@@ -21,7 +21,7 @@ from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 class MockAstrometricsImage(AstrometricsImage):
     """A mock AstrometricsImage for testing, allowing direct array input."""
 
-    def __init__(self, data: np.ndarray, header=None) -> None:  # ruff: ignore[missing-type-function-argument]
+    def __init__(self, data: np.ndarray, header=None) -> None:  # ruff: ignore[unannotated-parameter]
         """Initialize MockAstrometricsImage with given data and header."""
         self._data = data
         self._header = header or {}

@@ -46,9 +46,9 @@ ignore = [
     "ambiguous-unicode-character-string", # astronomical notation (', degree/prime/double-prime, x) is intentional
     "ambiguous-unicode-character-docstring", # same
     "ambiguous-unicode-character-comment", # same
-    "incorrect-blank-line-before-class", # conflicts with one-blank-line-before-class
-    "multi-line-summary-second-line", # conflicts with multi-line-summary-first-line
-    "raise-vanilla-args", # TRY003: long messages are fine; the error model sets their wording
+    "incorrect-blank-line-before-class-docstring", # conflicts with one-blank-line-before-class
+    "multiline-docstring-summary-on-first-line", # conflicts with multi-line-summary-first-line
+    "raise-exception-with-message", # TRY003: long messages are fine; the error model sets their wording
     "try-consider-else", # TRY300: style only
     "raise-within-try", # TRY301: style only
     "type-check-without-type-error", # TRY004: style only
@@ -140,7 +140,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "simulator/device_dropout.py" = ["print", "start-process-with-partial-path", "subprocess-without-shell-equals-true", "suspicious-subprocess-import", "suspicious-xml-element-tree-usage", "suspicious-xml-etree-import"] # runs indi_setprop on this computer; the XML is the simulated driver's own file
 "simulator/test/test_integration_faults_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "print"] # asks KStars with busctl in list form; with `-s` it reports the run
 "simulator/test/test_integration_night_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "print"] # starts the app's backend and busctl in list form; with `-s` it reports the evening
-"simulator/test/test_evening_helpers.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "hardcoded-password-func-arg"] # starts a small sleeping program in list form; "token" is a delete list's
+"simulator/test/test_evening_helpers.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "hardcoded-password-argument"] # starts a small sleeping program in list form; "token" is a delete list's
 "simulator/test/evening_isolation.py" = ["assert", "print"] # guards of the evening test; with `-s` it reports the check
 "simulator/test/evening_record.py" = ["print"] # says the memory peaks in the output of the evening test
 "simulator/test/evening_processing.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "assert", "print"] # list-form flatpak and catalog-loader calls; helpers of the evening test
@@ -153,19 +153,19 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "simulator/test/test_steps.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # starts small sleeping Python programs in list form
 "simulator/test/test_device_settings.py" = ["suspicious-subprocess-import"] # builds the finished-process objects of a fake INDI tool; starts nothing
 "simulator/test/test_fit_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "print"] # reads INDI properties with indi_getprop in list form (127.0.0.1 only) from a temporary world; with `-s` it reports the closure numbers
-"simulator/test/test_motion_gate_live.py" = ["print", "invalid-function-name", "suspicious-non-cryptographic-random-usage"] # with `-s` it reports the lowest altitude; PyIndi's own callback names; a seeded choice of commands
+"simulator/test/test_motion_gate_live.py" = ["print", "non-lowercase-function-name", "suspicious-non-cryptographic-random-usage"] # with `-s` it reports the lowest altitude; PyIndi's own callback names; a seeded choice of commands
 "simulator/test/test_real_mount_live.py" = ["print", "suspicious-non-cryptographic-random-usage"] # with `-s` it reports the lowest altitude; a seeded choice of commands
 "simulator/test/test_real_mount_guiding_live.py" = ["print"] # with `-s` it reports the guiding outcome
-"simulator/test/test_status_reads_live.py" = ["invalid-function-name"] # PyIndi's own callback name
+"simulator/test/test_status_reads_live.py" = ["non-lowercase-function-name"] # PyIndi's own callback name
 "simulator/test/indi_server_support.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # starts the real indiserver and calls indi_getprop in list form, on 127.0.0.1 only
 "simulator/test/test_ekos_align_live.py" = ["print"] # with `-s` it reports the offsets and the seconds
 "simulator/test/test_phd2_start_live.py" = ["start-process-with-partial-path", "subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # starts PHD2 and the app's own scripts in list form, in a network of its own
 "simulator/test/test_kstars_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # logs in to the simulated telescope computer with its own ssh, in list form
 "simulator/test/test_world_setup.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # starts real indiserver processes and calls indi_setprop and indi_getprop in list form, on 127.0.0.1 only
 "simulator/test/test_observatory.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # runs the supervisor, `sleep` and `pgrep` in list form
-"simulator/ekos_options.py" = ["hardcoded-sql-expression"] # table and column names are constants of this file
+"simulator/ekos_options.py" = ["suspicious-sql-string-construction"] # table and column names are constants of this file
 "simulator/kstars_launch.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # asks the desktop bus with busctl in list form
-"simulator/library_copy.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "print", "hardcoded-sql-expression"] # table names come from the copy itself; list-form fuse-overlayfs and fusermount3; also a command-line program
+"simulator/library_copy.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "print", "suspicious-sql-string-construction"] # table names come from the copy itself; list-form fuse-overlayfs and fusermount3; also a command-line program
 "simulator/connection_guard.py" = ["suspicious-subprocess-import", "start-process-with-partial-path"] # list-form call of `ss`, read only
 "build/packaging/build_pyindi.py" = ["print", "suspicious-url-open-usage", "suspicious-subprocess-import", "subprocess-without-shell-equals-true"] # fixed https addresses with pinned checksums; runs the build tools in list form
 "backend/app_client.py" = ["suspicious-url-open-usage"] # the address is the local backend's, from its own settings
@@ -213,14 +213,14 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 # constant, never a request body or user text field) or, for the Gaia ADQL
 # queries, numeric coordinates formatted as floats -- neither can carry a
 # string value that escapes the query.
-"astrometricslib/foundation/storage/butler.py" = ["hardcoded-sql-expression"]
-"astrometricslib/_internal/drivers/local_database.py" = ["hardcoded-sql-expression"]
-"astrometricslib/_internal/drivers/library_tables.py" = ["hardcoded-sql-expression"]
-"astrometricslib/_internal/drivers/stored_quality.py" = ["hardcoded-sql-expression"]
-"astrometricslib/foundation/jobs/store.py" = ["hardcoded-sql-expression"]
-"wayfindinglib/drivers/control_record_store.py" = ["hardcoded-sql-expression"]
-"wayfindinglib/drivers/catalog/gaia_catalog_driver.py" = ["hardcoded-sql-expression"]
-"wayfindinglib/drivers/catalog/local_bright_star_catalog_driver.py" = ["hardcoded-sql-expression"]
+"astrometricslib/foundation/storage/butler.py" = ["suspicious-sql-string-construction"]
+"astrometricslib/_internal/drivers/local_database.py" = ["suspicious-sql-string-construction"]
+"astrometricslib/_internal/drivers/library_tables.py" = ["suspicious-sql-string-construction"]
+"astrometricslib/_internal/drivers/stored_quality.py" = ["suspicious-sql-string-construction"]
+"astrometricslib/foundation/jobs/store.py" = ["suspicious-sql-string-construction"]
+"wayfindinglib/drivers/control_record_store.py" = ["suspicious-sql-string-construction"]
+"wayfindinglib/drivers/catalog/gaia_catalog_driver.py" = ["suspicious-sql-string-construction"]
+"wayfindinglib/drivers/catalog/local_bright_star_catalog_driver.py" = ["suspicious-sql-string-construction"]
 "__init__.py" = ["unused-import"] # re-exports for package public API
 "astrometricslib/__init__.py" = ["non-empty-init-module"] # Astrometrics facade class is intentionally defined here
 "simulator/__init__.py" = ["non-empty-init-module"] # loads its public names on first use, so `python -m` can run a module
@@ -241,7 +241,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "build/codegen/generate_types.py" = ["banned-api"] # TS codegen introspects the full model surface, not just the public API
 "build/tpm/seed_library.py" = ["banned-api"] # the seeder writes the private guiding stores directly, into a throwaway library
 "build/agent_tools/telescope_capture/capture.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form ssh calls to the host the user names
-"build/agent_tools/telescope_capture/on_telescope.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "suspicious-xml-etree-import", "suspicious-xml-element-tree-usage", "hardcoded-sql-expression"] # list-form calls from a fixed list; the telescope computer has only the standard library; table names from a fixed list
+"build/agent_tools/telescope_capture/on_telescope.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "suspicious-xml-etree-import", "suspicious-xml-element-tree-usage", "suspicious-sql-string-construction"] # list-form calls from a fixed list; the telescope computer has only the standard library; table names from a fixed list
 "build/agent_tools/benchmark_star_query.py" = ["banned-api"] # saves made-up star records through the private catalog access; star records come only from detections
 "build/agent_tools/validate_plate_solution_check.py" = ["banned-api"] # runs the private plate-solution check on shifted solutions of a library copy; no public call takes a shifted map
 "build/agent_tools/plate_solver_study/judge.py" = ["banned-api"] # measures saved plate solutions with the private detector, refit and Gaia cache reader, as the study records; no public call takes an outside solution
@@ -251,16 +251,16 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "astrometricslib/conftest.py" = ["module-import-not-at-top-of-file"] # sys.modules mocking/config patching must precede import
 "backend/tests/conftest.py" = ["module-import-not-at-top-of-file"] # sys.modules mocking/config patching must precede import
 "backend/main_backend.py" = ["module-import-not-at-top-of-file"] # warnings.filterwarnings() must precede import
-"wayfindinglib/drivers/indi_interface.py" = ["invalid-function-name"] # overrides PyIndi's C++ client interface (camelCase required)
-"wayfindinglib/drivers/indi/pyindi_compatibility.py" = ["invalid-function-name"] # stub mocks the same PyIndi camelCase interface
-"wayfindinglib/drivers/simulators/indi_simulator.py" = ["invalid-function-name"] # mocks the same PyIndi camelCase interface
-"wayfindinglib/drivers/indi/test/test_mount_controller.py" = ["invalid-function-name"] # fake telescope device mocks PyIndi's camelCase getNumber
-"wayfindinglib/drivers/test/test_indi_property_dispatch.py" = ["invalid-function-name"] # recording client overrides the same PyIndi camelCase callbacks
-"wayfindinglib/drivers/indi/test/test_enclosure_controller.py" = ["invalid-function-name"] # fake enclosure device/client mocks PyIndi's camelCase interface
-"wayfindinglib/drivers/test/test_indi_reconnect.py" = ["invalid-function-name"] # fake client overrides PyIndi's camelCase interface
-"wayfindinglib/drivers/test/test_indi_property_state.py" = ["invalid-function-name"] # fake properties mock the same PyIndi camelCase interface
-"wayfindinglib/drivers/indi/test/test_camera_cooling.py" = ["invalid-function-name"] # fake INDI session mocks PyIndi's camelCase isServerConnected
-"wayfindinglib/drivers/indi/test/test_weather_controller.py" = ["invalid-function-name"] # fake powerbox device mocks PyIndi's camelCase getNumber
+"wayfindinglib/drivers/indi_interface.py" = ["non-lowercase-function-name"] # overrides PyIndi's C++ client interface (camelCase required)
+"wayfindinglib/drivers/indi/pyindi_compatibility.py" = ["non-lowercase-function-name"] # stub mocks the same PyIndi camelCase interface
+"wayfindinglib/drivers/simulators/indi_simulator.py" = ["non-lowercase-function-name"] # mocks the same PyIndi camelCase interface
+"wayfindinglib/drivers/indi/test/test_mount_controller.py" = ["non-lowercase-function-name"] # fake telescope device mocks PyIndi's camelCase getNumber
+"wayfindinglib/drivers/test/test_indi_property_dispatch.py" = ["non-lowercase-function-name"] # recording client overrides the same PyIndi camelCase callbacks
+"wayfindinglib/drivers/indi/test/test_enclosure_controller.py" = ["non-lowercase-function-name"] # fake enclosure device/client mocks PyIndi's camelCase interface
+"wayfindinglib/drivers/test/test_indi_reconnect.py" = ["non-lowercase-function-name"] # fake client overrides PyIndi's camelCase interface
+"wayfindinglib/drivers/test/test_indi_property_state.py" = ["non-lowercase-function-name"] # fake properties mock the same PyIndi camelCase interface
+"wayfindinglib/drivers/indi/test/test_camera_cooling.py" = ["non-lowercase-function-name"] # fake INDI session mocks PyIndi's camelCase isServerConnected
+"wayfindinglib/drivers/indi/test/test_weather_controller.py" = ["non-lowercase-function-name"] # fake powerbox device mocks PyIndi's camelCase getNumber
 
 # Layer rules from .claude/CLAUDE.md ("Who may use whom") and .claude/rules/libraries.md,
 # checked by `lint-imports`. `ignore_imports` lists the violations that exist today.
@@ -270,7 +270,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 # and 2). An entry goes when its code is fixed. Do not add to it.
 ".claude/hooks/guard_destructive.py" = ["print"]
 "astrometricslib/utilities/test/test_parallel_batch.py" = ["print"]
-"backend/services/infrastructure/socket_manager.py" = ["blind-except"]
+"backend/services/infrastructure/socket_manager.py" = ["catch-exception-or-base-exception"]
 "documentation/notebooks/astrometrics/user_guide/01_targets_and_images.ipynb" = ["print"]
 "documentation/notebooks/astrometrics/user_guide/02_stacking.ipynb" = ["print"]
 "documentation/notebooks/astrometrics/user_guide/03_star_identification.ipynb" = ["print"]

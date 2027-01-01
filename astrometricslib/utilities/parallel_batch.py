@@ -430,7 +430,7 @@ def run_parallel_batch(
     -------
     summary : `BatchRunSummary`
         Aggregated success/failure/result state across all items.
-    """  # ruff: ignore[docstring-missing-exception] -- BrokenProcessPool
+    """  # ruff: ignore[undocumented-raised-exception] -- BrokenProcessPool
     # is raised and caught within this same function (see the
     # `except BrokenProcessPool` restart-handling block below); it
     # never propagates to the caller.

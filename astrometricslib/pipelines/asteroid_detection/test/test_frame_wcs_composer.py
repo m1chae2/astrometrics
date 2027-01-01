@@ -51,7 +51,7 @@ def _build_stack_wcs() -> WCS:
     return WCS(header)
 
 
-def _build_frame_header(right_ascension_deg, declination_deg, width_px=1024, height_px=1024) -> fits.Header:  # ruff: ignore[missing-type-function-argument]
+def _build_frame_header(right_ascension_deg, declination_deg, width_px=1024, height_px=1024) -> fits.Header:  # ruff: ignore[unannotated-parameter]
     """Create a fake set of telescope settings (like what's saved in a photo).
 
     Returns

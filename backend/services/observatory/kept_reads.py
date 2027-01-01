@@ -197,7 +197,7 @@ class KeptReads:
         """Work one answer out, and tell the apps if one got an older one."""
         try:
             work.answer = compute()
-        except Exception as error:  # ruff: ignore[blind-except] -- given to the readers
+        except Exception as error:  # ruff: ignore[catch-exception-or-base-exception] -- given to the readers
             # The readers that wait raise it; nobody may wait for ever.
             work.error = error
         with self._guard:

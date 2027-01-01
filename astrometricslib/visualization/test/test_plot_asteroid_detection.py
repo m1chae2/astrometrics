@@ -16,7 +16,7 @@ from astrometricslib.models.target import Stack
 from astrometricslib.visualization.helpers import plot_asteroid_detection
 
 
-def _write_stack_fits(path) -> None:  # ruff: ignore[missing-type-function-argument]
+def _write_stack_fits(path) -> None:  # ruff: ignore[unannotated-parameter]
     """Write a synthetic stack FITS file with a real TAN WCS header."""
     header = fits.Header()
     header["CTYPE1"] = "RA---TAN"

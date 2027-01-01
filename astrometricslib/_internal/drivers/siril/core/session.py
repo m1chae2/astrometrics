@@ -312,8 +312,8 @@ class SirilSession:
         self,
         command_pipe: str,
         output_pipe: str,
-        stdout=subprocess.DEVNULL,  # ruff: ignore[missing-type-function-argument]
-        stderr=subprocess.DEVNULL,  # ruff: ignore[missing-type-function-argument]
+        stdout=subprocess.DEVNULL,  # ruff: ignore[unannotated-parameter]
+        stderr=subprocess.DEVNULL,  # ruff: ignore[unannotated-parameter]
         job_logger: logging.Logger | None = None,
     ) -> subprocess.Popen:
         """Launch Siril in headless mode, reading/writing over named pipes.

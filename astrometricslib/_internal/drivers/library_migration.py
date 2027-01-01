@@ -917,7 +917,7 @@ def _rebuild_frames(connection: sqlite3.Connection) -> None:
     connection.execute("DROP TABLE frames")
     create_frames_table(connection)
     connection.execute(
-        # ruff: ignore[hardcoded-sql-expression] -- constant column names
+        # ruff: ignore[suspicious-sql-string-construction] -- constant column names
         f"INSERT INTO frames ({_KEPT_FRAME_COLUMNS}, started_at, camera, quality_json, extra_json) "
         f"SELECT {_KEPT_FRAME_COLUMNS}, timestamp, "
         "CASE WHEN camera IN ('', 'Unknown') THEN NULL ELSE camera END, "

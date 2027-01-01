@@ -40,7 +40,7 @@ class Device:
             self.connection[index].setName(element)
             self.connection[index].setState(PyIndi.ISS_ON if state else PyIndi.ISS_OFF)
 
-    def getDeviceName(self) -> str:  # ruff: ignore[invalid-function-name] (PyIndi's own name)
+    def getDeviceName(self) -> str:  # ruff: ignore[non-lowercase-function-name] (PyIndi's own name)
         """Return the name.
 
         Returns
@@ -50,7 +50,7 @@ class Device:
         """
         return self.name
 
-    def getSwitch(self, name: str) -> Any:  # ruff: ignore[invalid-function-name] (PyIndi's own name)
+    def getSwitch(self, name: str) -> Any:  # ruff: ignore[non-lowercase-function-name] (PyIndi's own name)
         """Return the switch that turns the device on.
 
         Returns
@@ -62,7 +62,7 @@ class Device:
 
     getProperty = getSwitch  # ruff: ignore[mixed-case-variable-in-class-scope] (PyIndi's own name)
 
-    def getProperties(self) -> list[Any]:  # ruff: ignore[invalid-function-name] (PyIndi's own name)
+    def getProperties(self) -> list[Any]:  # ruff: ignore[non-lowercase-function-name] (PyIndi's own name)
         """List the properties.
 
         Returns
@@ -72,7 +72,7 @@ class Device:
         """
         return [self.connection]
 
-    def getNumber(self, name: str) -> None:  # ruff: ignore[invalid-function-name] (PyIndi's own name)
+    def getNumber(self, name: str) -> None:  # ruff: ignore[non-lowercase-function-name] (PyIndi's own name)
         """Return no number: a device that is off reports none."""
 
     getText = getLight = getBLOB = getNumber  # ruff: ignore[mixed-case-variable-in-class-scope]

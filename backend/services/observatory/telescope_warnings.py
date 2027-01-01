@@ -132,7 +132,7 @@ class TelescopeWarnings:
         """Read the difference of the clocks once, and keep it."""
         try:
             difference = self._read()
-        except Exception as error:  # ruff: ignore[blind-except] the top of a thread
+        except Exception as error:  # ruff: ignore[catch-exception-or-base-exception] the top of a thread
             logger.debug("The telescope computer's time could not be read: %s", error)
             difference = None
         self._difference = difference if isinstance(difference, float) else None

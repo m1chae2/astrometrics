@@ -23,19 +23,19 @@ from astrometricslib.pipelines.astrometry.utilities.catalog_seeding import (
 class _Frame:
     """A frame record stand-in exposing only the `path` attribute used."""
 
-    def __init__(self, path) -> None:  # ruff: ignore[missing-type-function-argument]
+    def __init__(self, path) -> None:  # ruff: ignore[unannotated-parameter]
         self.path = path
 
 
 class _Target:
     """A target stand-in exposing only `id` and `frames`."""
 
-    def __init__(self, target_id, frames) -> None:  # ruff: ignore[missing-type-function-argument]
+    def __init__(self, target_id, frames) -> None:  # ruff: ignore[unannotated-parameter]
         self.id = target_id
         self.frames = frames
 
 
-def _write_frame(path, **header_cards: object) -> str:  # ruff: ignore[missing-type-function-argument]
+def _write_frame(path, **header_cards: object) -> str:  # ruff: ignore[unannotated-parameter]
     """Write a tiny FITS frame carrying the given header cards.
 
     Returns

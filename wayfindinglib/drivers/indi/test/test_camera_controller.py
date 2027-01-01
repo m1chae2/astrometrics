@@ -42,7 +42,7 @@ class _FakeDevice:
     def __init__(self, blobs: dict) -> None:
         self._blobs = blobs
 
-    def getBLOB(self, name: str) -> _FakeBlobVector | None:  # ruff: ignore[invalid-function-name]
+    def getBLOB(self, name: str) -> _FakeBlobVector | None:  # ruff: ignore[non-lowercase-function-name]
         """Return the named BLOB vector, or `None` if not present.
 
         Returns
@@ -102,7 +102,7 @@ class _FakeAbortDevice:
     def __init__(self, has_switch: bool = True) -> None:
         self.switch = [_FakeSwitchElement()] if has_switch else None
 
-    def getSwitch(self, name: str) -> list | None:  # ruff: ignore[invalid-function-name]
+    def getSwitch(self, name: str) -> list | None:  # ruff: ignore[non-lowercase-function-name]
         """Return the abort switch for its INDI name.
 
         Returns
@@ -119,7 +119,7 @@ class _RecordingClient:
     def __init__(self) -> None:
         self.sent: list = []
 
-    def sendNewSwitch(self, switch: list) -> None:  # ruff: ignore[invalid-function-name]
+    def sendNewSwitch(self, switch: list) -> None:  # ruff: ignore[non-lowercase-function-name]
         """Record a switch vector."""
         self.sent.append(switch)
 
@@ -151,7 +151,7 @@ class _FakeClient:
     def __init__(self) -> None:
         self.modes: list[tuple[int, str, str]] = []
 
-    def setBLOBMode(self, mode: int, device_name: str, property_name: str) -> None:  # ruff: ignore[invalid-function-name]
+    def setBLOBMode(self, mode: int, device_name: str, property_name: str) -> None:  # ruff: ignore[non-lowercase-function-name]
         """Record a BLOB mode request."""
         self.modes.append((mode, device_name, property_name))
 
@@ -159,7 +159,7 @@ class _FakeClient:
 class _NamedDevice(_FakeDevice):
     """A fake camera with a device name and a frame."""
 
-    def getDeviceName(self) -> str:  # ruff: ignore[invalid-function-name]
+    def getDeviceName(self) -> str:  # ruff: ignore[non-lowercase-function-name]
         """Return the device name.
 
         Returns
@@ -177,7 +177,7 @@ class _FakeNumber:
         self.name = name
         self.value = value
 
-    def getName(self) -> str:  # ruff: ignore[invalid-function-name]
+    def getName(self) -> str:  # ruff: ignore[non-lowercase-function-name]
         """Return the element's name.
 
         Returns
@@ -197,7 +197,7 @@ class _FakeCamera:
             for name, elements in properties.items()
         }
 
-    def getNumber(self, name: str) -> list | None:  # ruff: ignore[invalid-function-name]
+    def getNumber(self, name: str) -> list | None:  # ruff: ignore[non-lowercase-function-name]
         """Return a number property.
 
         Returns
@@ -214,7 +214,7 @@ class _NumberClient:
     def __init__(self) -> None:
         self.sent: list[dict[str, float]] = []
 
-    def sendNewNumber(self, values: list) -> None:  # ruff: ignore[invalid-function-name]
+    def sendNewNumber(self, values: list) -> None:  # ruff: ignore[non-lowercase-function-name]
         """Record a number vector as it is now."""
         self.sent.append({element.name: element.value for element in values})
 

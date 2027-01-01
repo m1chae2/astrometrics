@@ -245,14 +245,15 @@ def test_the_lines_come_back_as_put_in(gold: SimpleNamespace, line: str) -> None
 
 @pytest.mark.parametrize("line", ["H-alpha", "H-beta", "H-gamma"])
 def test_the_pipelines_own_line_widths(gold: SimpleNamespace, line: str) -> None:
-    """The pipeline's line table gives each width within its error bars.
+    """The pipeline's line table gives what a perfect picture would give.
 
-    Four of its own error bars, plus 1 A for the instrument error. Its bias on
-    noise-free input is shown by the fast test of its width function.
+    The reference is its own width function on the exact blurred light, which
+    is less than the width put in where far wings fall outside its window.
+    Allowed: four of its own error bars, plus 1 A for the instrument error.
     """
     rows = gold.lines[
         (gold.lines["line"] == line) & np.isin(gold.lines["role"], ["a_planck", "a_star", "emission"])
     ]
     for row in rows[np.isfinite(rows["app_w"])]:
         allowed = 4 * row["app_w_err"] + 1.0
-        assert row["app_w"] == pytest.approx(row["put_w"], abs=allowed), (row["role"], row["source_id"])
+        assert row["app_w"] == pytest.approx(row["exact_w"], abs=allowed), (row["role"], row["source_id"])

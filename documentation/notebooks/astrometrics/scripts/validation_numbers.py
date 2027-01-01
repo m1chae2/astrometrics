@@ -18,7 +18,7 @@ _SIGMA_PER_FWHM = 1.0 / 2.3548
 _BLUR_A = 46.0  # full width at half maximum, measured at H-alpha
 _GAIN, _READ_E, _BIAS_ADU, _FRAMES = 0.783, 3.8, 394.85, 8
 _BOX_SIGMAS, _TRAIL_FWHM_PX = 2.5, 3.7
-_WINDOW_A, _BAND_END_A = 153.0, 228.0  # half widths at H-beta
+_WINDOW_A, _BAND_END_A = 69.0, 144.0  # half widths at H-beta: 1.5 stored blurs, and 75 A more
 
 
 class Sentence:
@@ -52,6 +52,7 @@ class Worked:
         """
         self.stars = reader.table(data, "stars")
         self.checks = reader.table(data, "checks")
+        self.lines = reader.lines(data)
         self.run = reader.results(data)
         self.story = reader.arrays(data, "story")
         self.cutouts = reader.arrays(data, "cutouts")
@@ -200,12 +201,11 @@ class Worked:
         """
         star = self.emitter
         beta, alpha = (
-            float(star[f"{name}_ew"] / (star[f"{name}_sigma"] * np.sqrt(2 * np.pi)))
-            for name in ("hbeta", "halpha")
+            float(star[f"{name}_ew"] / (np.pi * star[f"{name}_hwhm"])) for name in ("hbeta", "halpha")
         )
         return self._say(
             "line",
-            f"H-beta has $s$ = {star['hbeta_sigma']:.0f} Å, so $D$ = {beta:.2f}: at its center "
+            f"H-beta has $g$ = {star['hbeta_hwhm']:.0f} Å, so $D$ = {beta:.2f}: at its center "
             f"{beta:.0%} of the light is missing. H-alpha has $D$ = {alpha:.2f}: its center is "
             f"{1 - alpha:.1f} times as bright as the light beside it.",
         )
@@ -257,8 +257,10 @@ class Worked:
         sentence : `Sentence`
             The line's width before and after.
         """
-        before = float(self.emitter["halpha_sigma"]) / _SIGMA_PER_FWHM
-        after = float(np.hypot(before, _BLUR_A))
+        before = 2.0 * float(self.emitter["halpha_hwhm"])
+        # The width at half height of a Lorentz line blurred by a bell
+        # (J. J. Olivero and R. L. Longbothum, 1977).
+        after = float(0.5346 * before + np.sqrt(0.2166 * before**2 + _BLUR_A**2))
         return self._say(
             "blur_keeps_width",
             f"The bright H-alpha line is {before:.0f} Å wide at half its height before the blur and "
@@ -566,10 +568,13 @@ class Worked:
             The pull.
         """
         beta = self.features["H-beta"]
-        put = float(self.emitter["hbeta_ew"])
-        value = (beta["equivalent_width"] - put) / beta["equivalent_width_err"]
+        row = self.lines[
+            (self.lines["source_id"] == self.emitter["source_id"]) & (self.lines["line"] == "H-beta")
+        ]
+        perfect = float(row[0]["exact_w"])
+        value = (beta["equivalent_width"] - perfect) / beta["equivalent_width_err"]
         return self._say(
             "pull",
-            f"For the H-beta width of the emission star, ({beta['equivalent_width']:.1f} − {put:.1f}) / "
+            f"For the H-beta width of the emission star, ({beta['equivalent_width']:.1f} − {perfect:.1f}) / "
             f"{beta['equivalent_width_err']:.1f} = {value:+.1f}.",
         )

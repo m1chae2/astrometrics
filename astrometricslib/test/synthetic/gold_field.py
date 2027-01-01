@@ -109,9 +109,9 @@ SPECTRAL_FRAMES = 8
 FRAME_KINDS = ("Luminance", "Spectroscopy")
 # The column names of each line's equivalent width and intrinsic width.
 LINE_COLUMNS = {
-    "H-alpha": ("halpha_ew", "halpha_sigma"),
-    "H-beta": ("hbeta_ew", "hbeta_sigma"),
-    "H-gamma": ("hgamma_ew", "hgamma_sigma"),
+    "H-alpha": ("halpha_ew", "halpha_hwhm"),
+    "H-beta": ("hbeta_ew", "hbeta_hwhm"),
+    "H-gamma": ("hgamma_ew", "hgamma_hwhm"),
 }
 
 
@@ -1046,7 +1046,14 @@ def gold_numbers(setup: GoldSetup = GOLD) -> Table:
         ("First order share of the light", setup.first_order_share, "", "measured", m13),
         ("A star line equivalent width", 14.5, "A", "measured", "fit to real A star spectra of this setup"),
         ("A star temperature", 8913.0, "K", "published", "Pickles 1998"),
-        ("Balmer lines of the G star", float("nan"), "A", "published", "Moore et al. 1966, the Sun"),
+        ("Balmer lines", float("nan"), "A", "published", "Pickles 1998, the spectrum of each star's type"),
+        (
+            "Half width of the bright H-alpha line",
+            2.5,
+            "A",
+            "measured",
+            "so that it is seen 49 A wide, as four real emission stars are (47 to 56 A)",
+        ),
         (
             "Twinkling, one Luminance frame",
             _scintillation_rms(setup.luminance_exposure_s, setup),

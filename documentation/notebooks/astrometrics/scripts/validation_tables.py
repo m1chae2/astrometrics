@@ -9,7 +9,6 @@ from typing import Any
 import numpy as np
 from astropy.table import Table
 
-
 LABELS = {
     "a_planck": "A star, blackbody",
     "a_star": "A star, model atmosphere",
@@ -110,7 +109,10 @@ def four_rows(stars: list) -> list[list[str]]:
 
 
 def answer_rows(chosen: dict, answers: dict) -> list[list[str]]:
-    """Write each followed star's class and widths, put in and given back.
+    """Write each followed star's class and widths.
+
+    Each width cell gives what was put in, what the pipeline's measuring
+    gives on a perfect picture, and what it found.
 
     Parameters
     ----------
@@ -133,7 +135,8 @@ def answer_rows(chosen: dict, answers: dict) -> list[list[str]]:
         for name in ("H-alpha", "H-beta", "H-gamma"):
             width, seen = given[name]
             back = f"{width:+.1f}" if seen else "not found"
-            row.append(f"{_width(answer['put'][name])} / {back}")
+            perfect = _width(answer["perfect"][name])
+            row.append(f"{_width(answer['put'][name])} / {perfect} / {back}")
         rows.append(row)
     return rows
 
@@ -175,7 +178,10 @@ def width_rows(runs: Table) -> list[list[str]]:
         for line in ("H-gamma", "H-beta", "H-alpha"):
             use = np.isin(runs["role"], ["a_planck", "a_star", "emission"]) & (runs["line"] == line)
             use &= (runs["put_w"] > 0) & np.isfinite(runs[f"{method}_w"]) & (runs[f"{method}_w_err"] > 0)
-            off = np.asarray(runs[f"{method}_w"][use] - runs["put_w"][use])
+            # The separate fit knows the made shape; the pipeline's table is
+            # compared with what it gives on a perfect picture.
+            reference = "put_w" if method == "fit" else "exact_w"
+            off = np.asarray(runs[f"{method}_w"][use] - runs[reference][use])
             pull = off / np.asarray(runs[f"{method}_w_err"][use])
             spread = f"{pull.std(ddof=1):.2f}"
             rows.append([label, line, f"{np.median(off):+.1f}", f"{pull.mean():+.2f}", spread])

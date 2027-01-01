@@ -38,16 +38,31 @@ from astropy.table import Table
 from astrometricslib import AppConfiguration, Astrometrics, FilterType, Stack, Target
 from astrometricslib._internal.drivers.catalog_store import record_tile_fetch
 from astrometricslib._internal.drivers.sky_tiles import tile_of_source_id, tiles_for_cone
+from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.processing_results import RunResult
-from astrometricslib.test.synthetic.gold_field import GOLD, frame_time
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import (
+    load_line_spread_profile,
+)
+from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
+    FALLBACK_RESOLUTION_ELEMENT_ANGSTROM,
+    _feature_equivalent_width,
+)
+from astrometricslib.test.synthetic.gold_field import (
+    GOLD,
+    blur_like_camera,
+    frame_time,
+    input_spectrum,
+    response_departure,
+)
 from astrometricslib.test.synthetic.line_fit import fit_line, scaled_to_visual
-from astrometricslib.test.synthetic.stellar_models import BALMER_LINES_A
+from astrometricslib.test.synthetic.stellar_models import BALMER_LINES_A, telluric_transmission
 from astrometricslib.utilities.gaia_record_ids import gaia_record_id
 
 __all__ = [
     "CATALOG_COLUMNS",
     "GoldRun",
     "line_table",
+    "pipeline_widths_without_noise",
     "run_counts",
     "run_gold_pipelines",
     "run_spectra",
@@ -367,6 +382,55 @@ def run_counts(run: GoldRun, truth: Table) -> dict[str, Any]:
     }
 
 
+_CAMERA = "ZWO ASI 533MM Pro"
+# Each line with its column of the truth table and the half window the
+# pipeline's line table uses, in angstroms.
+_LINES = (("H-alpha", "halpha_ew", 25.0), ("H-beta", "hbeta_ew", 25.0), ("H-gamma", "hgamma_ew", 20.0))
+
+
+def pipeline_widths_without_noise(row: object, wavelength_a: np.ndarray) -> dict[str, float]:
+    """Measure the exact blurred light of a made star as the pipeline does.
+
+    This is what the pipeline's own width gives with a perfect picture: the
+    star's light with the air's bands and the camera's blur, sampled where the
+    pipeline's spectrum has its samples, and no noise. It is less than the
+    whole width put in where a line's far wings lie under the strips beside
+    it or outside its window.
+
+    Parameters
+    ----------
+    row : `astropy.table.Row`
+        The star.
+    wavelength_a : `numpy.ndarray`
+        The spectrum's wavelengths, in angstroms.
+
+    Returns
+    -------
+    widths : `dict` [`str`, `float`]
+        The equivalent width of each Balmer line, NaN where the spectrum does
+        not reach far enough.
+    """
+    fine = np.arange(3700.0, 8500.0, 2.0)
+    light = input_spectrum(row, fine) * telluric_transmission(fine)
+    light = light * response_departure(fine, GOLD.response_departure)
+    seen = np.interp(wavelength_a, fine, blur_like_camera(fine, light))
+    profile = load_line_spread_profile(_CAMERA)
+    element = resolve(FALLBACK_RESOLUTION_ELEMENT_ANGSTROM).value
+    widths = {}
+    for line, _, half_window in _LINES:
+        found = _feature_equivalent_width(
+            wavelength_a,
+            seen,
+            np.full(wavelength_a.size, 0.001),
+            BALMER_LINES_A[line],
+            half_window,
+            element,
+            profile,
+        )
+        widths[line] = np.nan if found is None else found.equivalent_width_angstrom
+    return widths
+
+
 def line_table(run: GoldRun, truth: Table, seed: int) -> Table:
     """List every tested line: put in, and measured two ways.
 
@@ -394,6 +458,7 @@ def line_table(run: GoldRun, truth: Table, seed: int) -> Table:
         "source_id",
         "line",
         "put_w",
+        "exact_w",
         "fit_w",
         "fit_w_err",
         "fit_center",
@@ -417,7 +482,8 @@ def line_table(run: GoldRun, truth: Table, seed: int) -> Table:
         if spectrum.data.mask is not None:
             flux = np.where(spectrum.data.mask, np.nan, flux)
         scale = scaled_to_visual(wavelength, flux)
-        for line, column in (("H-alpha", "halpha_ew"), ("H-beta", "hbeta_ew"), ("H-gamma", "hgamma_ew")):
+        exact = pipeline_widths_without_noise(row, wavelength)
+        for line, column, _ in _LINES:
             fit = fit_line(
                 wavelength, flux * scale, error * scale, BALMER_LINES_A[line], row["temperature_k"]
             )
@@ -430,6 +496,7 @@ def line_table(run: GoldRun, truth: Table, seed: int) -> Table:
                 int(row["source_id"]),
                 line,
                 float(row[column]),
+                exact[line],
                 np.nan if fit is None else fit.equivalent_width_a,
                 np.nan if fit is None else fit.equivalent_width_err_a,
                 np.nan if fit is None else fit.center_a,

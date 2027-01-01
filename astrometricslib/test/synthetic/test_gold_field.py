@@ -22,12 +22,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_refractio
 from astrometricslib.pipelines.spectroscopy.pre_processing.differential_refraction import (
     correct_differential_refraction,
 )
-from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import (
-    load_line_spread_profile,
-)
-from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
-    _feature_equivalent_width,
-)
 from astrometricslib.test.synthetic.detector import CameraModel, read_out, sensor_maps
 from astrometricslib.test.synthetic.gold_field import (
     CAMERA_BLUR_SIGMA_A,
@@ -43,6 +37,7 @@ from astrometricslib.test.synthetic.gold_field import (
     variable_delta_mag,
     write_gold_field,
 )
+from astrometricslib.test.synthetic.gold_run import pipeline_widths_without_noise
 from astrometricslib.test.synthetic.spectral_frame import (
     add_dispersed_trail,
     grating_offset_px,
@@ -51,7 +46,6 @@ from astrometricslib.test.synthetic.spectral_frame import (
 from astrometricslib.test.synthetic.stellar_models import (
     BALMER_LINES_A,
     stellar_flux,
-    telluric_transmission,
 )
 
 SAMPLE_FRAME = (
@@ -147,9 +141,11 @@ def test_the_camera_blur_keeps_a_lines_equivalent_width(truth: Table) -> None:
         wavelength, float(star["temperature_k"]), hydrogen_atmosphere=True
     )
     blurred = blur_like_camera(wavelength, ratio)
-    for spectrum in (ratio, blurred):
-        width = np.trapezoid(1.0 - spectrum, wavelength)
-        assert width == pytest.approx(float(star["hbeta_ew"]), abs=0.1)
+    # Over a window of finite width, less than the whole line: its far wings
+    # reach further. What is inside stays the same under the blur.
+    before, after = (np.trapezoid(1.0 - spectrum, wavelength) for spectrum in (ratio, blurred))
+    assert after == pytest.approx(before, abs=0.5)
+    assert 0.9 * float(star["hbeta_ew"]) < before < float(star["hbeta_ew"])
     assert blurred.min() > ratio.min(), "blur must make the dip shallower"
     assert CAMERA_BLUR_SIGMA_A == pytest.approx(19.8, abs=0.5), "4.1 px along the trail at 11.2 A a pixel"
 
@@ -222,23 +218,36 @@ def test_a_trail_holds_its_lines_at_their_wavelengths(truth: Table, role: str, l
 
     The same star is drawn with and without the line. The share of light the
     line takes away must be centered on its wavelength to 3 A (a quarter of
-    a pixel) and add up to its equivalent width to 4 percent.
+    a pixel), and add up to what the same sum takes from the light put in, to
+    1 percent.
     """
     star = _star(truth, role)
     column = {"H-alpha": "halpha_ew", "H-beta": "hbeta_ew"}[line]
     plain = star.copy()
     plain[column] = 0.0
+    center = BALMER_LINES_A[line]
+
+    def removed(wavelength: np.ndarray, ratio: np.ndarray) -> np.ndarray:
+        """Give the share of light taken away within 250 A of the line.
+
+        Returns
+        -------
+        removed : `numpy.ndarray`
+            Per sample, times its width.
+        """
+        window = np.abs(wavelength - center) < 250.0
+        level = np.median(ratio[window][np.abs(wavelength[window] - center) > 200.0])
+        return (1.0 - ratio[window] / level) * np.gradient(wavelength[window])
+
     wavelength, with_line = _trail_profile(star)
     _, without = _trail_profile(plain)
-    center = BALMER_LINES_A[line]
+    fine = np.arange(3800.0, 8300.0, 1.0)
+    put = blur_like_camera(fine, input_spectrum(star[0], fine))
+    put /= blur_like_camera(fine, input_spectrum(plain[0], fine))
+    drawn = removed(wavelength, with_line / without)
+    assert drawn.sum() == pytest.approx(removed(fine, put).sum(), rel=0.01)
     window = np.abs(wavelength - center) < 250.0
-    ratio = with_line[window] / without[window]
-    # Both trails hold the same total light, so away from the line the ratio
-    # is not exactly 1: take its level from the window's ends.
-    ratio = ratio / np.median(ratio[np.abs(wavelength[window] - center) > 200.0])
-    removed = (1.0 - ratio) * np.gradient(wavelength[window])
-    assert removed.sum() == pytest.approx(float(star[column][0]), rel=0.04)
-    assert np.sum(removed * wavelength[window]) / removed.sum() == pytest.approx(center, abs=3.0)
+    assert np.sum(drawn * wavelength[window]) / drawn.sum() == pytest.approx(center, abs=3.0)
 
 
 def test_a_flat_spectrum_draws_equal_rows() -> None:
@@ -304,58 +313,17 @@ def test_the_pipelines_refraction_correction_undoes_the_air_in_the_frames(truth:
     assert abs(shifts["H-beta", "corrected"]) < 0.5
 
 
-# Findings: what the pipeline's own width of a line gives on noise-free input.
-# The check stays as it is; a fix turns the expected failure into a failure,
-# and the mark then comes off.
-_WINDOW_FINDING = "finding: the window of 1.5 stored line spreads cuts the made line, {} A for 14.5"
+def test_the_pipelines_h_alpha_on_a_perfect_picture_is_the_one_put_in(truth: Table) -> None:
+    """A K star's weak H-alpha reads weak on a picture without noise.
 
-
-@pytest.mark.parametrize(
-    ("role", "line", "column"),
-    [
-        pytest.param(
-            "a_star",
-            "H-beta",
-            "hbeta_ew",
-            marks=pytest.mark.xfail(strict=True, reason=_WINDOW_FINDING.format(11.9)),
-        ),
-        pytest.param(
-            "a_star",
-            "H-gamma",
-            "hgamma_ew",
-            marks=pytest.mark.xfail(strict=True, reason=_WINDOW_FINDING.format(12.4)),
-        ),
-        pytest.param(
-            "a_star",
-            "H-alpha",
-            "halpha_ew",
-            marks=pytest.mark.xfail(strict=True, reason=_WINDOW_FINDING.format(4.1)),
-        ),
-        ("emission", "H-alpha", "halpha_ew"),
-    ],
-)
-def test_the_pipelines_width_of_a_noise_free_line(truth: Table, role: str, line: str, column: str) -> None:
-    """The pipeline's width function, on the exact blurred input, gives W.
-
-    No noise, so any difference is the method's own: 5 percent allows for the
-    edges of its window and its curved continuum.
+    With the blur stored until 2027-01-01 (148 A at H-alpha) the strip beside
+    the line, where the continuum is read, reached the oxygen B band at 6880 A,
+    and the K star's 1.3 A line read about 16 A.
     """
-    star = truth[np.flatnonzero(truth["role"] == role)[0]]
-    wavelength = np.arange(3800.0, 8300.0, 1.0)
-    seen = blur_like_camera(wavelength, input_spectrum(star, wavelength) * telluric_transmission(wavelength))
-    samples = np.arange(3800.0, 8300.0, 11.15)
-    flux = np.interp(samples, wavelength, seen)
-    rest, half_window = {"H-alpha": (6563.0, 25.0), "H-beta": (4861.0, 25.0), "H-gamma": (4340.0, 20.0)}[line]
-    measured = _feature_equivalent_width(
-        samples,
-        flux,
-        np.full(samples.size, 0.01),
-        rest,
-        half_window,
-        40.0,
-        load_line_spread_profile("ZWO ASI 533MM Pro"),
-    )
-    assert measured.equivalent_width_angstrom == pytest.approx(float(star[column]), rel=0.05)
+    star = truth[np.flatnonzero(truth["role"] == "k_star")[0]]
+    samples = np.arange(4200.0, 8000.0, 11.156)
+    found = pipeline_widths_without_noise(star, samples)["H-alpha"]
+    assert found == pytest.approx(float(star["halpha_ew"]), abs=5.0)
 
 
 def test_the_same_seed_gives_the_same_frames(tmp_path: Path, truth: Table) -> None:

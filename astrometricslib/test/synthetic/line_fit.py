@@ -3,24 +3,26 @@
 Description: The pipeline reports the depth and equivalent width of each line.
 To judge them a test needs a second, independent measurement. This one fits,
 around the line's wavelength, a scaled blackbody times a local tilted straight
-line times a Gaussian dip::
+line times a Lorentz line seen through the camera's blur::
 
-    M(l) = B(l, T) [a + b (l - l0)] [1 - D exp(-(l - l1)^2 / 2 s^2)]
+    M(l) = B(l, T) [a + b (l - l0)] [1 - W V(l - l1; s, g)]
 
 B(l, T) is Planck's curve at the star's temperature, scaled so that its mean
 from 5450 to 5550 A is 1, as the spectrum is. a and b give the local height
-and tilt, D the depth (negative for a bright line), s the width and l1 the
-line's center; l0 is its wavelength in the laboratory. The equivalent width of
-the Gaussian is ``W = D s sqrt(2 pi)`` (D. F. Gray, The Observation and
-Analysis of Stellar Photospheres). Blur makes D smaller and s larger but
-keeps W.
+and tilt, W the equivalent width (negative for a bright line) and l1 the
+line's center; l0 is its wavelength in the laboratory. V is the Voigt shape,
+of area 1: a Lorentz line of half width g blurred by a bell of width s, the
+camera's blur, which is held fixed. It knows the shape the frames were made
+with, so it can give back the whole width, far wings included.
 """
 
 from dataclasses import dataclass
 
 import numpy as np
 from scipy.optimize import curve_fit
+from scipy.special import voigt_profile
 
+from astrometricslib.test.synthetic.gold_field import CAMERA_BLUR_SIGMA_A
 from astrometricslib.test.synthetic.stellar_models import planck_flux
 
 __all__ = ["LineFit", "fit_line", "scaled_to_visual"]
@@ -38,9 +40,9 @@ class LineFit:
     center_a, center_err_a : `float`
         The line's center and its 1-sigma error, in angstroms.
     depth : `float`
-        D, the share of the continuum removed at the center.
-    sigma_a : `float`
-        s, the Gaussian width as seen, in angstroms.
+        The share of the continuum removed at the center, as seen.
+    half_width_a : `float`
+        g, the Lorentz half width before the blur, in angstroms.
     equivalent_width_a, equivalent_width_err_a : `float`
         W and its 1-sigma error, in angstroms.
     wavelength_a, model : `numpy.ndarray`
@@ -50,7 +52,7 @@ class LineFit:
     center_a: float
     center_err_a: float
     depth: float
-    sigma_a: float
+    half_width_a: float
     equivalent_width_a: float
     equivalent_width_err_a: float
     wavelength_a: np.ndarray
@@ -84,7 +86,7 @@ def fit_line(
     temperature_k: float,
     window_a: float = 200.0,
 ) -> LineFit | None:
-    """Fit a tilted blackbody times a Gaussian line around one wavelength.
+    """Fit a tilted blackbody times a blurred Lorentz line at one place.
 
     Parameters
     ----------
@@ -118,7 +120,7 @@ def fit_line(
     reference = np.arange(_SCALE_BAND_A[0], _SCALE_BAND_A[1] + 1.0, 5.0)
     scale = np.mean(planck_flux(reference, temperature_k))
 
-    def model(x: np.ndarray, a: float, b: float, depth: float, sigma: float, center: float) -> np.ndarray:
+    def model(x: np.ndarray, a: float, b: float, width: float, half: float, center: float) -> np.ndarray:
         """Give the scaled blackbody times a tilted line and a dip.
 
         Returns
@@ -127,20 +129,19 @@ def fit_line(
             The model at each wavelength.
         """
         continuum = planck_flux(x, temperature_k) / scale * (a + b * (x - rest_a))
-        return continuum * (1.0 - depth * np.exp(-0.5 * ((x - center) / sigma) ** 2))
+        return continuum * (1.0 - width * voigt_profile(x - center, CAMERA_BLUR_SIGMA_A, half))
 
-    start = (1.0, 0.0, 0.1, 35.0, rest_a)
-    bounds = ((0.2, -0.01, -8.0, 8.0, rest_a - 40.0), (5.0, 0.01, 1.0, 80.0, rest_a + 40.0))
+    bounds = ((0.2, -0.01, -100.0, 1.0, rest_a - 40.0), (5.0, 0.01, 100.0, 40.0, rest_a + 40.0))
     sigma = None if error is None else np.asarray(error, dtype=float)[use]
     # Start once as a dark line and once as a bright one, and keep the better.
     best = None
-    for depth in (0.15, -0.5):
+    for start_width in (10.0, -20.0):
         try:
             found, covariance = curve_fit(
                 model,
                 wavelength[use],
                 values[use],
-                p0=(start[0], start[1], depth, start[3], start[4]),
+                p0=(1.0, 0.0, start_width, 10.0, rest_a),
                 bounds=bounds,
                 sigma=sigma,
                 absolute_sigma=sigma is not None,
@@ -155,19 +156,15 @@ def fit_line(
     if best is None:
         return None
     _, found, covariance = best
-    depth, width_sigma, center = found[2], found[3], found[4]
-    area = np.sqrt(2.0 * np.pi)
-    equivalent_width = depth * width_sigma * area
-    gradient = np.array([width_sigma * area, depth * area])
-    variance = float(gradient @ covariance[2:4, 2:4] @ gradient)
+    equivalent_width, half, center = found[2], found[3], found[4]
     x = wavelength[use]
     return LineFit(
         center_a=float(center),
         center_err_a=float(np.sqrt(covariance[4, 4])),
-        depth=float(depth),
-        sigma_a=float(width_sigma),
+        depth=float(equivalent_width * voigt_profile(0.0, CAMERA_BLUR_SIGMA_A, half)),
+        half_width_a=float(half),
         equivalent_width_a=float(equivalent_width),
-        equivalent_width_err_a=float(np.sqrt(max(variance, 0.0))),
+        equivalent_width_err_a=float(np.sqrt(max(covariance[2, 2], 0.0))),
         wavelength_a=x,
         model=model(x, *found),
     )

@@ -228,14 +228,14 @@ def _answer(axis: Any, answer: dict, title: str) -> None:
     axis.plot(wavelength, flux, color=GIVEN, lw=1.6)
     axis.plot(fine, pieces["blurred"] / level, color=IDEAL, lw=1.0, ls="--")
     shown = (wavelength >= 4200) & (wavelength <= _SPAN[1]) & np.isfinite(flux)
-    top = 1.9 * float(np.percentile(flux[shown], 99.0))
+    top = 2.4 * float(np.percentile(flux[shown], 99.0))
     axis.set_ylim(0.0, top)
     labels = {}
     for name, width, seen in answer["given"]:
         put = answer["put"][name]
         if put or seen:
             back = f"found {width:+.1f}" if seen else "not found"
-            labels[name] = f"put {put:+.1f}\n{back}"
+            labels[name] = f"put {put:+.1f}\nperfect {answer['perfect'][name]:+.1f}\n{back}"
     _mark_lines(axis, labels, top, "#8A3D6B")
     axis.text(
         0.99,
@@ -301,7 +301,8 @@ def story_of(arrays: dict, role: str, star: Any, saved: dict, lines: Any) -> dic
     Returns
     -------
     story : `dict`
-        ``pieces``, ``put``, ``output`` (wavelength, flux 1 near 5500 A,
+        ``pieces``, ``put``, ``perfect`` (the pipeline's width on a picture
+        without noise), ``output`` (wavelength, flux 1 near 5500 A,
         error), ``given`` (name, width, found) and ``found_class``.
     """
     spectrum = saved["spectrum"]
@@ -310,17 +311,19 @@ def story_of(arrays: dict, role: str, star: Any, saved: dict, lines: Any) -> dic
     if spectrum["mask"] is not None:
         flux = np.where(np.asarray(spectrum["mask"]), np.nan, flux)
     level = np.nanmean(flux[(wavelength > 5450) & (wavelength < 5550)])  # 1 near 5500 A
-    put, given = {}, []
+    put, perfect, given = {}, {}, []
     for name, column in (("H-gamma", "hgamma_ew"), ("H-beta", "hbeta_ew"), ("H-alpha", "halpha_ew")):
         put[name] = float(star[column])
         row = lines[(lines["source_id"] == star["source_id"]) & (lines["line"] == name)]
         width = float(row[0]["app_w"]) if len(row) else np.nan
+        perfect[name] = float(row[0]["exact_w"]) if len(row) else np.nan
         given.append((name, width, bool(len(row)) and str(row[0]["app_verdict"]) == "detected"))
     start = len(role) + 1
     pieces = {name[start:]: value for name, value in arrays.items() if name.startswith(role + "_")}
     return {
         "pieces": pieces,
         "put": put,
+        "perfect": perfect,
         "output": (wavelength, flux / level, error / level),
         "given": given,
         "found_class": spectrum["classification"].get("spectral_type") or "none",

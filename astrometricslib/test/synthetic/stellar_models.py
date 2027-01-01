@@ -1,21 +1,27 @@
 """Purpose: Model the light of the made-up stars of the gold field.
 
-Description: A star here is a smooth continuum with a few hydrogen lines of a
-chosen strength. The continuum is either a plain Planck (blackbody) curve or,
+Description: A star here is a smooth continuum with up to three hydrogen
+lines. The continuum is either a plain Planck (blackbody) curve or,
 for an A star, the light of a very simple model atmosphere in which hydrogen
 absorbs some colors more than others. The air's own dark bands and the light
 lost in the camera and grating are separate factors.
 
-Nothing here uses the reference spectra the spectral classifier compares
-with, or the pipeline's code that calibrates spectra. That keeps a comparison
-of what was put in with what is measured a fair one.
+The continuum is worked out from physics. The strength and width of each
+Balmer line are fitted to the published spectrum of the star's type (Pickles
+1998), which is also what the spectral classifier compares with, so the
+comparison of classes is independent in the continuum and not in the lines.
+Nothing here uses the pipeline's code that calibrates or measures spectra.
 
 Sources:
 
 * Planck's law: OpenStax University Physics Volume 3, section 6.1.
 * Balmer lines: OpenStax Astronomy 2e, section 5.5. The wavelengths follow
   from the Rydberg formula, given in air.
-* Temperatures of main-sequence stars: A. J. Pickles 1998, PASP 110, 863.
+* Balmer line strengths and widths: A. J. Pickles 1998, PASP 110, 863.
+* Why the lines have a Lorentz shape (the pull of nearby particles on the
+  atoms, pressure broadening): D. F. Gray, chapter 11.
+* The temperature of each dwarf type: M. J. Pecaut and E. E. Mamajek 2013,
+  ApJS 208, 9, table version 2022.04.16.
 * Why an A star is steeper than a blackbody (hydrogen already in level 3
   absorbs red light more than blue, up to 8204 A) and the absorption formulas
   (hydrogen after Unsold, the H-minus ion): D. F. Gray, The Observation and
@@ -27,18 +33,18 @@ Sources:
 import json
 import tomllib
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cache, lru_cache
 from pathlib import Path
 
 import numpy as np
 from astropy import constants, units
-from astropy.modeling.models import Gaussian1D
 from astropy.modeling.physical_models import BlackBody
-from scipy.optimize import brentq
-from scipy.special import expn
+from scipy.optimize import brentq, curve_fit
+from scipy.special import expn, voigt_profile
 
 __all__ = [
     "BALMER_LINES_A",
+    "DWARF_TEMPERATURES_K",
     "SETTINGS_TEMPLATE",
     "TELLURIC_BANDS",
     "StellarLine",
@@ -47,6 +53,7 @@ __all__ = [
     "instrument_throughput",
     "line_factor",
     "planck_flux",
+    "published_balmer_lines",
     "stellar_flux",
     "telluric_transmission",
 ]
@@ -104,6 +111,60 @@ BALMER_LINES_A = {
 }
 
 
+# The temperature of each dwarf type whose spectrum the project ships, in K
+# (Pecaut and Mamajek 2013, table version 2022.04.16).
+DWARF_TEMPERATURES_K = {
+    "o5v": 41400,
+    "o9v": 33300,
+    "b0v": 31400,
+    "b1v": 26000,
+    "b3v": 17000,
+    "b8v": 12300,
+    "b9v": 10700,
+    "a0v": 9700,
+    "a2v": 8800,
+    "a3v": 8600,
+    "a5v": 8100,
+    "a7v": 7760,
+    "f0v": 7220,
+    "f2v": 6820,
+    "f5v": 6550,
+    "f6v": 6350,
+    "f8v": 6180,
+    "g0v": 5930,
+    "g2v": 5770,
+    "g5v": 5660,
+    "g8v": 5480,
+    "k0v": 5270,
+    "k2v": 5100,
+    "k3v": 4830,
+    "k4v": 4600,
+    "k5v": 4440,
+    "k7v": 4100,
+    "m0v": 3850,
+    "m1v": 3660,
+    "m2v": 3560,
+    "m3v": 3430,
+    "m4v": 3210,
+    "m5v": 3060,
+    "m6v": 2810,
+}
+_PICKLES = _LIBRARY_FOLDER / "pipelines" / "spectroscopy" / "data"
+# The strips beside each line that give the light without it, in angstroms.
+_LINE_STRIPS = {
+    "H-alpha": ((6340.0, 6420.0), (6710.0, 6790.0)),
+    "H-beta": ((4670.0, 4730.0), (5000.0, 5060.0)),
+    "H-gamma": ((4200.0, 4240.0), (4430.0, 4490.0)),
+}
+_LIBRARY_RESOLVING_POWER = 500.0  # of the published spectra
+# A fitted line counts when its dip stands this far above the fit's scatter,
+# and its half width does not run toward the fit's limit.
+_LINE_ABOVE_SCATTER, _WIDEST_HALF_WIDTH_A = 3.0, 30.0
+# The published spectra, about 10 A wide themselves, cannot tell narrower
+# lines apart, and a narrower one would be deeper than all the light.
+_NARROWEST_HALF_WIDTH_A = 2.0
+
+
 @dataclass(frozen=True)
 class StellarLine:
     """One spectral line of a made-up star, as the star gives it off.
@@ -116,14 +177,15 @@ class StellarLine:
         The width of a completely black gap that removes as much light, in
         angstroms. Positive is a dark (absorption) line. Negative is a bright
         (emission) line.
-    sigma_a : `float`
-        The line's Gaussian width before the camera blurs it, in angstroms.
-        Blur widens a line and keeps its equivalent width.
+    half_width_a : `float`
+        The half width at half depth of the line's Lorentz shape, before the
+        camera blurs it, in angstroms. Blur widens a line and keeps its
+        equivalent width.
     """
 
     wavelength_a: float
     equivalent_width_a: float
-    sigma_a: float
+    half_width_a: float
 
 
 def planck_flux(wavelength_a: np.ndarray, temperature_k: float) -> np.ndarray:
@@ -295,7 +357,7 @@ def atmosphere_flux(wavelength_a: np.ndarray, temperature_k: float) -> np.ndarra
 
 
 def line_factor(wavelength_a: np.ndarray, line: StellarLine) -> np.ndarray:
-    """Give the factor one Gaussian line puts on the continuum.
+    """Give the factor one Lorentz line puts on the continuum.
 
     Parameters
     ----------
@@ -307,12 +369,70 @@ def line_factor(wavelength_a: np.ndarray, line: StellarLine) -> np.ndarray:
     Returns
     -------
     factor : `numpy.ndarray`
-        ``1 - D exp(-(w - w0)^2 / 2 s^2)`` with ``D = W / (s sqrt(2 pi))``,
-        so the area under the dip is the equivalent width.
+        ``1 - D g^2 / ((w - w0)^2 + g^2)`` with ``D = W / (pi g)`` and ``g``
+        the half width, so the whole area under the dip is the equivalent
+        width.
     """
-    depth = line.equivalent_width_a / (line.sigma_a * np.sqrt(2.0 * np.pi))
-    dip = Gaussian1D(amplitude=depth, mean=line.wavelength_a, stddev=line.sigma_a)
-    return 1.0 - dip(np.asarray(wavelength_a, dtype=float))
+    depth = line.equivalent_width_a / (np.pi * line.half_width_a)
+    offset = np.asarray(wavelength_a, dtype=float) - line.wavelength_a
+    return 1.0 - depth * line.half_width_a**2 / (offset**2 + line.half_width_a**2)
+
+
+@cache
+def published_balmer_lines(temperature_k: float) -> tuple[tuple[str, float, float], ...]:
+    """Give the Balmer lines of the published spectrum nearest in temperature.
+
+    A Lorentz line, blurred as the published spectra are, is fitted to each
+    line against a straight continuum through two strips beside it.
+
+    Parameters
+    ----------
+    temperature_k : `float`
+        The star's temperature, in kelvin.
+
+    Returns
+    -------
+    lines : `tuple` [`tuple` [`str`, `float`, `float`]]
+        The line's name, equivalent width and half width, in angstroms, for
+        each line the spectrum shows clearly. The width counts the whole
+        Lorentz shape, far wings included.
+    """
+    name = min(DWARF_TEMPERATURES_K, key=lambda n: abs(np.log(DWARF_TEMPERATURES_K[n] / temperature_k)))
+    wavelength, flux = np.loadtxt(_PICKLES / f"{name}.txt", delimiter=",", skiprows=1, unpack=True)
+    found = []
+    for line, ((low, start), (stop, high)) in _LINE_STRIPS.items():
+        rest = BALMER_LINES_A[line]
+        beside = ((wavelength >= low) & (wavelength <= start)) | ((wavelength >= stop) & (wavelength <= high))
+        slope, level = np.polyfit(wavelength[beside], flux[beside], 1)
+        inside = (wavelength >= start) & (wavelength <= stop)
+        offset = wavelength[inside] - rest
+        depth = 1.0 - flux[inside] / (slope * wavelength[inside] + level)
+        blur = rest / _LIBRARY_RESOLVING_POWER / (2.0 * np.sqrt(2.0 * np.log(2.0)))
+
+        def seen(
+            x: np.ndarray, area: float, middle: float, half_width: float, blur: float = blur
+        ) -> np.ndarray:
+            """Give a Lorentz line as the published spectrum would show it.
+
+            Returns
+            -------
+            depth : `numpy.ndarray`
+                The share of light missing.
+            """
+            return area * voigt_profile(x - middle, blur, half_width)
+
+        (area, middle, half_width), _ = curve_fit(
+            seen,
+            offset,
+            depth,
+            p0=(5.0, 0.0, 10.0),
+            bounds=((0.0, -10.0, _NARROWEST_HALF_WIDTH_A), (100.0, 10.0, 60.0)),
+        )
+        scatter = np.std(depth - seen(offset, area, middle, half_width))
+        peak = seen(middle, area, middle, half_width)
+        if peak >= _LINE_ABOVE_SCATTER * scatter and half_width <= _WIDEST_HALF_WIDTH_A:
+            found.append((line, round(float(area), 1), round(float(half_width), 1)))
+    return tuple(found)
 
 
 def stellar_flux(

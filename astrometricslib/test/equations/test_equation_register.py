@@ -36,7 +36,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier impor
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import _verdict_for
 from astrometricslib.test.synthetic.equations import equation, equations, symbol
 from astrometricslib.test.synthetic.spectral_frame import grating_offset_px, grating_wavelength_a
-from astrometricslib.test.synthetic.stellar_models import balmer_wavelength_air_a
+from astrometricslib.test.synthetic.stellar_models import StellarLine, balmer_wavelength_air_a, line_factor
 
 _LEAN = Path(__file__).parent
 _NOTEBOOK = (
@@ -108,6 +108,17 @@ def test_the_grating_places_light_where_the_equations_say(wavelength: float) -> 
     assert grating_offset_px(wavelength) == pytest.approx(pixels, rel=1e-9)
     back = _value("wavelength", {"d": 1e7 / 200.0, "x": pixels, "p": 3.76e-3, r"\ell": 16.49})
     assert grating_wavelength_a(pixels) == pytest.approx(back, rel=1e-9)
+
+
+@pytest.mark.parametrize(("width", "half"), [(22.1, 12.0), (-30.0, 2.5)])
+def test_the_line_shape_is_the_generators(width: float, half: float) -> None:
+    """The made lines have the shape and depth of the line equations."""
+    shape, depth = equation("line").expressions
+    at = np.array([4861.0, 4861.0 + half, 4900.0])
+    deepest = float(depth.rhs.evalf(subs={symbol("W"): width, symbol("g"): half}))
+    values = {symbol("D"): deepest, symbol("g"): half, symbol(r"\lambda_0"): 4861.0}
+    expected = [float(shape.rhs.subs(symbol(r"\lambda"), x).evalf(subs=values)) for x in at]
+    np.testing.assert_allclose(line_factor(at, StellarLine(4861.0, width, half)), expected, rtol=1e-10)
 
 
 def test_the_box_sum_is_the_extractors() -> None:

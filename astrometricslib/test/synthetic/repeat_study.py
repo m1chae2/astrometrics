@@ -173,7 +173,10 @@ def repeat_summary(lines: Table) -> Table:
                 use &= np.isfinite(lines[f"{method}_w"]) & (lines[f"{method}_w_err"] > 0)
                 if use.sum() < 3:
                     continue
-                error = np.asarray(lines[f"{method}_w"][use] - lines["put_w"][use])
+                # The separate fit knows the made shape; the pipeline's table
+                # is compared with what it gives on a picture without noise.
+                reference = "put_w" if method == "fit" else "exact_w"
+                error = np.asarray(lines[f"{method}_w"][use] - lines[reference][use])
                 claimed = np.asarray(lines[f"{method}_w_err"][use])
                 pull = error / claimed
                 count = int(use.sum())

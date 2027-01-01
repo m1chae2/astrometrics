@@ -87,10 +87,12 @@ Each star carries checks on the frame and after each major step, such as brightn
 
 ## How accurate it is
 
-Two comparisons show how far to trust the results: one with made-up stars, whose spectra are known exactly, and one with 400 real stars, whose types are published.
+Two comparisons show how far to trust the results: one with made-up stars, whose spectra are known exactly, and one with about 400 real stars, whose types are published. The [pipeline validation notebook](../notebooks/astrometrics/user_guide/07_pipeline_validation.ipynb) shows the made-up stars step by step.
 
-- **Error bars (made-up stars).** They match the real scatter to within about 10%. In the blue part of bright stars they can be up to 30% too small, so a very faint line there needs a second look.
-- **Spectral class (real stars).** The class letter was right for about half of the stars and one letter off for a third. For one star in eight it was further off. Clean spectra do better: above a signal-to-noise ratio of 100, nearly all were within one letter. Hot B stars often appear cooler than they are, and G stars often appear as K.
+- **Error bars (made-up stars).** For a typical star they match the real scatter to within about 10%. In the blue part of bright stars they can be up to 30% too small, so a very faint line there needs a second look.
+- **Line widths (made-up stars).** A dark line reads about a fifth less than was put in, because its far wings reach outside the part the pipeline measures. With noise, 9 of 10 widths were within two error bars of what a picture without noise gives. Without noise, 14 of 18 hydrogen lines of A stars came within 10% of it.
+- **Line widths (real stars).** For 86 B, A and F stars, the hydrogen widths scatter by 4 to 5 Å around the published ones. H-alpha and H-beta read about 4 Å low, and H-gamma shows no such shift. H-alpha still reads bright in a few more stars than noise alone explains.
+- **Spectral class (real stars).** The class letter was right for about half of the stars and one letter off for a third. For one star in ten it was further off. Clean spectra do better: above a signal-to-noise ratio of 100, nearly all were within one letter. Hot B stars often appear cooler than they are, and G stars often appear as K. Over all the stars, class accuracy did not change when the stored blur was narrowed to 46 Å. The same share had the right letter, about 54%.
 
 ## Summary
 

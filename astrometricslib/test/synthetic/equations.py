@@ -96,7 +96,7 @@ def _equations() -> list[Equation]:
     gold = "astrometricslib.test.synthetic."
     function = sp.Function
     planck = 2 * _h * _c**2 / _lam**5 / (sp.exp(_h * _c / (_lam * _k * _T)) - 1)
-    lam0, width, depth, big_w = s(r"\lambda_0"), s("s"), s("D"), s("W")
+    lam0, width, depth, big_w = s(r"\lambda_0"), s("g"), s("D"), s("W")
     flux, continuum = function("F")(_lam), function("F_c")(_lam)
     index, count = s("i"), s("M_w")
     spacing, light, fitted = (sp.IndexedBase(n) for n in (r"\Delta\lambda", "f", "c"))
@@ -147,11 +147,11 @@ def _equations() -> list[Equation]:
         Equation(
             "line",
             (
-                sp.Eq(function("L")(_lam), 1 - depth * sp.exp(-((_lam - lam0) ** 2) / (2 * width**2))),
-                sp.Eq(depth, big_w / (width * sp.sqrt(2 * sp.pi))),
+                sp.Eq(function("L")(_lam), 1 - depth * width**2 / ((_lam - lam0) ** 2 + width**2)),
+                sp.Eq(depth, big_w / (sp.pi * width)),
             ),
             (),
-            "A choice made for the frames",
+            "The shape collisions in a gas give, D. F. Gray, 2021; checked by a test against the code",
             gold + "stellar_models.line_factor",
         ),
         Equation(

@@ -119,6 +119,10 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "wayfindinglib/drivers/ekos/test/test_plan_files.py" = ["suspicious-xml-etree-import", "suspicious-xml-element-tree-usage"] # parses the files the code under test just wrote
 "astrometricslib/scripts/check_drive_integrity.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
 "astrometricslib/scripts/upload_library.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
+# The gold field starts its runs as sandboxed processes, with list-form arguments.
+"astrometricslib/test/synthetic/gold_sandbox.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
+"astrometricslib/test/synthetic/test_gold_run.py" = ["assert", "subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
+"documentation/notebooks/astrometrics/scripts/validation_reader.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # starts the program that makes the notebook's data
 "build/documentation/svg_pdf_converter.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # list-form rsvg-convert on the diagram files of the repository, for the PDF build
 "build/linux/record_performance.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
 "astrometricslib/models/test/test_astropy_fields.py" = ["suspicious-subprocess-import", "subprocess-without-shell-equals-true"] # runs a fresh Python to check that importing astrometricslib does not import specutils

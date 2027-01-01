@@ -117,7 +117,9 @@ export const useSourceMerging = (
   // patch around a target fills the screen. A complete catalog is used at every view.
   const deepLayerOn = showStars && (deepCatalogStatus?.complete === true || currentFOV <= PARTIAL_DEEP_CATALOG_MAX_FOV_DEG);
   const { onlineSources: deepStarSources } = useOnlineCatalogSources(
-    raValue, decValue, queryRadius,
+    // No minimum radius: in the Milky Way a circle much wider than the view holds more stars than
+    // one answer gives, and the faintest ones in the view would be the ones left out.
+    raValue, decValue, currentFOV * 1.5,
     deepStarDrivers,
     deepLayerOn,
     // A local lookup, so only a short wait to skip the steps of one gesture, not the 300 ms a remote query needs.

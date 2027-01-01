@@ -87,9 +87,10 @@ describe('useSourceMerging without the deep-star catalog', () => {
       });
 
       const asked = mockedCallBackend.mock.calls
-        .map((call) => call[1] as unknown as { catalog_drivers: string[]; magnitude_max?: number })
+        .map((call) => call[1] as unknown as { catalog_drivers: string[]; magnitude_max?: number; radius_deg: number })
         .filter((params) => params.catalog_drivers.includes('deep_stars'));
       expect(asked.map((params) => params.magnitude_max)).toEqual([magnitude]);
+      expect(asked[0].radius_deg).toBeCloseTo(1.5 * fovDegrees);
     },
   );
 });

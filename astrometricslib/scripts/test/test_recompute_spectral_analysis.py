@@ -12,11 +12,13 @@ never touch a catalog database.
 
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pytest
 
+from astrometricslib import Astrometrics
 from astrometricslib.api.test.star_library_support import make_catalog, measured_star, save_stars
 from astrometricslib.models.spectrum_records import ExtinctionCorrectionRecord
 from astrometricslib.models.stellar_source import StellarObject
@@ -33,11 +35,24 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_extinctio
     apply_extinction_correction,
     extinction_correction_factor,
 )
+from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction import (
+    EquipmentSetup,
+    ShapeFit,
+)
+from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction_store import (
+    ACCEPTED,
+    store_for_catalog_access,
+)
+from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_rebuild import (
+    setup_fingerprint,
+    setup_key_for,
+)
 from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response import (
     apply_instrument_response,
     load_instrument_response,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import (
+    load_line_spread_profile,
     resolve_resolution_element_angstrom,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point import (
@@ -648,3 +663,47 @@ def test_the_extraction_errors_are_written_and_read_back(
 
     stored = reread.spectra[0].data.meta[EXTRA_ARRAYS_KEY]["RAW_FLUX_ERR"]
     np.testing.assert_allclose(stored, extraction_errors)
+
+
+def test_recompute_uses_the_librarys_correction_and_line_limits(
+    tmp_path: Path, make_light_curve: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A recomputed spectrum gets the response and limits a run would use."""
+    catalog = make_catalog(tmp_path, ["M 27"])
+    spectrum = _stored_star(TARGET_AIRMASS).spectra[0]
+    star = measured_star(
+        make_light_curve, "S1", 299.9, 22.7, target_ids=("M 27",), points=0, spectra=[spectrum]
+    )
+    save_stars(catalog, [star])
+    access = catalog._catalog_access
+    # The library's own target records, with the stack the spectrum came from.
+    library = SimpleNamespace(
+        config=access.config, _catalog_access=access, targets=Astrometrics(access.config).targets
+    )
+    monkeypatch.setattr(recompute_module, "Astrometrics", lambda: library)
+    camera = CAMERA_NAME
+    monkeypatch.setattr(access.config, "get_primary_camera_name", lambda: camera)
+    # The library's own correction and line limits for the setup.
+    store = store_for_catalog_access(access)
+    setup = EquipmentSetup(camera, "Star Analyzer 200", None)
+    setup_key = setup_key_for(setup)
+    grid = np.arange(4200.0, 8004.0, 4.0)
+    version = store.save_attempt(
+        setup_key,
+        status=ACCEPTED,
+        fingerprint=setup_fingerprint(
+            setup, load_instrument_response(camera), load_line_spread_profile(camera)
+        ),
+        typed_spectrum_count=60,
+        shape=ShapeFit(grid, np.zeros(grid.size), tuple(f"s{n}" for n in range(30)), 2),
+        code_version="test",
+        detail={},
+    )
+    limits_version = store.save_detection_limits(
+        setup_key, ACCEPTED, {"detected_significance": 2.0, "possible_significance": 1.5}
+    )
+
+    assert recompute_module.run_recompute(["--apply"]) == 0
+
+    record = access.get_by_ids("stellar_catalog", ["S1"])[0].spectra[0].calibration.instrument_response
+    assert (record.version, record.detection_limits_version) == (version, limits_version)

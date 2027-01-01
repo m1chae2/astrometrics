@@ -465,8 +465,8 @@ def derive_instrument_response(
     compared. Blurring it to the wrong width would leave a mismatch around
     every line, and the fit would wrongly treat that as part of the
     instrument's response. The line spread of a slitless grating spectrum
-    grows with wavelength (about 42 A at 4200 A to 148 A at 6563 A for the
-    ASI533 setup), so the reference is blurred with the camera's stored
+    is stored for each wavelength (42 A at 4200 A and 46 A from 4400 A up
+    for the ASI533 setup), so the reference is blurred with the camera's stored
     line-spread profile when one exists, the same profile the classifier
     uses. A single width is used only when the camera has no profile. On a
     synthetic Vega observed through the stored profile, a single 45 A width

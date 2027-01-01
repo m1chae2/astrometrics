@@ -25,11 +25,15 @@ Nothing here runs at start-up: it runs inside a spectroscopy job only.
 import hashlib
 import json
 import logging
+import sqlite3
 from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 
+from astrometricslib.foundation.errors import ProcessingError, StorageError
+from astrometricslib.models.target import Stack
+from astrometricslib.pipelines.shared.analysis_configuration import stack_equipment
 from astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_extinction import (
     extinction_correction_factor,
 )
@@ -48,6 +52,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction_
     REJECTED,
     EquipmentCorrectionStore,
     StoredShape,
+    store_for_catalog_access,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response import (
     InstrumentResponse,
@@ -75,6 +80,10 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+# What reading or building a library's correction can raise. It never stops a
+# spectroscopy run: the stored response stays in use and the run goes on.
+EQUIPMENT_ERRORS = (OSError, sqlite3.Error, StorageError, ProcessingError, ValueError, KeyError, TypeError)
 
 # Written into every stored build, so a later reader knows which algorithm
 # made it. Change it when `build_shape` or the star choice changes.
@@ -445,6 +454,7 @@ def prepare_equipment_response(
     setup: EquipmentSetup,
     json_response: InstrumentResponse | None,
     profile: ResolutionProfile | None,
+    may_rebuild: bool = True,
 ) -> EquipmentResponseChoice:
     """Choose the response a job uses, rebuilding the shape when due.
 
@@ -463,6 +473,9 @@ def prepare_equipment_response(
         The stored JSON response, the fallback.
     profile : `ResolutionProfile` or `None`
         The instrument's line spread.
+    may_rebuild : `bool`, optional
+        Measure the correction and the limits again when due, which writes to
+        the library. `False` only reads what is stored.
 
     Returns
     -------
@@ -487,7 +500,13 @@ def prepare_equipment_response(
     limits_reason = reason
     if limits_reason is None and not store.detection_limit_history(setup_key):
         limits_reason = "the setup has no detection limits yet"
-    if reason is not None or limits_reason is not None:
+    if not may_rebuild and (reason is not None or limits_reason is not None):
+        notices.append((
+            "warning",
+            f"The equipment correction is due to be measured again ({reason or limits_reason}); "
+            "nothing was written, so the stored one is used.",
+        ))
+    elif reason is not None or limits_reason is not None:
         spectra = store.typed_spectra(setup)
         if reason is not None:
             _rebuild_shape(
@@ -516,3 +535,69 @@ def prepare_equipment_response(
     current = store.current_shape(setup_key)
     response = _library_response(setup, current, json_response) if current is not None else json_response
     return EquipmentResponseChoice(response, setup_key, notices, limits, rejections)
+
+
+def equipment_setup_for(camera_name: str, stack: Stack | None) -> EquipmentSetup:
+    """Name the equipment a stack was made with.
+
+    Parameters
+    ----------
+    camera_name : `str`
+        The camera the stack is analyzed with.
+    stack : `Stack` or `None`
+        The target's record of the stack, or `None` when it has none.
+
+    Returns
+    -------
+    setup : `EquipmentSetup`
+        The camera, the grating and the focal length.
+    """
+    equipment = None if stack is None else stack_equipment(stack)
+    return EquipmentSetup(
+        camera_name=camera_name,
+        grating="" if stack is None else str(stack.filter or ""),
+        focal_length_mm=None if equipment is None else equipment.focal_length_mm,
+    )
+
+
+def choose_equipment_response(
+    catalog_access: Any,
+    setup: EquipmentSetup,
+    json_response: InstrumentResponse | None,
+    profile: ResolutionProfile | None,
+    may_rebuild: bool = True,
+) -> EquipmentResponseChoice | None:
+    """Give the response and line limits a library holds for one setup.
+
+    A pipeline run and the recompute script both choose through this, so they
+    analyze a spectrum with the same response and limits.
+
+    Parameters
+    ----------
+    catalog_access : `Any`
+        The library access.
+    setup : `EquipmentSetup`
+        The camera, grating and focal length.
+    json_response : `InstrumentResponse` or `None`
+        The response stored with the program, used until the library has its
+        own.
+    profile : `ResolutionProfile` or `None`
+        The camera's blur.
+    may_rebuild : `bool`, optional
+        Measure them again when due, which writes to the library.
+
+    Returns
+    -------
+    choice : `EquipmentResponseChoice` or `None`
+        `None`, with a warning logged, when the library's correction could not
+        be read or built.
+    """
+    try:
+        return prepare_equipment_response(
+            store_for_catalog_access(catalog_access), setup, json_response, profile, may_rebuild
+        )
+    except EQUIPMENT_ERRORS:
+        logger.warning(
+            "The equipment correction could not be chosen; the stored response is used.", exc_info=True
+        )
+        return None

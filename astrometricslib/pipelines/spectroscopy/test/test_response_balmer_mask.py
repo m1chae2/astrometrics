@@ -136,9 +136,9 @@ def test_the_skipped_band_is_one_and_a_half_line_spreads_wide() -> None:
         )
     )
 
-    assert half_widths[6563.0] == pytest.approx(1.5 * 148.0)
-    assert half_widths[4861.0] == pytest.approx(1.5 * 102.0)
-    # In the blue, 1.5 line spreads is only 63-66 A, so the 60 A floor holds.
+    assert half_widths[6563.0] == pytest.approx(1.5 * 46.0)
+    assert half_widths[4861.0] == pytest.approx(1.5 * 46.0)
+    # In the blue, 1.5 line spreads is close to the 60 A floor, which holds.
     assert half_widths[4340.0] >= 60.0
 
 

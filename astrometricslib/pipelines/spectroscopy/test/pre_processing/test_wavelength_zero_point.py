@@ -30,7 +30,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.assess_input_quality 
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import (
     ResolutionProfile,
-    load_line_spread_profile,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point import (
     AGREEMENT_MINIMUM_P_VALUE,
@@ -616,12 +615,13 @@ def blurred_h_alpha(seed: int, blur_angstrom: float, cubic_term: float) -> tuple
 def test_the_run_s_own_blur_removes_the_bias_of_the_camera_profile_width() -> None:
     """A dip fitted too wide reads too far red; at the true blur it does not.
 
-    The stored profile gives 148 A at H-alpha. The run's blur is 30 A. On a
-    continuum with a cubic tilt, the wide fit's side bands reach far and the
-    centre comes out several Angstroms too high. The matched fit stays on zero.
+    The fit uses a blur of 148 A, the stored value until 2027-01-01, and the
+    run's blur is 30 A. On a continuum with a cubic tilt, the wide fit's side
+    bands reach far and the centre comes out several Angstroms too high. The
+    matched fit stays on zero.
     """
     line = next(entry for entry in ZERO_POINT_LINES if entry.name == "H-alpha")
-    stored_width = float(load_line_spread_profile("ZWO ASI 533MM Pro").at(np.array([H_ALPHA]))[0])
+    stored_width = 148.0
     wide, matched = [], []
     for seed in range(20):
         wavelengths, intensity = blurred_h_alpha(seed, 30.0, 0.08)

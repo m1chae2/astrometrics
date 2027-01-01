@@ -706,7 +706,7 @@ def reported_spectral_type(classification: dict[str, object], has_emission: bool
     """Name the type the pipeline reports for a classified spectrum.
 
     The Star Analyser 200 on the Apertura 75Q gives about 11 Angstroms per
-    pixel with a line spread of 42 to 148 Angstroms, too coarse to measure a
+    pixel with a line spread of about 46 Angstroms, too coarse to measure a
     subtype, and luminosity class is not measured. So the type is the class
     letter of the best reference (O, B, A, F, G, K or M). The subtype number is
     added only when the best reference stands clear of the second best:

@@ -60,6 +60,7 @@ same results.
 import argparse
 import logging
 import sys
+from collections.abc import Callable
 
 import numpy as np
 
@@ -75,6 +76,7 @@ from astrometricslib.models.stellar_spectrum import (
     build_stellar_spectrum,
 )
 from astrometricslib.models.wavelength_scale import WavelengthZeroPointRecord
+from astrometricslib.pipelines.shared.analysis_configuration import configured_camera_name, stack_equipment
 from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_quality import (
     output_quality_checkpoint,
 )
@@ -88,6 +90,11 @@ from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record impo
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_extinction import (
     apply_extinction_correction,
+)
+from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_rebuild import (
+    choose_equipment_response,
+    equipment_setup_for,
+    setup_key_for,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response import (
     InstrumentResponse,
@@ -113,6 +120,7 @@ from astrometricslib.pipelines.spectroscopy.processing.assess_processing_quality
 from astrometricslib.pipelines.spectroscopy.processing.detection_label_limits import (
     build_detection_label_limits,
 )
+from astrometricslib.pipelines.spectroscopy.processing.ripple_significance import DetectionLimits
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
 
 logger = logging.getLogger(__name__)
@@ -301,6 +309,7 @@ def recompute_spectrum(
     minimum_wavelength_angstrom: float,
     maximum_wavelength_angstrom: float,
     resolution_profile: ResolutionProfile | None = None,
+    detection_limits: DetectionLimits | None = None,
 ) -> StellarSpectrum:
     """Repair and re-analyze one stored spectrum.
 
@@ -325,6 +334,9 @@ def recompute_spectrum(
     resolution_profile : `ResolutionProfile`, optional
         How the camera's blur changes with wavelength (see
         `load_line_spread_profile`), or `None` when none is stored.
+    detection_limits : `DetectionLimits`, optional
+        The significances a line needs to count as detected or possible. The
+        standard limits apply without it.
 
     Returns
     -------
@@ -460,6 +472,7 @@ def recompute_spectrum(
             else None
         ),
         resolution_profile=resolution_profile,
+        detection_limits=detection_limits,
         possible_neighbor_contamination=spectrum.extraction.possible_neighbor_contamination,
         extinction_correction=extinction_record,
         intensity_errors=intensity_errors,
@@ -537,6 +550,8 @@ def recompute_spectrum(
                 standard_star=None if response is None else response.reference_type,
                 reference_source=None if response is None else response.source,
                 reference_airmass=None if response is None else response.reference_airmass,
+                version=None if response is None else response.version,
+                detection_limits_version=None if detection_limits is None else detection_limits.version,
             ),
         }
     )
@@ -584,6 +599,8 @@ def recompute_star(
     minimum_wavelength_angstrom: float,
     maximum_wavelength_angstrom: float,
     resolution_profile: ResolutionProfile | None = None,
+    equipment: Callable[[StellarSpectrum], tuple[InstrumentResponse | None, DetectionLimits | None]]
+    | None = None,
 ) -> bool:
     """Re-analyze every stored spectrum of a star, in place.
 
@@ -600,6 +617,10 @@ def recompute_star(
         The wavelength limits of the camera, in Angstroms.
     resolution_profile : `ResolutionProfile`, optional
         How the camera's blur changes with wavelength.
+    equipment : `~collections.abc.Callable`, optional
+        Gives the response and line limits of one spectrum's setup, as a
+        pipeline run would choose them. Without it, ``instrument_response``
+        and the standard limits are used.
 
     Returns
     -------
@@ -608,17 +629,22 @@ def recompute_star(
     """
     if not star.spectra:
         return False
-    star.spectra = [
-        recompute_spectrum(
-            star,
-            spectrum,
-            instrument_response,
-            minimum_wavelength_angstrom,
-            maximum_wavelength_angstrom,
-            resolution_profile,
+    chosen = equipment or (lambda _spectrum: (instrument_response, None))
+    recomputed = []
+    for spectrum in star.spectra:
+        response, limits = chosen(spectrum)
+        recomputed.append(
+            recompute_spectrum(
+                star,
+                spectrum,
+                response,
+                minimum_wavelength_angstrom,
+                maximum_wavelength_angstrom,
+                resolution_profile,
+                limits,
+            )
         )
-        for spectrum in star.spectra
-    ]
+    star.spectra = recomputed
     return True
 
 
@@ -648,6 +674,82 @@ def _build_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _equipment_chooser(
+    astrometrics: Astrometrics,
+    camera_name: str,
+    json_response: InstrumentResponse | None,
+    may_rebuild: bool,
+) -> Callable[[StellarSpectrum], tuple[InstrumentResponse | None, DetectionLimits | None]]:
+    """Choose each spectrum's response and line limits as a pipeline run does.
+
+    Parameters
+    ----------
+    astrometrics : `Astrometrics`
+        The library.
+    camera_name : `str`
+        The camera to use when a stack names none.
+    json_response : `InstrumentResponse` or `None`
+        The response stored with the program for that camera.
+    may_rebuild : `bool`
+        Measure the library's correction again when due, which writes to the
+        library.
+
+    Returns
+    -------
+    equipment : `~collections.abc.Callable`
+        Gives the response and limits of one spectrum.
+    """
+    chosen: dict[str, tuple[InstrumentResponse | None, DetectionLimits | None]] = {}
+
+    def equipment(spectrum: StellarSpectrum) -> tuple[InstrumentResponse | None, DetectionLimits | None]:
+        """Give the response and limits of one spectrum's setup.
+
+        Returns
+        -------
+        response, limits : `tuple`
+            The stored response and the standard limits when the library has
+            none.
+        """
+        target = astrometrics.targets.get(spectrum.target_id)
+        stacks = [] if target is None else target.stacks
+        same_filter = [entry for entry in stacks if str(entry.filter) == str(spectrum.filter)]
+        # The stack of the same setup, or any of the same filter when the
+        # spectrum's setup is no longer recorded.
+        stack = next(
+            (entry for entry in same_filter if entry.configuration_id == spectrum.configuration_id),
+            same_filter[0] if same_filter else None,
+        )
+        if stack is None:
+            # No record of the equipment: only the stored response applies.
+            return json_response, None
+        recorded = stack_equipment(stack, astrometrics.config)
+        camera = (
+            configured_camera_name(recorded.camera, astrometrics.config) if recorded is not None else None
+        ) or camera_name
+        if not camera:
+            return json_response, None
+        setup = equipment_setup_for(camera, stack)
+        key = setup_key_for(setup)
+        if key not in chosen:
+            stored = json_response if camera == camera_name else load_instrument_response(camera)
+            choice = choose_equipment_response(
+                astrometrics._catalog_access,
+                setup,
+                stored,
+                load_line_spread_profile(camera),
+                may_rebuild,
+            )
+            if choice is None:
+                chosen[key] = (stored, None)
+            else:
+                for level, text in choice.notices:
+                    print(f"  {level}: {text}")
+                chosen[key] = (choice.response, choice.detection_limits)
+        return chosen[key]
+
+    return equipment
+
+
 def run_recompute(argv: list[str] | None = None) -> int:
     """Report or apply the recomputation for every star with a spectrum.
 
@@ -670,7 +772,7 @@ def run_recompute(argv: list[str] | None = None) -> int:
     camera_config = astrometrics.config.get_camera_config(camera_name)
     minimum_wavelength_angstrom = float(camera_config.get("sensor_min_wavelength", 300.0)) * 10.0
     maximum_wavelength_angstrom = float(camera_config.get("sensor_max_wavelength", 1000.0)) * 10.0
-    instrument_response = load_instrument_response(camera_name)
+    json_response = load_instrument_response(camera_name)
     resolution_profile = load_line_spread_profile(camera_name)
 
     star_ids = [
@@ -686,6 +788,19 @@ def run_recompute(argv: list[str] | None = None) -> int:
         return 0
 
     stars = astrometrics._catalog_access.get_by_ids("stellar_catalog", star_ids)
+    backup_path = None
+    if arguments.apply:
+        # Before anything is written: choosing the equipment correction may
+        # measure it again, which writes to the library.
+        backup_path = backup_catalog_database(astrometrics.config)
+        if backup_path is None:
+            print(
+                "\nCould not create a safety backup of the catalog database; "
+                "aborting without writing anything."
+            )
+            return 1
+        print(f"Backed up the catalog database to {backup_path}.")
+    equipment = _equipment_chooser(astrometrics, camera_name, json_response, may_rebuild=arguments.apply)
     print(
         f"{len(stars)} star(s) with spectra, camera {camera_name} "
         f"({minimum_wavelength_angstrom:.0f}-{maximum_wavelength_angstrom:.0f} A):"
@@ -698,10 +813,11 @@ def run_recompute(argv: list[str] | None = None) -> int:
         ) or ""
         if not recompute_star(
             star,
-            instrument_response,
+            json_response,
             minimum_wavelength_angstrom,
             maximum_wavelength_angstrom,
             resolution_profile,
+            equipment,
         ):
             continue
         changed_stars.append(star)
@@ -724,13 +840,6 @@ def run_recompute(argv: list[str] | None = None) -> int:
         print("\nDry run: nothing was written. Re-run with --apply to save these results.")
         return 0
 
-    backup_path = backup_catalog_database(astrometrics.config)
-    if backup_path is None:
-        print(
-            "\nCould not create a safety backup of the catalog database; aborting without writing anything."
-        )
-        return 1
-    print(f"\nBacked up the catalog database to {backup_path}.")
     # The library keeps one spectrum for each star and stack. Each new record
     # names the target, setup and filter of its stack, so it is saved back to
     # the same stack row.

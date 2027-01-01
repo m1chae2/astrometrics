@@ -307,24 +307,31 @@ def test_the_pipelines_refraction_correction_undoes_the_air_in_the_frames(truth:
 # Findings: what the pipeline's own width of a line gives on noise-free input.
 # The check stays as it is; a fix turns the expected failure into a failure,
 # and the mark then comes off.
-_WINDOW_FINDING = "finding: the window of 1.5 stored line spreads cuts the line, 12.4 A for 14.5"
-_BAND_FINDING = "finding: the oxygen B band lies in the red continuum band, 27.9 A for 14.5"
-_EMISSION_FINDING = "finding: the oxygen B band lies in the red continuum band, -14.6 A for -30"
+_WINDOW_FINDING = "finding: the window of 1.5 stored line spreads cuts the made line, {} A for 14.5"
 
 
 @pytest.mark.parametrize(
     ("role", "line", "column"),
     [
-        ("a_star", "H-beta", "hbeta_ew"),
         pytest.param(
-            "a_star", "H-gamma", "hgamma_ew", marks=pytest.mark.xfail(strict=True, reason=_WINDOW_FINDING)
+            "a_star",
+            "H-beta",
+            "hbeta_ew",
+            marks=pytest.mark.xfail(strict=True, reason=_WINDOW_FINDING.format(11.9)),
         ),
         pytest.param(
-            "a_star", "H-alpha", "halpha_ew", marks=pytest.mark.xfail(strict=True, reason=_BAND_FINDING)
+            "a_star",
+            "H-gamma",
+            "hgamma_ew",
+            marks=pytest.mark.xfail(strict=True, reason=_WINDOW_FINDING.format(12.4)),
         ),
         pytest.param(
-            "emission", "H-alpha", "halpha_ew", marks=pytest.mark.xfail(strict=True, reason=_EMISSION_FINDING)
+            "a_star",
+            "H-alpha",
+            "halpha_ew",
+            marks=pytest.mark.xfail(strict=True, reason=_WINDOW_FINDING.format(4.1)),
         ),
+        ("emission", "H-alpha", "halpha_ew"),
     ],
 )
 def test_the_pipelines_width_of_a_noise_free_line(truth: Table, role: str, line: str, column: str) -> None:

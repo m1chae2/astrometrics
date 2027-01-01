@@ -46,7 +46,7 @@ Known limits (measured 2026-12-21 on 15 spectral stacks):
 * A crowded place. The strips are the emptiest places of the image, and a star
   elsewhere has more unseen trails under it (M 57: errors 1.2 times too small).
 * The width of a resolution element is an open question: the trail's width
-  gives about 29 Angstroms, the stored line spread 44 to 148. A
+  gives about 29 Angstroms, the stored line spread 46. A
   signal-to-noise per element depends on which one is used.
 """
 

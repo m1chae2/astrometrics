@@ -187,7 +187,7 @@ def test_one_pixel_without_a_sky_ring_has_the_variance_lean_proved() -> None:
     ).read_text(encoding="utf-8")
     proved = re.search(r"def pixelVariance.*?:=\s*\n\s*(.+?)\n", lean, re.DOTALL)
     assert proved is not None
-    assert proved[1] == "(electrons + readNoise * readNoise + twinkling * twinkling) / (gain * gain)"
+    assert proved[1] == "(electrons + readNoise * readNoise + scintillation * scintillation) / (gain * gain)"
 
     electrons, read_noise, gain = 5000.0, 3.8, 0.8
     noise = DetectorNoise(gain, read_noise, False, False)

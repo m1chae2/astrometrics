@@ -87,10 +87,10 @@ Each star carries checks on the frame and after each major step, such as brightn
 
 ## How accurate it is
 
-A test with made-up stars, whose spectra are known exactly, shows how far to trust the results:
+Two comparisons show how far to trust the results: one with made-up stars, whose spectra are known exactly, and one with 400 real stars, whose types are published.
 
-- **Error bars.** They match the real scatter to within about 10%. In the blue part of bright stars they can be up to 30% too small, so a very faint line there needs a second look.
-- **Spectral class.** The class of a faint star can be off by one neighboring class. An A star may appear as B.
+- **Error bars (made-up stars).** They match the real scatter to within about 10%. In the blue part of bright stars they can be up to 30% too small, so a very faint line there needs a second look.
+- **Spectral class (real stars).** The class letter was right for about half of the stars and one letter off for a third. For one star in eight it was further off. Clean spectra do better: above a signal-to-noise ratio of 100, nearly all were within one letter. Hot B stars often appear cooler than they are, and G stars often appear as K.
 
 ## Summary
 

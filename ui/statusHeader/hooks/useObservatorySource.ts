@@ -26,6 +26,8 @@ export interface ObservatorySourceControl {
     state: ObservatorySourceState | null;
     /** True while the backend restarts to switch the source. */
     switching: boolean;
+    /** The source the backend is restarting on, or null. */
+    switchingTo: ObservatorySource | null;
     /** The text of the last failed switch, or null. */
     error: string | null;
     /** Saves the source, waits for the backend to restart, then reloads the page. */
@@ -40,12 +42,12 @@ export interface ObservatorySourceControl {
  */
 export function useObservatorySource(active = true): ObservatorySourceControl {
     const state = useObservatorySourceQuery(active) ?? null;
-    const [switching, setSwitching] = useState(false);
+    const [switchingTo, setSwitchingTo] = useState<ObservatorySource | null>(null);
     const [error, setError] = useState<string | null>(null);
 
     const switchSource = useCallback(async (source: ObservatorySource) => {
         setError(null);
-        setSwitching(true);
+        setSwitchingTo(source);
         // The backend is about to go away. Calls that fail while it restarts are expected, not errors.
         setBackendRestarting(true);
         try {
@@ -54,7 +56,7 @@ export function useObservatorySource(active = true): ObservatorySourceControl {
             if (!back) {
                 setBackendRestarting(false);
                 setError('The backend did not come back in time. Check the backend log.');
-                setSwitching(false);
+                setSwitchingTo(null);
                 return;
             }
             // Everything on screen came from the other library, so start the page again.
@@ -62,9 +64,9 @@ export function useObservatorySource(active = true): ObservatorySourceControl {
         } catch (failure) {
             setBackendRestarting(false);
             setError(failure instanceof Error ? failure.message : String(failure));
-            setSwitching(false);
+            setSwitchingTo(null);
         }
     }, []);
 
-    return { state, switching, error, switchSource };
+    return { state, switching: switchingTo !== null, switchingTo, error, switchSource };
 }

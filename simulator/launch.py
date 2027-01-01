@@ -71,6 +71,7 @@ from functools import partial
 from pathlib import Path
 
 import filelock
+import psutil
 
 from astrometricslib.drivers import OFFLINE_VARIABLE
 from backend.public_interface import AstrometricsApp
@@ -115,7 +116,9 @@ from simulator.source_choice import (
     REAL_STATE_HOME_VARIABLE,
     RESTART_EXIT_CODE,
     SIMULATED,
+    SourceChoice,
     read_choice,
+    write_choice,
 )
 from simulator.steps import run_step, stop_leftover_processes
 
@@ -160,6 +163,9 @@ GUARD_FAILURE_LIMIT = 3
 GUARD_INTERVAL_SECONDS = 5.0
 #: Seconds the backend gets to end after SIGTERM before it is killed.
 BACKEND_STOP_SECONDS = 30.0
+#: Seconds a launcher in WSL waits for the one before it to finish cleaning up.
+#: Windows sees that one end sooner, so the app may be started again meanwhile.
+HAND_BACK_LOCK_WAIT_SECONDS = 60.0
 #: Seconds between looks at the backend child.
 POLL_SECONDS = 0.25
 #: Seconds the backend may take to answer ``/api/ready`` before the operator
@@ -669,8 +675,11 @@ def world_environment(base: dict[str, str], world: World, environ: dict[str, str
     child[LAUNCHER_VARIABLE] = "1"
     # Backstop: the library itself refuses online lookups and downloads.
     child[OFFLINE_VARIABLE] = "1"
-    child[MISSING_PROGRAMS_VARIABLE] = ",".join(missing_programs())
-    child[LAUNCH_NOTES_VARIABLE] = "\n".join([*launch_notes(), *world.notes])
+    # On Windows the simulator's programs are in WSL. Reported missing here,
+    # they would lock the settings page and the way back to the real telescope.
+    here = sys.platform != "win32"
+    child[MISSING_PROGRAMS_VARIABLE] = ",".join(missing_programs() if here else [])
+    child[LAUNCH_NOTES_VARIABLE] = "\n".join([*(launch_notes() if here else []), *world.notes])
     return child
 
 
@@ -839,6 +848,14 @@ class Launcher:
         forecast. Only the app's own start sets it.
     forecast_lookup : `~collections.abc.Callable`, optional
         ``forecast_lookup()`` gives the addresses of the forecast's host.
+    hand_back : `bool`, optional
+        Run only the simulator, for a launcher on Windows that starts this
+        one in WSL. When the user chooses the real telescope, `run` ends with
+        `RESTART_EXIT_CODE` and leaves the real backend to that launcher.
+    no_telescope_reason : `str`, optional
+        Run one session with no telescope and give this text as the reason
+        the simulator failed. The Windows launcher uses it when the simulator
+        cannot start in WSL.
     """
 
     def __init__(
@@ -856,6 +873,8 @@ class Launcher:
         guard_interval: float = GUARD_INTERVAL_SECONDS,
         allow_cloud_forecast: bool = False,
         forecast_lookup: Callable[[], set[str]] = forecast_addresses,
+        hand_back: bool = False,
+        no_telescope_reason: str | None = None,
     ) -> None:
         """Keep the settings; nothing starts yet."""
         self.environ = dict(os.environ if environ is None else environ)
@@ -865,7 +884,9 @@ class Launcher:
         self.environ["ASTROMETRICS_PORT"] = str(self.port)
         self.stop_requested = threading.Event()
         self.backend_command = backend_command or [sys.executable, "-u", "-m", "backend.main_backend"]
-        if world_builder is build_world:
+        self.hand_back = hand_back
+        self.no_telescope_reason = no_telescope_reason
+        if no_telescope_reason is None and world_builder is build_world:
             world_builder = partial(
                 build_world,
                 controller_settings=controller_settings,
@@ -898,10 +919,19 @@ class Launcher:
         status : `int`
             The backend's exit code; 0 after a requested stop;
             `LOCKED_EXIT_CODE` when another launcher holds the world;
-            `GUARD_EXIT_CODE` when the connection guard ended the session.
+            `GUARD_EXIT_CODE` when the connection guard ended the session;
+            `RESTART_EXIT_CODE` when another launcher has to go on (see
+            `hand_back` and `no_telescope_reason`).
         """
+        if self.no_telescope_reason is not None:
+            return self._run_simulated()
+        if self.hand_back:
+            write_choice(SourceChoice(SIMULATED), self.environ)
         while True:
             choice = read_choice(self.environ).source
+            if self.hand_back and choice == REAL:
+                logger.info("The real telescope was chosen; handing back to the launcher on Windows.")
+                return RESTART_EXIT_CODE
             self.sessions.append(choice)
             logger.info("Observatory source: %s.", choice)
             status = self._run_real() if choice == REAL else self._run_simulated()
@@ -944,6 +974,10 @@ class Launcher:
             The backend's exit code, or `LOCKED_EXIT_CODE`.
         """
         world_lock = acquire_world_lock(self.root)
+        deadline = time.monotonic() + (HAND_BACK_LOCK_WAIT_SECONDS if self.hand_back else 0.0)
+        while world_lock is None and time.monotonic() < deadline and not self.stop_requested.is_set():
+            time.sleep(POLL_SECONDS)
+            world_lock = acquire_world_lock(self.root)
         if world_lock is None:
             logger.error(
                 "Another launcher holds the simulator folder %s (its process number is in %s). "
@@ -955,7 +989,10 @@ class Launcher:
         world: World | None = None
         try:
             stop_leftover_processes(self.root)
-            world = self.world_builder(self.root, self.environ)
+            if self.no_telescope_reason is None:
+                world = self.world_builder(self.root, self.environ)
+            else:
+                world = _offline_world(self.root, self.no_telescope_reason)
             if world.source == NO_TELESCOPE:
                 logger.error("SIMULATOR FAILED (%s); the backend runs in the offline world.", world.error)
             if self.stop_requested.is_set():
@@ -1086,6 +1123,11 @@ class Launcher:
         """
         if child.poll() is not None:
             return
+        if sys.platform == "win32":
+            # A virtual environment's Python there starts a second process.
+            for process in psutil.Process(child.pid).children(recursive=True):
+                with contextlib.suppress(psutil.Error):
+                    process.terminate()
         child.terminate()
         try:
             child.wait(timeout=BACKEND_STOP_SECONDS)
@@ -1213,12 +1255,27 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Let the simulated sky's backend ask Open-Meteo for the cloud forecast.",
     )
+    parser.add_argument(
+        "--hand-back",
+        action="store_true",
+        help="Run only the simulator; end with code 75 when the real telescope is chosen.",
+    )
+    parser.add_argument(
+        "--no-telescope-because",
+        metavar="REASON",
+        default=None,
+        help="Run one session with no telescope, because the simulator failed for this reason.",
+    )
     arguments = parser.parse_args(argv)
     logging.basicConfig(  # ruff: ignore[banned-api]
         level=logging.INFO, format="%(asctime)s [launcher] %(levelname)s %(message)s"
     )
     launcher = Launcher(
-        root=arguments.root, port=arguments.port, allow_cloud_forecast=arguments.cloud_forecast
+        root=arguments.root,
+        port=arguments.port,
+        allow_cloud_forecast=arguments.cloud_forecast,
+        hand_back=arguments.hand_back,
+        no_telescope_reason=arguments.no_telescope_because,
     )
     install_signal_handlers(launcher)
     return launcher.run()

@@ -343,6 +343,8 @@ api_key = ""
 # program that removes the sky's brightness gradient. When set, each finished
 # stack's preview picture is flattened with GraXpert before Siril stretches it.
 # Leave blank to skip that step. The stack file is never changed either way.
+# On Windows a blank setting is filled in with the GraXpert that Siril uses;
+# write "off" to skip the step there.
 # Example: /opt/GraXpert-linux/GraXpert
 graxpert_executable = ""
 

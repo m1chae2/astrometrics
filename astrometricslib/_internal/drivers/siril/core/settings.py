@@ -225,6 +225,27 @@ def write_setting(lines: list[str], section: str, key: str, value: str) -> list[
     return new_lines
 
 
+def read_tool_path(siril_executable: str, key: str) -> str | None:
+    r"""Read where the user's own Siril finds one of its outside tools.
+
+    Parameters
+    ----------
+    siril_executable : `str`
+        The ``siril_executable`` setting.
+    key : `str`
+        ``"starnet_exe"`` or ``"graxpert_path"``.
+
+    Returns
+    -------
+    path : `str` or `None`
+        The program's path, or `None` when Siril has none. Siril writes each
+        backslash of a Windows path twice, and here it is one.
+    """
+    user_file = find_user_settings_file(user_settings_folder(siril_executable))
+    value = read_setting(_read_lines(user_file), "core", key) if user_file else None
+    return value.strip().replace("\\\\", "\\") or None if value else None
+
+
 def _read_lines(path: str) -> list[str]:
     """Read a text file as lines without line ends.
 

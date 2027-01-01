@@ -5,9 +5,9 @@
 .DESCRIPTION
     Installs uv (the Python package manager) if it is missing, installs Python 3.15 with it,
     creates `.venv-win` (not `.venv`, which the Ubuntu/WSL side of this checkout may already use),
-    installs the project into it with the package versions pinned in uv.lock, builds the compiled spectrum fit (needs the Visual Studio C++ Build Tools), seeds the local config file, sets up Siril and GraXpert
-    (the stacking and gradient-removal programs, each downloaded from its own project and checked
-    against a pinned checksum), downloads Siril's Gaia astrometry catalog (about 1.5 GB, checked the
+    installs the project into it with the package versions pinned in uv.lock, builds the compiled spectrum fit and PyIndi, the telescope connection (both need the Visual Studio C++ Build Tools), seeds the local config file, sets up Siril and GraXpert
+    (the stacking and gradient-removal programs: those on the computer are used, and a missing one is
+    downloaded from its own project and checked against a pinned checksum), downloads Siril's Gaia astrometry catalog (about 1.5 GB, checked the
     same way), downloads the offline star catalogs (Skiff MK types, IAU star names and the AAVSO variable star index, about 1.1 GB), runs `npm ci` (the Node packages in package-lock.json), and builds the UI MCP server in ui\mcp.
     At the end it warns when Windows long paths are turned off, and says how to turn them on.
     No Python install is needed beforehand. Run it from anywhere:
@@ -29,6 +29,12 @@ $PythonVersion = "3.15"
 $UvLine = Get-Content (Join-Path $ProjectRoot ".tool-versions") | Where-Object { $_ -match '^uv\s+(\S+)' } | Select-Object -First 1
 if (-not $UvLine) { throw "No uv version in .tool-versions." }
 $UvVersion = ($UvLine -split '\s+')[1]
+
+# 0. Node.js, which this script does not install. It is checked before the large downloads.
+if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+    Write-Host "Node.js / npm not found. Install it with: winget install OpenJS.NodeJS.LTS" -ForegroundColor Red
+    exit 1
+}
 
 # 1. Find uv, or install it with uv's own installer into %USERPROFILE%\.local\bin.
 $Uv = (Get-Command uv -ErrorAction SilentlyContinue).Source
@@ -88,6 +94,13 @@ if ($LASTEXITCODE -ne 0) {
     throw "Building the compiled spectrum fit failed."
 }
 
+# 3c. PyIndi, which talks to the telescope. As on Linux, a failed build is a warning: without it
+# the app uses a stand-in that never connects.
+Write-Host "Building PyIndi (telescope control)..." -ForegroundColor Yellow
+$env:UV = $Uv
+& $VenvPython (Join-Path $ProjectRoot "build\packaging\build_pyindi.py")
+if ($LASTEXITCODE -ne 0) { Write-Host "WARNING: PyIndi could not be built, so the app cannot reach a telescope." -ForegroundColor Yellow }
+
 # 4. Seed the machine-specific config from the tracked template.
 $Config = Join-Path $ProjectRoot "astrometricslib\astrometrics.config.toml"
 $Template = Join-Path $ProjectRoot "astrometricslib\astrometrics.config.example.toml"
@@ -96,9 +109,9 @@ if (-not (Test-Path $Config) -and (Test-Path $Template)) {
     Write-Host "Created $Config - edit it to set frames_path." -ForegroundColor Yellow
 }
 
-# 5. Siril (stacking) and GraXpert (gradient removal): each downloaded from its own project,
-# checked against its pinned checksum, unpacked into the data folder and set in the settings.
-# A program already named in the settings is kept.
+# 5. Siril (stacking) and GraXpert (gradient removal). The user's own Siril, and the GraXpert set in
+# Siril's preferences, are used. Only one that is missing is downloaded from its own project,
+# checked against its pinned checksum and unpacked into the data folder.
 Write-Host "Setting up Siril and GraXpert..." -ForegroundColor Yellow
 $env:PYTHONPATH = $ProjectRoot
 & $VenvPython -m astrometricslib.scripts.set_up_programs
@@ -120,10 +133,6 @@ Write-Host "Setting up the offline star catalogs (about 1.1 GB)..." -ForegroundC
 if ($LASTEXITCODE -ne 0) { Write-Host "Some offline catalogs could not be set up. Run the step again later: python -m astrometricslib.scripts.set_up_offline_catalogs" -ForegroundColor Yellow }
 
 # 6. Node packages.
-if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
-    Write-Host "Node.js / npm not found. Install it with: winget install OpenJS.NodeJS.LTS" -ForegroundColor Red
-    exit 1
-}
 Write-Host "Installing Node packages..." -ForegroundColor Yellow
 # --ignore-scripts: the project's "prepare" script is POSIX shell (pre-commit hook install), which
 # cmd.exe cannot run. Electron's own download step is run by hand below instead.

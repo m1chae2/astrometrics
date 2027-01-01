@@ -296,7 +296,11 @@ class PhoneAccessService:
         access : `dict`
             As `get_access`.
         """
+        # Imported here: that module reads the key from this one.
+        from backend.services.infrastructure.network_listener import open_to_network
+
         create_key()
+        open_to_network()
         return self.get_access()
 
     def remove_key(self) -> PhoneAccess:

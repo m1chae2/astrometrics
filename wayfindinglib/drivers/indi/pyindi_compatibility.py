@@ -42,8 +42,7 @@ class PyIndiStub:
             """Do nothing, since the stub never connects.
 
             The driver calls this when it replaces a client that lost its
-            server. On a computer without PyIndi, such as Windows, there is
-            nothing to close.
+            server. On a computer without PyIndi there is nothing to close.
 
             Returns
             -------

@@ -42,6 +42,7 @@ SIMULATOR_IDENTITY = LaunchIdentity(
 def indi_installed(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make INDI look installed, whatever this computer has."""
     monkeypatch.setattr(source_service_module.shutil, "which", lambda program: f"/usr/bin/{program}")
+    monkeypatch.setattr(source_service_module.sys, "platform", "linux")
 
 
 @pytest.fixture
@@ -266,10 +267,7 @@ def test_missing_indiserver_says_indiserver_is_not_installed(environment: dict[s
     state = service.get_source()
 
     assert state["available"] is False
-    assert (
-        state["unavailable_reason"]
-        == "The simulator needs INDI, which is not on this computer (INDI has no Windows version)."
-    )
+    assert state["unavailable_reason"] == "The simulator needs INDI, which is not on this computer."
     with pytest.raises(ConfigurationError, match="INDI, which is not on this computer"):
         service.set_source(SIMULATED)
     assert read_choice(environment).source == REAL
@@ -279,7 +277,7 @@ def test_missing_indiserver_says_indiserver_is_not_installed(environment: dict[s
 def test_no_indi_on_this_computer_is_the_reason_without_a_launcher(
     environment: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Where INDI is not installed (as on Windows), that is the reason."""
+    """On Linux without INDI, that is the reason."""
     monkeypatch.setattr(source_service_module.shutil, "which", lambda program: None)
     environment.pop("ASTROMETRICS_LAUNCHER", None)
     service = _service(environment)
@@ -287,8 +285,26 @@ def test_no_indi_on_this_computer_is_the_reason_without_a_launcher(
     state = service.get_source()
 
     assert state["available"] is False
-    assert state["unavailable_reason"] == (
-        "The simulator needs INDI, which is not on this computer (INDI has no Windows version)."
-    )
+    assert state["unavailable_reason"] == "The simulator needs INDI, which is not on this computer."
     with pytest.raises(ConfigurationError, match="INDI, which is not on this computer"):
         service.set_source(SIMULATED)
+
+
+def test_on_windows_the_simulator_needs_wsl_and_not_indi(
+    environment: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows has no INDI; the setup of WSL decides, and the text names it."""
+    monkeypatch.setattr(source_service_module.sys, "platform", "win32")
+    monkeypatch.setattr(source_service_module.shutil, "which", lambda program: None)
+    assert _service(environment).get_source()["available"] is True
+
+    environment[MISSING_PROGRAMS_VARIABLE] = "WSL"
+    service = _service(environment)
+    state = service.get_source()
+    assert state["available"] is False
+    assert "WSL" in state["unavailable_reason"]
+    with pytest.raises(ConfigurationError, match="WSL"):
+        service.set_source(SIMULATED)
+
+    del environment[LAUNCHER_VARIABLE]
+    assert "not started by the launcher" in _service(environment).get_source()["unavailable_reason"]

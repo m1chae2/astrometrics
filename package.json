@@ -6,7 +6,7 @@
     "node": ">=26"
   },
   "version": "0.2.0",
-  "description": "Electron-based GUI for Astrometrics",
+  "description": "View, process, and analyze astronomy images",
   "main": "electron/main.js",
   "scripts": {
     "test": "npm run type-check && vitest",

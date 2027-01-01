@@ -9,11 +9,12 @@ program's setting (``siril_executable``, ``graxpert_executable``). No
 administrator rights are needed. The pinned releases are listed in
 ``astrometricslib/_internal/drivers/program_setup.py``.
 
-A setting that names a program the user installed elsewhere is left alone, so
-someone with their own Siril or GraXpert keeps it (``--force`` sets up the
-pinned one anyway). A setting that names a copy this script made is moved to
-the pinned release, so an update that pins a newer version sets it up. Running
-it again downloads nothing once the pinned programs are set up. On Linux
+Someone with their own Siril or GraXpert keeps it (``--force`` sets up the
+pinned one anyway): the script first looks for an installed Siril, and in
+Siril's settings for GraXpert, and downloads only what is not there. A setting
+that names a copy this script made is moved to the pinned release, so an update
+that pins a newer version sets it up. Running it again downloads nothing once
+the pinned programs are set up. On Linux
 it does nothing: the programs come from the package manager there.
 
 Run::
@@ -25,6 +26,7 @@ Run::
 import argparse
 import sys
 
+from astrometricslib._internal.drivers.installed_programs import use_installed_programs
 from astrometricslib._internal.drivers.program_setup import (
     PINNED_RELEASES,
     ProgramRelease,
@@ -33,7 +35,7 @@ from astrometricslib._internal.drivers.program_setup import (
     set_up_by_this_script,
     set_up_program,
 )
-from astrometricslib.foundation.config import AppConfiguration, get_configuration
+from astrometricslib.foundation.config import PROGRAM_OFF, AppConfiguration, get_configuration
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.system import on_windows
 
@@ -97,6 +99,9 @@ def _set_up_one(config: AppConfiguration, release: ProgramRelease, force: bool) 
         the user's own kept); `False` when the setup failed.
     """
     current = current_setting(config, release)
+    if not force and current.strip().lower() == PROGRAM_OFF:
+        print(f"{release.name} is turned off in {release.key}.")
+        return True
     if not force and current and program_exists(current) and not set_up_by_this_script(current, release):
         print(f"Keeping the {release.name} already set in {release.key}: {current}")
         return True
@@ -128,6 +133,8 @@ def main(argv: list[str] | None = None) -> int:
         print("Nothing to do: on Linux, install Siril and GraXpert with the package manager.")
         return 0
     config = get_configuration()
+    if not arguments.force:
+        use_installed_programs(config)
     results = [_set_up_one(config, release, arguments.force) for release in PINNED_RELEASES]
     return 0 if all(results) else 1
 

@@ -213,7 +213,8 @@ export class WindowsPlatform extends BasePlatform {
   }
 
   /**
-   * Finds the Windows backend: the bundled one in a packaged app, or the
+   * Finds the Windows backend: the bundled launcher in a packaged app, which runs
+   * the bundled backend or the simulator in WSL (simulator/windows_launch.py), or the
    * virtual environment in a copy of the source code. build/windows/setup_windows.ps1
    * makes `.venv-win`, so a checkout shared with Linux (whose `.venv` is there
    * too) keeps both. A plain `.venv` is still used when it is the only one.
@@ -223,13 +224,15 @@ export class WindowsPlatform extends BasePlatform {
    * @returns {{ command: string, args: string[], isBinary: boolean } | null}
    */
   resolveBackendExecutable(appPath, isPackaged) {
-    return this.findBackendExecutable(appPath, isPackaged, {
-      binaryName: 'backend.exe',
+    const resolved = this.findBackendExecutable(appPath, isPackaged, {
+      binaryName: 'launcher.exe',
       venvPythons: [
         ['.venv-win', 'Scripts', 'python.exe'],
         ['.venv', 'Scripts', 'python.exe']
       ]
     });
+    // Like build/windows/run_astrometrics.ps1, the simulator may ask for the cloud forecast.
+    return resolved?.isBinary ? { ...resolved, args: ['--cloud-forecast'] } : resolved;
   }
 
   /**

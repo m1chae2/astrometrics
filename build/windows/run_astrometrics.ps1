@@ -6,8 +6,9 @@
     Windows counterpart of build/linux/run_astrometrics.sh (foreground mode). The backend and
     the Vite dev server are started together, and Electron starts as soon as Vite listens: it
     does not wait for the backend, so Electron's splash screen covers the backend's start-up.
-    The backend's process id goes to `.run_pids\backend.pid`, which Electron reads to notice a
-    backend that died while starting. A backend or Vite server that is already running is
+    The backend is started by a launcher (`simulator.windows_launch`), which runs it on Windows or,
+    with Observatory source set to Simulated, runs the simulator in WSL. The launcher's process id
+    goes to `.run_pids\backend.pid`, which Electron reads to notice a backend that died while starting. A backend or Vite server that is already running is
     reused. When the Electron window closes, only the processes this run started are stopped.
     Logs go to `logs\run` in the state folder (`%LOCALAPPDATA%\Astrometrics`, or
     `$XDG_STATE_HOME\astrometrics` when that is set), next to the app's own logs, as on Linux;
@@ -79,14 +80,38 @@ function Stop-Tree([int]$ProcessId) {
     & taskkill /PID $ProcessId /T /F 2>&1 | Out-Null
 }
 
-# Kills whatever is listening on a TCP port.
+# Kills whatever is listening on a TCP port. WSL's own programs hold the ports that Linux programs
+# share with Windows. They stay: ending them would cut WSL off and leave the Linux program running.
 function Stop-Port([int]$LocalPort) {
     Get-NetTCPConnection -State Listen -LocalPort $LocalPort -ErrorAction SilentlyContinue |
+        Where-Object { (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName -notin "wslrelay", "wslhost", "System", "svchost" } |
         ForEach-Object { Stop-Tree $_.OwningProcess }
 }
 
+# Gives the process id of the launcher that the last run started, or nothing when it has ended.
+# Windows uses process ids again, so the command line is compared too.
+function Get-LauncherId {
+    if (-not (Test-Path $BackendPidFile)) { return }
+    $id = [int](Get-Content $BackendPidFile -TotalCount 1)
+    $command = (Get-CimInstance Win32_Process -Filter "ProcessId = $id" -ErrorAction SilentlyContinue).CommandLine
+    if ($command -match "simulator\.windows_launch") { return $id }
+}
+
+# Waits until nothing listens on the port. The simulator in WSL takes a few seconds to stop after
+# its launcher has ended.
+function Wait-PortFree([int]$LocalPort, [int]$Seconds) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ((Test-Port $LocalPort) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    return -not (Test-Port $LocalPort)
+}
+
 if ($Stop) {
+    $launcherId = Get-LauncherId
+    if ($launcherId) { Stop-Tree $launcherId }
     Stop-Port $BackendPort; Stop-Port $Port; Stop-Port 9222
+    if (-not (Wait-PortFree $BackendPort 90)) {
+        Write-Host "A program in WSL still uses port $BackendPort. This app did not start it." -ForegroundColor Yellow
+    }
     Remove-Item $BackendPidFile -ErrorAction SilentlyContinue
     Write-Host "Astrometrics services stopped."
     return
@@ -106,13 +131,15 @@ $started = @()
 $backend = $null
 try {
     # Backend. Nothing waits for it here: Electron's splash waits for /api/ready.
+    # A simulator that is still stopping must not be taken for a running backend.
+    if ((Test-Path $BackendPidFile) -and -not (Get-LauncherId)) { Wait-PortFree $BackendPort 90 | Out-Null }
     if (Test-Port $BackendPort) {
         Write-Host "Backend already running; reusing it."
     } else {
         $env:PYTHONPATH = $Root
         $env:PYTHONFAULTHANDLER = "1"
         if ($Lan) { $env:ASTROMETRICS_BIND_HOST = "0.0.0.0" }
-        $backend = Start-Process $Python -ArgumentList "-u", "-m", "backend.main_backend" `
+        $backend = Start-Process $Python -ArgumentList "-u", "-m", "simulator.windows_launch", "--cloud-forecast" `
             -WorkingDirectory $Root -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput (Join-Path $LogDir "backend.log") `
             -RedirectStandardError (Join-Path $LogDir "backend.err.log")
@@ -162,5 +189,6 @@ try {
     Show-Error $_.Exception.Message
 } finally {
     foreach ($p in $started) { if ($p -and -not $p.HasExited) { Stop-Tree $p.Id } }
+    if ($backend) { Wait-PortFree $BackendPort 90 | Out-Null }
     if ($backend) { Remove-Item $BackendPidFile -ErrorAction SilentlyContinue }
 }

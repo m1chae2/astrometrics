@@ -60,10 +60,12 @@ export function useObservatorySourceQuery(active = true): ObservatorySourceState
         retry: OBSERVATORY_SOURCE_MAX_RETRIES,
         retryDelay: observatorySourceRetryDelay,
         staleTime: Infinity,
-        // Poll only while the backend answers that it is still starting. After the tries run out the query
+        // Poll only while the backend answers that it is still starting, or sets the simulator up. After the tries run out the query
         // stays in error and the event socket's 'connected' event starts it again.
         refetchInterval: (query) => (
-            query.state.status === 'error' || isObservatorySourceSettled(query.state.data) ? false : OBSERVATORY_SOURCE_RETRY_MS
+            query.state.status === 'error'
+                || (isObservatorySourceSettled(query.state.data) && query.state.data?.setup?.state !== 'running')
+                ? false : OBSERVATORY_SOURCE_RETRY_MS
         ),
     });
 

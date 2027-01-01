@@ -12,7 +12,9 @@ not a loopback address (`astrometricslib.drivers.is_loopback_host`).
 One kind is let through when the caller names the backend's port: a
 connection that comes in to it. The backend refuses all of those but a
 phone's, and what a phone commands goes to the backend's own telescope, which
-here is the simulated one.
+here is the simulated one. Windows has neither ``/proc`` nor ``ss``. There,
+where only a backend with no telescope is watched, `psutil` gives the list. It
+holds the TCP connections only: Windows does not tell the peer of a UDP socket.
 A UDP socket with no peer (a listener) is not a connection and is skipped.
 
 There is one exception. In the simulator that the app starts for the user,
@@ -31,7 +33,10 @@ import ipaddress
 import re
 import socket
 import subprocess
+import sys
 from pathlib import Path
+
+import psutil
 
 from astrometricslib.drivers import is_loopback_host
 
@@ -186,6 +191,44 @@ def parse_ss_connections(output: str, pids: set[int], listen_port: int | None = 
     return offending
 
 
+def _windows_connections(root_pid: int, listen_port: int | None) -> list[str]:
+    """List the TCP connections that leave this computer, on Windows.
+
+    Parameters
+    ----------
+    root_pid : `int`
+        The backend's process id.
+    listen_port : `int` or `None`
+        The backend's port, see `parse_ss_connections`.
+
+    Returns
+    -------
+    offending : `list` [`str`]
+        Lines in the form of `parse_ss_connections`.
+
+    Raises
+    ------
+    OSError
+        If the connections cannot be read.
+    """
+    offending = []
+    try:
+        root = psutil.Process(root_pid)
+        for process in (root, *root.children(recursive=True)):
+            for connection in process.net_connections(kind="tcp"):
+                if not connection.raddr or is_loopback_host(connection.raddr.ip):
+                    continue
+                if connection.laddr.port == listen_port:
+                    continue
+                local, peer = (f"{end.ip}:{end.port}" for end in (connection.laddr, connection.raddr))
+                offending.append(f"tcp {connection.status} 0 0 {local} {peer} pid={process.pid}")
+    except psutil.NoSuchProcess:
+        return offending  # it ended while it was read
+    except psutil.Error as error:
+        raise OSError(f"The connections could not be read: {error}") from error
+    return offending
+
+
 def non_loopback_connections(root_pid: int, listen_port: int | None = None) -> list[str]:
     """List the TCP and UDP sockets of a process tree that leave this computer.
 
@@ -208,6 +251,8 @@ def non_loopback_connections(root_pid: int, listen_port: int | None = None) -> l
         If ``ss`` cannot run or exits with an error. An empty answer from a
         failed run is not the same as "no connections".
     """
+    if sys.platform == "win32":
+        return _windows_connections(root_pid, listen_port)
     result = subprocess.run(["ss", "-H", "-tunp"], capture_output=True, text=True, check=False, timeout=20)
     if result.returncode != 0:
         raise OSError(f"ss failed with exit code {result.returncode}: {result.stderr.strip()}")

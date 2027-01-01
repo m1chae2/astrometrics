@@ -36,17 +36,19 @@ The packaged Linux app (`build/linux/build_astrometrics.sh`) is different from t
 
 ## Programs the setup installs or downloads
 
-`build/linux/install_ubuntu_deps.sh`, `build/linux/setup_venv.sh`, `build/linux/setup_wsl.sh` and `build/windows/setup_windows.ps1` install these. Rows with a version are pinned in the code. The rest come at whatever version the package source offers.
+`build/linux/install_ubuntu_deps.sh`, `build/linux/setup_venv.sh`, `build/linux/setup_wsl.sh`, `build/linux/setup_wsl_simulator.sh` and `build/windows/setup_windows.ps1` install these. Rows with a version are pinned in the code. The rest come at whatever version the package source offers.
 
 | Item | Version | Source | License | Open source | Notes |
 | --- | --- | --- | --- | --- | --- |
 | Siril (Windows) | 1.4.5 | [free-astro.org](https://siril.org/download/), checked against a pinned SHA-256 | [GPL-3.0](https://gitlab.com/free-astro/siril/-/blob/master/LICENSE.md) | Yes | Pinned in `astrometricslib/_internal/drivers/program_setup.py`. Stacks the frames. |
 | GraXpert (Windows) | 3.0.2 | [GitHub releases](https://github.com/Steffenhir/GraXpert/releases/tag/3.0.2), checked against a pinned SHA-256 | [GPL-3.0](https://github.com/Steffenhir/GraXpert/blob/main/License.md) | Yes | Pinned in `program_setup.py`. Removes the sky gradient from previews. |
 | Siril (Linux) | Ubuntu's, or Flathub's `org.siril.Siril` | Ubuntu archive or [Flathub](https://flathub.org/apps/org.siril.Siril) | [GPL-3.0](https://gitlab.com/free-astro/siril/-/blob/master/LICENSE.md) | Yes | `install_ubuntu_deps.sh --siril-source=apt` or `--siril-source=flatpak`. |
-| Flatpak and the Flathub repository | Ubuntu's | Ubuntu archive; [flathub.org](https://flathub.org) | [LGPL-2.1](https://github.com/flatpak/flatpak/blob/main/COPYING) | Yes | Only with `--siril-source=flatpak`. Each Flathub app has its own license; Flathub's terms were *not confirmed* (the page could not be read). |
+| Flatpak and the Flathub repository | Ubuntu's | Ubuntu archive; [flathub.org](https://flathub.org) | [LGPL-2.1](https://github.com/flatpak/flatpak/blob/main/COPYING) | Yes | Only with `--siril-source=flatpak`, or for KStars in WSL. Each Flathub app has its own license; Flathub's terms were *not confirmed* (the page could not be read). |
 | INDI library and server | 2 or newer | [ppa:mutlaqja/ppa](https://launchpad.net/~mutlaqja/+archive/ubuntu/ppa) | [LGPL-2.1](https://github.com/indilib/indi/blob/master/LICENSE) | Yes | Telescope-control protocol and drivers. |
 | INDI third-party drivers | PPA's `indi-3rdparty-drivers` | ppa:mutlaqja/ppa | [LGPL-2.1](https://github.com/indilib/indi-3rdparty) for the repository | Yes | |
 | pyindi-client | Newest on PyPI | [PyPI](https://pypi.org/project/pyindi-client/) | [GPL-3.0-or-later](https://github.com/indilib/pyindi-client/blob/master/LICENSE) | Yes | Python binding to INDI that `wayfindinglib` imports. See [Python packages](#python-packages). |
+| INDI client library (Windows) | 2.2.6.1 | [GitHub](https://github.com/indilib/indi), checked against a pinned SHA-256 | [LGPL-2.1](https://github.com/indilib/indi/blob/master/LICENSE) | Yes | `build/packaging/build_pyindi.py` builds it into `pyindi-client`, which the Windows installer contains. |
+| zlib (Windows) | 1.3.1 | [GitHub releases](https://github.com/madler/zlib/releases/tag/v1.3.1), checked against a pinned SHA-256 | [zlib](https://github.com/madler/zlib/blob/master/LICENSE) | Yes | Built into the same package. INDI uses it to unpack pictures. |
 | Python 3.15 | Newest 3.15 that uv offers | [python-build-standalone](https://github.com/astral-sh/python-build-standalone), installed by uv | [PSF-2.0](https://docs.python.org/3/license.html), with the licenses of the libraries each build bundles | Yes | `setup_venv.sh` and `setup_windows.ps1` install it in the user's own folder. |
 | uv | 0.13.15, or newer if already installed | [astral.sh](https://docs.astral.sh/uv/) | [MIT or Apache-2.0](https://github.com/astral-sh/uv/blob/main/LICENSE-MIT) | Yes | Installs Python and the Python packages pinned in `uv.lock`. |
 | Node.js 26 | Ubuntu's, or NodeSource | Ubuntu archive or [NodeSource](https://github.com/nodesource/distributions) | [MIT](https://github.com/nodejs/node/blob/main/LICENSE) | Yes | `setup_wsl.sh` adds the NodeSource repository, whose scripts are [MIT](https://github.com/nodesource/distributions/blob/master/LICENSE.md). |
@@ -57,7 +59,7 @@ The packaged Linux app (`build/linux/build_astrometrics.sh`) is different from t
 
 ## Programs the app runs that you install yourself
 
-The app runs these when you set their paths in `astrometrics.config.toml`, or reads their files. No setup script installs them.
+The app runs these when you set their paths in `astrometrics.config.toml`, or reads their files. No setup script installs them, except that `setup_wsl_simulator.sh`, started from Settings on Windows, installs PHD2 ([ppa:pch/phd2](https://launchpad.net/~pch/+archive/ubuntu/phd2)), KStars (Flathub), rsync and fuse-overlayfs in WSL.
 
 | Item | Source | License | Open source | Notes |
 | --- | --- | --- | --- | --- |

@@ -46,6 +46,8 @@ from backend.launch_contract import (
     REAL_DATA_HOME_VARIABLE,
     REAL_STATE_HOME_VARIABLE,
     RESTART_EXIT_CODE,
+    SETUP_COMMAND_VARIABLE,
+    SETUP_RESTART_EXIT_CODE,
     SIMULATED,
     SOURCES,
     SourceChoice,
@@ -73,6 +75,8 @@ __all__ = [
     "RESTART_EXIT_CODE",
     "ROUTES",
     "RPC_METHODS",
+    "SETUP_COMMAND_VARIABLE",
+    "SETUP_RESTART_EXIT_CODE",
     "SIMULATED",
     "SOURCES",
     "UI_EVENTS",
@@ -109,6 +113,7 @@ RPC_METHODS: tuple[str, ...] = (
     # System, settings and notifications
     "system:health",
     "system:catalog_status",
+    "system:programs",
     "system:static_mounts",
     "system:frontend_log",
     "system:get_config",
@@ -200,6 +205,7 @@ RPC_METHODS: tuple[str, ...] = (
     "observatory:get_skyline_map",
     "observatory:get_source",
     "observatory:set_source",
+    "observatory:set_up_simulator",
     # The step of the telescope computer's setup that needs your password:
     # `get` answers `{command, can_open_terminal}`, `open` opens a terminal
     # with the command on the computer that runs the backend.

@@ -22,8 +22,9 @@ directories:
   buildResources: build/windows
 
 # Only what the installed app reads: the built UI and the bundled backend (dist), Electron's own
-# files and the icons. electron-builder adds the production Node packages itself. The Python
-# source is left out: the bundled backend already holds the code it runs.
+# files and the icons. electron-builder adds the production Node packages itself. The bundled
+# backend already holds the Python code it runs. dist\simulator-source is a copy of the source for
+# the simulator, which runs in WSL (Linux inside Windows) and only when the user sets it up.
 files:
   - package.json
   - electron/**/*

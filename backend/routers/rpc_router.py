@@ -48,6 +48,7 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # System, settings and notifications
     "system:health": ("maintenance_service", "check_health"),
     "system:catalog_status": ("stellar_service", "offline_catalog_status"),
+    "system:programs": ("settings_service", "get_programs"),
     "system:static_mounts": ("settings_service", "get_static_mounts"),
     "system:frontend_log": log_frontend_message,
     "system:get_config": ("config_service", "get_all_config"),
@@ -133,6 +134,7 @@ HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "observatory:safety_status": ("equipment_service", "get_safety_status"),
     "observatory:get_source": ("observatory_source_service", "get_source"),
     "observatory:set_source": ("observatory_source_service", "set_source"),
+    "observatory:set_up_simulator": ("observatory_source_service", "set_up_simulator"),
     "observatory:get_computer_setup": ("computer_setup_service", "get_setup"),
     "observatory:open_computer_setup": ("computer_setup_service", "open_terminal"),
     "observatory:enter_monitoring_mode": ("equipment_service", "enter_monitoring_mode"),

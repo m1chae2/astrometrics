@@ -5,8 +5,9 @@
 # all of the code is the same on both systems, so this workflow runs only the
 # tests of what differs (a path written with "/", a symbolic link, a
 # Linux-only call such as os.nice or os.kill(pid, 0)), and the whole suite
-# once a week. Tests of Linux-only parts (the simulator, the TPM harness, INDI,
-# Siril's FIFOs) are not collected on Windows, and single tests of Linux-only
+# once a week. The live tests of the mount run on Windows too, in the
+# "simulator CI" workflow. Tests of Linux-only parts (the simulator, the TPM
+# harness, Siril's FIFOs) are not collected on Windows, and single tests of Linux-only
 # behavior carry a `linux_only` marker; the root conftest.py lists both, with
 # their reasons. The frontend job runs the Windows-sensitive UI tests.
 #
@@ -51,7 +52,9 @@ on:
       - 'mcp_servers/**'
       - 'build/mcp/**'
       - 'build/windows/**'
+      - 'simulator/windows_launch.py'
       - 'build/packaging/build_extractor_c.py'
+      - 'build/packaging/build_pyindi.py'
       - 'electron/**'
       - 'ui/common/fitsViewer/**'
       - 'ui/tests/test_platformAdapters.test.ts'
@@ -108,7 +111,9 @@ jobs:
               - 'mcp_servers/**'
               - 'build/mcp/**'
               - 'build/windows/**'
+              - 'simulator/windows_launch.py'
               - 'build/packaging/build_extractor_c.py'
+              - 'build/packaging/build_pyindi.py'
               - 'electron/**'
               - 'conftest.py'
               - 'pyproject.toml'
@@ -145,7 +150,7 @@ jobs:
           activate-environment: true
 
       # The same install as build/windows/setup_windows.ps1, plus the dev
-      # group for the test tools. No INDI: it is not available on Windows.
+      # group for the test tools.
       # uv.lock pins versions that have Windows wheels.
       - name: Install the project
         run: uv sync --locked --extra mcp --no-default-groups --group dev
@@ -155,6 +160,21 @@ jobs:
       # that extracts a spectrum. A failed compile stops the job.
       - name: Build the compiled spectrum fit
         run: python build/packaging/build_extractor_c.py
+
+      # INDI's client and PyIndi, built by build/packaging/build_pyindi.py. The
+      # script gives each build a name made from everything that went into it,
+      # so an old one that the cache brings back is never used by mistake.
+      - name: Restore the built PyIndi
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/pyindi
+          key: windows-pyindi-${{ hashFiles('uv.lock', 'build/packaging/build_pyindi.py') }}
+          restore-keys: windows-pyindi-
+
+      # PyIndi talks to the telescope. The tests of the telescope code then
+      # run on the real one, as on Linux, and not on the stand-in.
+      - name: Build PyIndi
+        run: python build/packaging/build_pyindi.py
 
       # A pull request and a push to main run only the Windows-sensitive tests
       # (see the header), with one worker per processor core.

@@ -3443,6 +3443,17 @@ export interface SystemHealthAnswer {
 }
 
 /**
+ * A program the app starts, such as Siril, and whether it is there.
+ */
+export interface OutsideProgram {
+  name: string;
+  path: string;
+  is_found: boolean;
+  purpose: string;
+  download_url: string;
+}
+
+/**
  * A folder the backend serves, and its URL.
  */
 export interface StaticMount {
@@ -3689,6 +3700,7 @@ export interface ObservatorySourceState {
   failed: boolean;
   reason: string;
   commands: SourceCommands | null;
+  setup: SimulatorSetup;
   launch: Record<string, any> | null;
 }
 
@@ -3698,6 +3710,16 @@ export interface ObservatorySourceState {
 export interface SourceChange {
   restarting: boolean;
   source: string;
+}
+
+/**
+ * How far the setup of the simulator is.
+ */
+export interface SimulatorSetup {
+  /** ``unavailable``: this start of the app has no setup to run. ``restart``: Windows must restart, and the setup must then be started again. */
+  state: "unavailable" | "offered" | "running" | "restart" | "failed" | "done";
+  /** The step that runs with an estimate in percent, or why it failed. */
+  text: string;
 }
 
 /**
@@ -5250,6 +5272,7 @@ export enum DelegationState {
 export const RPC_METHODS = [
   "system:health",
   "system:catalog_status",
+  "system:programs",
   "system:static_mounts",
   "system:frontend_log",
   "system:get_config",
@@ -5312,6 +5335,7 @@ export const RPC_METHODS = [
   "observatory:get_skyline_map",
   "observatory:get_source",
   "observatory:set_source",
+  "observatory:set_up_simulator",
   "observatory:get_computer_setup",
   "observatory:open_computer_setup",
   "observatory:enter_monitoring_mode",
@@ -5500,6 +5524,8 @@ export interface RpcInputs {
   "system:health": Record<string, never>;
   /** Say which offline catalogs are on this computer. */
   "system:catalog_status": Record<string, never>;
+  /** Tell a client which image programs are on this computer. */
+  "system:programs": Record<string, never>;
   /** Tell a client which folders the backend serves and at which URL. */
   "system:static_mounts": Record<string, never>;
   /** Write a message from the browser app to the backend log. */
@@ -5624,6 +5650,8 @@ export interface RpcInputs {
   "observatory:get_source": Record<string, never>;
   /** Save a new source and end the backend for the launcher. */
   "observatory:set_source": { source: string };
+  /** Start the setup of the simulator, which goes on in the background. */
+  "observatory:set_up_simulator": Record<string, never>;
   /** Say which command the setup needs you to run, if any. */
   "observatory:get_computer_setup": Record<string, never>;
   /** Open a terminal with the command of the missing step. */
@@ -5828,6 +5856,7 @@ export interface RpcInputs {
 export interface RpcAnswers {
   "system:health": SystemHealthAnswer;
   "system:catalog_status": OfflineCatalogReport;
+  "system:programs": OutsideProgram[];
   "system:static_mounts": StaticMount[];
   "system:frontend_log": null;
   "system:get_config": Record<string, any>;
@@ -5890,6 +5919,7 @@ export interface RpcAnswers {
   "observatory:get_skyline_map": SkylineMapAnswer;
   "observatory:get_source": ObservatorySourceState;
   "observatory:set_source": SourceChange;
+  "observatory:set_up_simulator": SimulatorSetup;
   "observatory:get_computer_setup": ComputerSetup;
   "observatory:open_computer_setup": ComputerSetup;
   "observatory:enter_monitoring_mode": SafetyModeResult;

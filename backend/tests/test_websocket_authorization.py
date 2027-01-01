@@ -174,6 +174,7 @@ def test_the_server_ignores_forwarding_headers(monkeypatch: pytest.MonkeyPatch) 
     started: dict = {}
     monkeypatch.setattr(main_backend.uvicorn, "run", lambda app, **options: started.update(options))
     monkeypatch.setattr(main_backend, "register_thread_dump_signal", lambda: False)
+    monkeypatch.setattr(main_backend, "starts_on_this_computer_only", lambda: False)
     monkeypatch.setattr(main_backend.startup, "bind_helper_programs_to_backend_lifetime", lambda: False)
     monkeypatch.delenv("ASTROMETRICS_BIND_HOST", raising=False)
     main_backend.main()

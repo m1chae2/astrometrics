@@ -52,7 +52,7 @@ The [notebook tutorials](documentation/notebooks/index.md) work through the samp
 
 ## Install and start
 
-Ubuntu is the main supported system. Windows 11 works for frames already on disk. Follow the [installation page](documentation/Installation.md), then start the app:
+Ubuntu is the main supported system. Windows 11 works too, except for downloading frames from the telescope computer. Follow the [installation page](documentation/Installation.md), then start the app:
 
 ```bash
 ./astrometrics.sh start

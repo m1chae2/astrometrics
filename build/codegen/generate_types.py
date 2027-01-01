@@ -172,7 +172,6 @@ from wayfindinglib.models.session.telemetry import (
     GuidingSpectrumPeak,
     GuidingStats,
     LiveGuidingStatus,
-    PointingModel,
     PolarAlignmentStatus,
 )
 
@@ -883,7 +882,6 @@ def render_types() -> str:
         generate_interface(PolarAlignmentStatus, "PolarAlignmentStatus"),
         generate_interface(AlignmentTrackPoint, "AlignmentTrackPoint"),
         generate_interface(Alignment, "Alignment"),
-        generate_interface(PointingModel, "PointingModel"),
         generate_interface(EquipmentLimits, "EquipmentLimits"),
         generate_interface(GuidingSpectrumPeak, "GuidingSpectrumPeak"),
         generate_interface(GuidingSpectrumAnalysis, "GuidingSpectrumAnalysis"),

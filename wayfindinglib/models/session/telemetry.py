@@ -197,25 +197,6 @@ class LiveGuidingStatus(BaseModel):
     gain: float | None = Field(default=None, alias="gain")
 
 
-class PointingModel(BaseModel):
-    """Decomposed geometric mount pointing model terms from plate solves."""
-
-    model_config = ConfigDict(populate_by_name=True)
-    sample_count: int = Field(..., alias="sampleCount")
-    raw_rms_arcsec: float = Field(..., alias="rawRmsArcsec")
-    residual_rms_arcsec: float = Field(..., alias="residualRmsArcsec")
-    improvement_pct: float = Field(default=0.0, alias="improvementPct")
-    ih_arcsec: float = Field(default=0.0, alias="ihArcsec")
-    id_arcsec: float = Field(default=0.0, alias="idArcsec")
-    me_arcsec: float = Field(default=0.0, alias="meArcsec")
-    ma_arcsec: float = Field(default=0.0, alias="maArcsec")
-    ch_arcsec: float = Field(default=0.0, alias="chArcsec")
-    tf_arcsec: float = Field(default=0.0, alias="tfArcsec")
-    total_polar_error_arcsec: float = Field(default=0.0, alias="totalPolarErrorArcsec")
-    confidence: str = Field(default="high", alias="confidence")
-    message: str = Field(default="", alias="message")
-
-
 class GuidingSpectrumPeak(BaseModel):
     """A dominant harmonic frequency identified in guiding telemetry."""
 

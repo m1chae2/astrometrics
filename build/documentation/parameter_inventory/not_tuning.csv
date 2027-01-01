@@ -681,9 +681,6 @@ wayfindinglib/shared/observation_reading.py,IMAGING_NOW_WINDOW_SECONDS,Display w
 wayfindinglib/shared/performance_envelope.py,EARLIER_BLUR_TOLERANCE_FRACTION,Limit made for star values of definition version 1; kept so old results keep their warnings
 wayfindinglib/shared/performance_envelope.py,MAD_TO_SIGMA,unit or physical constant
 wayfindinglib/shared/performance_envelope.py,SIDEREAL_RATE_ARCSEC_PER_SECOND,Physical sidereal rate
-wayfindinglib/observatory/performance/pointing/pointing_model.py,MINIMUM_POINTS,Fewest points a fit is tried with: the structure of a six-term fit
-wayfindinglib/observatory/performance/pointing/pointing_model.py,RANK_TOLERANCE,Numerical rank cutoff of the least-squares solve
-wayfindinglib/observatory/performance/pointing/pointing_model.py,_TERM_COUNT,Number of fitted terms: structure of the model
 wayfindinglib/shared/capture_overheads.py,wall_clock_estimate.autofocus_runs,Count of autofocus runs; 0 means none
 wayfindinglib/observatory/performance/focus/focus_drift.py,BOOTSTRAP_SEED,software plumbing
 wayfindinglib/observatory/performance/focus/focus_drift.py,_insufficient.dropped,Count of dropped items; 0 means none
@@ -935,7 +932,6 @@ wayfindinglib/observatory/performance/nights/live_session_status_task.py,get_liv
 wayfindinglib/observatory/performance/guiding/mount_error_tasks.py,_SAMPLE_READ_LIMIT,Read limit; plumbing
 wayfindinglib/observatory/performance/guiding/mount_error_tasks.py,measure_guiding_spectrum.limit,Row or item cap that callers pass; plumbing
 wayfindinglib/observatory/performance/nights/night_history.py,MAXIMUM_LIMIT,Reply count cap
-wayfindinglib/observatory/performance/pointing/pointing_log_ingestion.py,compute_pointing_model.limit,Row or item cap that callers pass; plumbing
 wayfindinglib/observatory/control/remote_transfer_tasks.py,EXAMPLE_FILE_COUNT,Example list size
 wayfindinglib/observatory/control/remote_transfer_tasks.py,PROGRESS_POLL_SECONDS,Progress poll interval
 wayfindinglib/observatory/control/safety_monitor.py,_NON_UNKNOWN_SEVERITY,Severity ordering

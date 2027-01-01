@@ -1013,57 +1013,6 @@ class ControlContext:
 
         return hardware_operations.observer_location(self)
 
-    def observer_latitude_deg(self) -> float:
-        """Return the observer latitude.
-
-        Returns
-        -------
-        latitude_deg : `float`
-            Latitude in degrees.
-
-        Notes
-        -----
-        Raises `ConfigurationError` if neither the mount nor the
-        configuration gives a site.
-        """
-        return self._required_location()["latitude"]
-
-    def observer_longitude_deg(self) -> float:
-        """Return the observer longitude.
-
-        Returns
-        -------
-        longitude_deg : `float`
-            Longitude in degrees, east positive.
-
-        Notes
-        -----
-        Raises `ConfigurationError` if neither the mount nor the
-        configuration gives a site.
-        """
-        return self._required_location()["longitude"]
-
-    def _required_location(self) -> dict[str, float]:
-        """Return the observer location, or refuse when there is none.
-
-        Returns
-        -------
-        location : `dict` [`str`, `float`]
-            As `observer_location` gives it.
-
-        Raises
-        ------
-        ConfigurationError
-            If neither the mount nor the configuration gives a site.
-        """
-        location = self.observer_location()
-        if not location:
-            from astrometricslib.exceptions import ConfigurationError
-            from wayfindinglib.data_access.site_profile_reader import SITE_NOT_SET
-
-            raise ConfigurationError(SITE_NOT_SET)
-        return location
-
     def ekos_log_directory(self) -> str:
         """Return the local folder that holds downloaded Ekos logs.
 

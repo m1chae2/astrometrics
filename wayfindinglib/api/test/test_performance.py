@@ -117,7 +117,6 @@ def test_a_night_joins_guiding_solves_and_captures(observatory: Observatory, lib
     # 30 frames of 30 s, one a minute: 29 pauses of 30 s.
     assert result.time_lost_s == pytest.approx(29 * 30.0)
     assert result.target_ids == ["Target"]
-    assert result.pointing_model is None
     (run,) = result.guiding_runs
     assert run.guiding_rms_arcsec == analysis.performance.runs[0].rms_per_axis_arcsec
     assert (run.dec_rate_arcsec_per_s, run.written_by_ekos) == (7.5, True)
@@ -441,3 +440,17 @@ def test_a_measured_refocus_amount_needs_three_nights(
 
     assert limits == {"Luminance": pytest.approx(0.7 if expected == "measured" else 1.6)}
     assert ("2 nights so far" in notes[0]) == (expected == "optics")
+
+
+def test_a_night_written_with_a_pointing_model_is_still_read() -> None:
+    """A night a script saved from an older version loads without it."""
+    saved = (
+        '{"night": "2026-09-24", "pointing_error_arcsec": 60.0, "alignments": [], '
+        '"pointing_model": {"sample_count": 12, "raw_rms_arcsec": 41.2, "residual_rms_arcsec": 2.1, '
+        '"me_arcsec": 60.0, "confidence": "high"}, "health": null}'
+    )
+
+    night = NightPerformance.model_validate_json(saved)
+
+    assert (night.night, night.pointing_error_arcsec) == ("2026-09-24", 60.0)
+    assert "pointing_model" not in night.model_dump()

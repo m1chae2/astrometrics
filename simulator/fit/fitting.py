@@ -147,10 +147,8 @@ MAD_TO_SIGMA = 1.4826
 #: The seed of the go-to scatter's random generator (see
 #: `simulator.goto_scatter`), so a run draws the same offsets again.
 GO_TO_SCATTER_SEED = 182
-#: The terms that are always written as zero: the app's pointing model is not
-#: used (its hour angle is computed from right ascension alone, so the polar
-#: and flexure terms are fitted against a made-up angle and the index and cone
-#: terms cancel each other), so only a constant offset is simulated.
+#: The terms that are always written as zero: nothing fits them, so only a
+#: constant offset is simulated.
 MOUNT_MODEL_ZERO_TERMS = ("MM_CH", "MM_NP", "MM_MA", "MM_ME")
 #: ``random() % (2 * scale * R) - scale * R`` is uniform on -R to R, whose
 #: standard deviation is R / sqrt(3) (``guide_simulator.cpp:580-589``).
@@ -692,10 +690,7 @@ def _mount_model(measurements: Measurements, result: FitResult) -> None:
                 0.0,
                 None,
                 "always zero: only the index terms are simulated",
-                note=(
-                    "Not simulated: the app's pointing model is not used "
-                    "(see MOUNT_MODEL_ZERO_TERMS in simulator/fit/fitting.py)."
-                ),
+                note="Not simulated: nothing fits this term (see MOUNT_MODEL_ZERO_TERMS).",
             )
         )
 

@@ -877,25 +877,6 @@ export interface Alignment {
 }
 
 /**
- * Decomposed geometric mount pointing model terms from plate solves.
- */
-export interface PointingModel {
-  sample_count: number;
-  raw_rms_arcsec: number;
-  residual_rms_arcsec: number;
-  improvement_pct?: number;
-  ih_arcsec?: number;
-  id_arcsec?: number;
-  me_arcsec?: number;
-  ma_arcsec?: number;
-  ch_arcsec?: number;
-  tf_arcsec?: number;
-  total_polar_error_arcsec?: number;
-  confidence?: string;
-  message?: string;
-}
-
-/**
  * What the default equipment normally manages.
  */
 export interface EquipmentLimits {
@@ -2621,8 +2602,6 @@ export interface NightPerformance {
   guiding_runs?: GuidingRun[];
   /** How each target was pointed at and tracked. */
   alignments?: Alignment[];
-  /** How the mount's pointing is off over the sky. `None` with too few plate solves. */
-  pointing_model?: PointingModel | null;
   /** How the telescope computer and its power did. `None` when nothing was read from it. */
   health?: NightHealth | null;
 }

@@ -21,7 +21,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from wayfindinglib.models.session.telemetry import Alignment, PointingModel
+from wayfindinglib.models.session.telemetry import Alignment
 
 __all__ = ["GuidingRun", "HealthEvent", "NightHealth", "NightPerformance", "ObservationPerformance"]
 
@@ -223,10 +223,6 @@ class NightPerformance(ObservationPerformance):
     guiding_runs: list[GuidingRun] = Field(default_factory=list, description="Oldest first.")
     alignments: list[Alignment] = Field(
         default_factory=list, description="How each target was pointed at and tracked."
-    )
-    pointing_model: PointingModel | None = Field(
-        default=None,
-        description="How the mount's pointing is off over the sky. `None` with too few plate solves.",
     )
     health: NightHealth | None = Field(
         default=None,

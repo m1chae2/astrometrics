@@ -27,7 +27,6 @@ from wayfindinglib.models.session.capture_result import CaptureResult
 from wayfindinglib.models.session.telemetry import (
     AlignmentAttempt,
     LiveGuidingStatus,
-    PointingModel,
     PolarAlignmentStatus,
 )
 
@@ -45,7 +44,6 @@ __all__ = [
     "MountControlStatus",
     "ObservatoryCapability",
     "ObservatoryStatus",
-    "PointingModel",
     "PolarAlignmentStatus",
     "SafetyStatus",
     "SimulatorIndiInterface",

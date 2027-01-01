@@ -8,7 +8,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 
 1. **Share the frames.** One set of rules decides which observation each frame belongs to, also when a target was photographed twice in one night. The status, the counts and the exposures still to take all use it, so they always agree. A frame that the stacking pipeline set aside stays with its observation but does not complete it.
 2. **Suggest observations.** The library suggests more exposures when they would make a target's image clearly less noisy. This folder forecasts the gain. A dismissed suggestion stays away until the stack changes.
-3. **Measure the mount.** Guide logs and plate solves show how the mount moves without guiding, how it points across the sky and where it is likely to trail.
+3. **Measure the mount.** Guide logs and plate solves show how the mount moves without guiding, how far off it points and where it is likely to trail.
 4. **Set the limits.** The performance envelope holds the limits that separate a normal night from an unusual one. They come from the equipment and its earlier nights, so they follow a change of equipment.
 5. **Check the calibration.** Each target is checked for missing or poor darks, flats and bias frames. What is wrong goes on tonight's checklist.
 6. **Model the sky and the stacks.** The [result quality](../observatory/performance/RESULT_QUALITY.md) folder predicts the sky and what more exposure would do.
@@ -24,7 +24,6 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | `camera_profiles.py` | Finds the noise profile of a camera from any spelling of its name |
 | `performance_envelope.py`, `envelope_assembly.py` | Work out the limits of the equipment, and gather the records they need |
 | `alignment_sessions.py` | Groups plate solves by target and measures drift and jitter |
-| `pointing_model.py` | Finds the causes of the mount's pointing error |
 | `unguided_mount_error.py` | Rebuilds the error the mount would have without guiding |
 | `guiding_spectrum.py` | Finds repeating errors that guiding left behind |
 | `guide_exposure_ladder.py` | Finds the shortest useful exposure of the guide camera |

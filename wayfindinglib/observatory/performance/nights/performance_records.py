@@ -2,7 +2,7 @@
 
 Description: The owners behind ``observatory.performance``. `get_performance`
 and `query_performance` put one night together from what other modules work
-out: the guiding analysis, the plate solves, the pointing model, the focus
+out: the guiding analysis, the plate solves, the focus
 drift and the capture analysis, and the stored health record of the telescope
 computer. `get_limits` puts the equipment's limits into
 one short record. `measure_observation` gives the same values for the
@@ -63,7 +63,7 @@ from wayfindinglib.models.session.equipment_performance import (
     ObservationPerformance,
 )
 from wayfindinglib.models.session.session_quality import GuidingSessionAnalysis
-from wayfindinglib.models.session.telemetry import Alignment, AlignmentAttempt, PointingModel
+from wayfindinglib.models.session.telemetry import Alignment, AlignmentAttempt
 from wayfindinglib.observatory.performance.focus.focus_drift import FocusDriftResult
 from wayfindinglib.observatory.performance.focus.focus_drift_task import FOCUS_FILTER, focus_drift_for_night
 from wayfindinglib.observatory.performance.line_fit import MINIMUM_POINTS_FOR_SLOPE_ERROR
@@ -75,7 +75,6 @@ from wayfindinglib.observatory.performance.pointing.alignment_sessions import (
     drift_rates,
     group_alignment_attempts,
 )
-from wayfindinglib.observatory.performance.pointing.pointing_model import fit_pointing_model
 from wayfindinglib.shared.capture_history import read_star_widths
 from wayfindinglib.shared.data_versions import (
     library_counter,
@@ -693,37 +692,6 @@ def _solve_values(nights: _Nights, night: str) -> Hashable:
     return tuple(tuple(row.items()) for row in nights.solves.get(night, []))
 
 
-def _pointing_model(context: ControlContext, nights: _Nights, night: str) -> PointingModel | None:
-    """Fit the mount's pointing model to a night's plate solves.
-
-    Returns
-    -------
-    model : `PointingModel` or `None`
-        The model, or `None` with too few solves or no known site.
-    """
-    solves = nights.solves.get(night, [])
-    location = context.observer_location() if solves else None
-    if location is None:
-        return None
-    latitude_deg, longitude_deg = location["latitude"], location["longitude"]
-
-    def build() -> PointingModel | None:
-        """Fit the model.
-
-        Returns
-        -------
-        model : `PointingModel` or `None`
-            The model, or `None` with too few solves.
-        """
-        model = fit_pointing_model(solves, latitude_deg=latitude_deg, longitude_deg=longitude_deg)
-        return None if model.confidence == "insufficient_data" else model
-
-    # The mount may give the place, so the settings alone do not tell it.
-    base = nights.version_of(night)
-    version = base and (base, _solve_values(nights, night), latitude_deg, longitude_deg)
-    return _kept(context, nights, "pointing", night, version, PointingModel | None, build)
-
-
 def _night_drift(alignments: Sequence[Alignment]) -> float | None:
     """Combine the tracking drift of a night's targets.
 
@@ -780,7 +748,6 @@ def _night_performance(context: ControlContext, nights: _Nights, night: str) -> 
         guiding_runs=_guiding_runs(analysis, [run for run in nights.runs if run.session_id == night]),
         # The kept list is shared, so each caller gets a list of its own.
         alignments=list(alignments),
-        pointing_model=_pointing_model(context, nights, night),
         notes=[*notes, *capture_notes],
         health=NightHealth.model_validate_json(nights.health[night]) if night in nights.health else None,
     )

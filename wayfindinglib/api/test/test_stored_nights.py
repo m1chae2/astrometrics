@@ -38,6 +38,13 @@ from wayfindinglib.observatory.performance.nights import (
 HISTORY_NIGHTS = 7
 """How many finished nights the tests record."""
 
+OLD_POINTING_ROW = (
+    '{"sampleCount": 12, "rawRmsArcsec": 41.2, "residualRmsArcsec": 2.1, "improvementPct": 94.9, '
+    '"ihArcsec": -12.5, "idArcsec": 0.0, "meArcsec": 60.0, "maArcsec": 0.0, "chArcsec": 0.0, '
+    '"tfArcsec": 0.0, "totalPolarErrorArcsec": 60.0, "confidence": "high", "message": "Model fitted."}'
+)
+"""A ``pointing`` row as a version with a pointing model stored it."""
+
 
 @pytest.fixture(autouse=True)
 def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
@@ -209,22 +216,40 @@ def test_another_program_reads_the_same_values_without_the_work(
     worked_out = _everything(history)
     assert len(set(built)) == HISTORY_NIGHTS
     assert "guiding_rms_arcsec=0.99" in worked_out["nights"][observing_night_id(FIRST_NIGHT)]
-    assert "PointingModel(" in worked_out["nights"][observing_night_id(FIRST_NIGHT)]
+    assert "Alignment(" in worked_out["nights"][observing_night_id(FIRST_NIGHT)]
     built.clear()
 
     assert _everything(_another_program(history)) == worked_out
     assert built == []
 
 
+def test_a_night_with_a_stored_pointing_model_is_still_read(history: Observatory, built: list[str]) -> None:
+    """A row an older version stored is left alone, and the night reads."""
+    worked_out = _everything(history)
+    night = observing_night_id(FIRST_NIGHT)
+    connection = sqlite3.connect(history._context.butler.library_path / "wayfinding.db")
+    connection.execute(
+        "INSERT INTO night_results (part, night, inputs, result) VALUES ('pointing', ?, 'old', ?)",
+        (night, OLD_POINTING_ROW),
+    )
+    connection.commit()
+    connection.close()
+    built.clear()
+
+    assert _everything(_another_program(history)) == worked_out
+    assert built == []
+    assert _stored(history)["pointing", night] == "old"
+
+
 def test_the_parts_of_every_finished_night_are_stored(history: Observatory) -> None:
-    """The guiding, alignments, captures, pointing and limits have a row."""
+    """The guiding, alignments, captures and limits have a row."""
     _everything(history)
 
     stored = _stored(history)
     for day in range(HISTORY_NIGHTS):
         night = observing_night_id(FIRST_NIGHT + day * 86400.0)
         parts = {part for part, of in stored if of == night}
-        assert parts >= {"guiding", "alignments", "capture", "pointing", "guide_limits"}
+        assert parts >= {"guiding", "alignments", "capture", "guide_limits"}
 
 
 @pytest.mark.parametrize(
@@ -283,7 +308,6 @@ def test_a_frame_solved_again_replaces_its_alignment(history: Observatory) -> No
     for after in (history.performance.get(night), _another_program(history).performance.get(night)):
         assert after.pointing_error_arcsec > before.pointing_error_arcsec
         assert max(solve.delta_ra_arcsec for item in after.alignments for solve in item.attempts) > 499.0
-        assert after.pointing_model != before.pointing_model
 
 
 def test_the_night_in_progress_is_not_stored(history: Observatory, clock: list[float]) -> None:

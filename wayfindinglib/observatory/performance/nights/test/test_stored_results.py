@@ -37,7 +37,6 @@ from wayfindinglib.models.session.telemetry import (
     Alignment,
     AlignmentAttempt,
     AlignmentTrackPoint,
-    PointingModel,
 )
 from wayfindinglib.observatory.performance.focus.focus_drift import FocusDriftResult, FocusDriftStatus
 from wayfindinglib.observatory.performance.nights import stored_results
@@ -51,7 +50,6 @@ METHOD_MODULES = (
     "wayfindinglib.observatory.performance.focus.focus_drift_task",
     "wayfindinglib.observatory.performance.pointing.alignment_history",
     "wayfindinglib.observatory.performance.pointing.alignment_sessions",
-    "wayfindinglib.observatory.performance.pointing.pointing_model",
 )
 """Where the analyses of a night start. Every module they import counts too."""
 
@@ -71,7 +69,6 @@ METHOD_FUNCTIONS = {
         "_focus_drift",
         "_capture",
         "_sentences",
-        "_pointing_model",
         "_guiding_record",
     ),
     "wayfindinglib.drivers.control_record_store": (
@@ -83,7 +80,7 @@ METHOD_FUNCTIONS = {
 }
 """The functions that count in modules that hold much else."""
 
-METHOD_DIGEST = (4, "a04986f4017be15b")
+METHOD_DIGEST = (4, "aaabf10ea123c62b")
 """The method's version, and the digest of the code it stands for."""
 
 
@@ -173,10 +170,6 @@ def _examples() -> dict[str, tuple[Any, Any]]:
             {FilterType.L: (drift, [_statement()]), FilterType.SPEC: (drift, [])},
         ),
         "capture": (tuple[float | None, list[str]], (UNEVEN, ["50 % of the night", ""])),
-        "pointing": (
-            PointingModel | None,
-            PointingModel(sample_count=12, raw_rms_arcsec=UNEVEN, residual_rms_arcsec=1 / 3),
-        ),
         "guide_limits": (tuple[float | None, float | None], (None, 3.76)),
     }
 

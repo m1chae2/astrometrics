@@ -62,6 +62,7 @@ from simulator import (
     camera_cooler,
     clock_fault,
     computer_log,
+    device_dropout,
     ekos_options,
     kstars_launch,
     library_copy,
@@ -1161,6 +1162,27 @@ class SimulatedObservatory:
                 ],
                 "driver.log",
             )  # fmt: skip
+            self._start_dropouts()
+
+    def _start_dropouts(self) -> None:
+        """Let the devices drop out that were asked for (`trouble`).
+
+        The mount only with its real driver, whose park is then an old one.
+        """
+        faults = self._faults()
+        wanted = {
+            "guide-drop": (GUIDE_CAMERA, faults.guide_drop_s, None),
+            "mount-drop": (
+                self.mount_device,
+                faults.mount_drop_s if self.mount_program is not None else 0.0,
+                indi_home(self.root) / ".indi" / "ParkData.xml",
+            ),
+        }
+        for name, (device, after_s, park_file) in wanted.items():
+            if after_s:
+                pictures = self.standin_home / "Pictures"
+                command = device_dropout.dropout_command(self.indi_port, pictures, device, after_s, park_file)
+                self._launch(name, command, f"{name}.log")
 
     def _faults(self) -> trouble.Trouble:
         """Read how the telescope misbehaves.
@@ -1229,8 +1251,9 @@ class SimulatedObservatory:
         port = choose_free_port()
         bus_address = os.environ.get("DBUS_SESSION_BUS_ADDRESS") or f"unix:path=/run/user/{os.getuid()}/bus"
         phd2_port, clock_bin = self.phd2_port, telescope_ssh.ssh_folder(self.root) / "clock"
-        computer_log.write_computer_log(clock_bin, self.standin_home)
-        seconds = self._faults().clock_s
+        faults = self._faults()
+        computer_log.write_computer_log(clock_bin, self.standin_home, bad_night=bool(faults.computer_faults))
+        seconds = faults.clock_s
         if seconds:
             phd2_port = self._start_clock_relay(seconds)
             clock_fault.write_date_program(clock_bin, seconds)

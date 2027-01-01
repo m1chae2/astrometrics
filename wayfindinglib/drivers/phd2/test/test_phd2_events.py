@@ -260,6 +260,10 @@ def test_a_warning_that_comes_back_is_a_new_one() -> None:
         (_CANNOT_RA, {"Event": "SettleDone", "Status": 1}, False),
         (_CANNOT_RA, {"Event": "GuideStep"}, False),
         (_CAMERA_GONE, {"Event": "GuideStep"}, True),
+        # PHD2 connected its equipment again; nothing guides yet.
+        (_CAMERA_GONE, {"Event": "ConfigurationChange"}, True),
+        ("INDI mount was disconnected", {"Event": "ConfigurationChange"}, True),
+        (_CANNOT_RA, {"Event": "ConfigurationChange"}, False),
         ("DEC Calibration Failed: star did not move enough", {"Event": "CalibrationComplete"}, True),
         ("DEC Calibration Failed: star did not move enough", {"Event": "StartCalibration"}, False),
         (_CANNOT_RA, {"Event": "Version"}, True),

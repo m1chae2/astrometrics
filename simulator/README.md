@@ -75,8 +75,11 @@ The first three are on without being named, because the real telescope always do
 | `park-short` | degrees | off | Parking stops this far short of home in declination, and the mount says that it is parked. |
 | `polar-nan` | 1 is on | off | The mount reports its polar alignment error as "not a number". |
 | `clock` | seconds | off | The telescope computer's clock is wrong by this much. Negative is behind. Only what the app reads changes: commands over SSH and PHD2's messages. No clock of this computer is touched. |
+| `guide-drop` | seconds | off | The guide camera drops out this long after the night's first picture of the sky, as when its cable slips. It stays away until you press Connect. |
+| `mount-drop` | seconds | off | The same for the mount. After Connect it says that it is parked, although it is not. |
+| `computer-faults` | 1 is on | off | The telescope computer's log tells of a restart, a guide camera whose cable slipped, and low voltage. |
 
-`ra-play`, `dec-play`, `dec-home`, `park-short` and `polar-nan` need the real mount's driver. A test that needs a mount that follows its motors sets `ra-play=0,dec-play=0`.
+`ra-play`, `dec-play`, `dec-home`, `park-short`, `polar-nan` and `mount-drop` need the real mount's driver. A test that needs a mount that follows its motors sets `ra-play=0,dec-play=0`.
 
 PHD2 itself warns that it cannot correct the mount when the telescope stands still for long enough. For a faster fall in temperature, see [Focus drift](#focus-drift).
 
@@ -126,6 +129,8 @@ A test runs one short evening with the app, KStars, PHD2, Siril and the simulate
 ASTROMETRICS_LONG_LIVE=1 .venv/bin/python -m pytest -s simulator/test/test_integration_night_live.py
 ```
 
+`simulator/test/test_integration_faults_live.py` runs shorter sessions with the faults above: a set start, drop-outs, a wrong clock and a PHD2 that does not answer. Each takes up to 20 minutes. No workflow runs them; start them by hand in the same way, with a home folder of their own.
+
 `ASTROMETRICS_SIMULATOR_FRAMES` names a folder with a subfolder of raw frames for each target; the camera delivers those for that target.
 
 The INDI programs, `rsync` and an SSH server (`sudo apt install openssh-server`) are required. The Flatpak KStars, PHD2, `xvfb-run` and the `gsc` star catalog are optional. KStars needs `xvfb-run`.
@@ -139,6 +144,7 @@ The INDI programs, `rsync` and an SSH server (`sudo apt install openssh-server`)
 | `mount_play.py` | The play in the mount's gears |
 | `mount_extras.py` | A second driver for the mount, which tells the cameras where it really points |
 | `clock_fault.py` | Gives the telescope computer a wrong clock |
+| `device_dropout.py` | Lets a device drop out during a night |
 | `computer_log.py` | Gives the telescope computer its own journal and health readings |
 | `launch.py`, `source_choice.py` | The launcher, and the saved choice of observatory |
 | `observatory.py`, `supervisor.py` | Start and stop the stand-ins, so that none keeps running |

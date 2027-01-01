@@ -585,8 +585,13 @@ class TelescopeService:
                 # A standing axis is one trouble with the guiding it upsets.
                 guiding = self._axis_watch.instead_of(guiding)
                 raised = guiding + self._filter_alerts() + lost + warned
+                lost_soon_told = self._device_watch.guider_losses()
                 raised += guider_alerts(
-                    [item for item in self._guider_warnings if not self._axis_watch.is_told(item)],
+                    [
+                        item
+                        for item in self._guider_warnings
+                        if item["code"] not in lost_soon_told and not self._axis_watch.is_told(item)
+                    ],
                     others=raised,
                     phase=phase,
                     guiding_state=data.get("guiding_state"),

@@ -32,10 +32,18 @@ Off without being named:
   negative is behind. On 29 December 2026 it was -349200. Only what the app
   reads is changed (`simulator.clock_fault`); no clock of this computer is
   touched.
+- ``guide-drop`` (seconds): the guide camera drops out this long after the
+  night's first picture of the sky (`simulator.device_dropout`), as on
+  30 December 2026. It stays away until somebody connects it.
+- ``mount-drop`` (seconds): the same for the mount, which comes back saying
+  that it is parked.
+- ``computer-faults`` (1 is on): the telescope computer's log tells of a
+  restart, a USB device that dropped out and low voltage
+  (`simulator.computer_log`).
 
-All but ``filter-focus`` and ``clock`` need the real mount's driver
-(`simulator.mount_driver`). `PERFECT_MOUNT` is the text that turns the play
-off, for a test that needs a mount that follows its motors.
+The play, ``dec-home``, ``park-short``, ``polar-nan`` and ``mount-drop`` need
+the real mount's driver (`simulator.mount_driver`). `PERFECT_MOUNT` is the text
+that turns the play off, for a test that needs a mount that follows its motors.
 
 This module uses only the standard library, because
 `simulator.motor_controller` reads it too.
@@ -77,9 +85,12 @@ _NAMES = {
     "park-short": "park_short_deg",
     "polar-nan": "polar_nan",
     "clock": "clock_s",
+    "guide-drop": "guide_drop_s",
+    "mount-drop": "mount_drop_s",
+    "computer-faults": "computer_faults",
 }
 #: The names whose value is a size, which cannot be negative.
-_SIZES = ("ra-play", "dec-play", "park-short", "polar-nan")
+_SIZES = ("ra-play", "dec-play", "park-short", "polar-nan", "guide-drop", "mount-drop", "computer-faults")
 
 
 @dataclass(frozen=True)
@@ -93,6 +104,9 @@ class Trouble:
     park_short_deg: float = 0.0
     polar_nan: float = 0.0
     clock_s: float = 0.0
+    guide_drop_s: float = 0.0
+    mount_drop_s: float = 0.0
+    computer_faults: float = 0.0
 
     @property
     def moves_the_aim(self) -> bool:
@@ -107,7 +121,7 @@ class Trouble:
     @property
     def needs_the_real_driver(self) -> bool:
         """Whether a fault that was turned on needs the real mount's driver."""
-        return bool(self.dec_home_deg or self.park_short_deg or self.polar_nan)
+        return bool(self.dec_home_deg or self.park_short_deg or self.polar_nan or self.mount_drop_s)
 
     @classmethod
     def from_text(cls, text: str) -> Trouble:

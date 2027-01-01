@@ -594,6 +594,36 @@ def test_a_guide_camera_that_stops_guiding_is_told_as_guiding_lost(
     assert night.run(2) == []
 
 
+@pytest.mark.parametrize(
+    ("device", "code", "words"),
+    [(GUIDE, "camera_lost", "PHD2 lost the guide camera"), (MOUNT, "mount_lost", "PHD2 lost the mount")],
+)
+@pytest.mark.parametrize("is_gone", [True, False], ids=["unplugged", "only PHD2 lost it"])
+def test_a_loss_that_phd2_tells_first_raises_one_alert(
+    monkeypatch: pytest.MonkeyPatch, device: str, code: str, words: str, is_gone: bool
+) -> None:
+    """PHD2's words come only for a device that is still connected."""
+    night = _GuidedNight(monkeypatch)
+    night.run(30)
+    night.state.update_alerts.reset_mock()
+    night.guiding = False
+    night.set_connected(device, not is_gone)
+    warning = {"code": code, "text": "", "since": night.now}
+    night.service._guiding_service = SimpleNamespace(
+        get_status=lambda: {"history": list(night.history), "state": None, "warnings": [warning]}
+    )
+
+    night.run(12)
+
+    published = [alert for call in night.state.update_alerts.call_args_list for alert in call.args[0]]
+    told = {alert["message"] for alert in published}
+    assert len(told) == 1
+    assert (told == {words}) is not is_gone
+    if not is_gone:
+        # Told at the first poll, with no wait.
+        assert night.state.update_alerts.call_args_list[0].args[0]
+
+
 def test_a_guide_camera_that_drops_without_guiding_stays_quiet(monkeypatch: pytest.MonkeyPatch) -> None:
     """Nothing was guiding, so it is the silent device alert."""
     night = _GuidedNight(monkeypatch)

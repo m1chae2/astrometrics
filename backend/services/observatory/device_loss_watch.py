@@ -20,7 +20,8 @@ for a short time after the last of them.
 When the camera that guides takes guiding with it, the alert is told the way
 "Guiding lost" is, with the camera's words: the same kind and the same id, so
 the desktop app and the phone treat it as they treat lost guiding, and there
-is one alert.
+is one alert. PHD2's own warning that it lost the device is left out from the
+first reading without it (`DeviceLossWatch.guider_losses`).
 
 What was seen is kept in memory only. Only the background loop reads and
 changes it. A request of an app is put in a queue, so it never waits for a
@@ -415,6 +416,24 @@ class DeviceLossWatch:
             Until it is back.
         """
         return any(loss.device.words == "mount" for loss in self._alerts.values())
+
+    def guider_losses(self) -> set[str]:
+        """Say which losses of the guider's equipment this watch will tell.
+
+        PHD2 says that it lost its camera or the mount as soon as they are
+        gone, one reading before this watch tells it. Without this the loss
+        would be told twice, one alert after the other.
+
+        Returns
+        -------
+        codes : `set` [`str`]
+            ``camera_lost`` and ``mount_lost``, the codes of PHD2's warnings,
+            for a device that was gone at the last reading. A device that is
+            still connected, so that only PHD2 lost it, is none.
+        """
+        gone = [loss.device for loss in (*self._suspects.values(), *self._alerts.values())]
+        codes = {"camera_lost"} if any(device.guides for device in gone) else set()
+        return codes | ({"mount_lost"} if any(device.words == "mount" for device in gone) else set())
 
     def alerts(self) -> list[dict[str, str]]:
         """Give the alerts that are raised now.

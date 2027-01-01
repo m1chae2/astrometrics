@@ -294,6 +294,8 @@ _ENDED_BY_SETTLING = frozenset({
     "mount_lost",
 })
 _ENDED_BY_GUIDING = frozenset({"camera_lost", "mount_lost"})
+"""Also ended by ``ConfigurationChange``: PHD2 2.6.14 sends it when it connects
+its equipment, and sends nothing else then."""
 _ENDED_BY_CALIBRATION = frozenset({
     "calibration_failed",
     "guide_speed_changed",
@@ -319,7 +321,8 @@ class GuiderWarnings:
 
         An ``Alert`` adds a warning. A repeat keeps the time it began. A
         warning ends when PHD2 shows that the trouble is over: it settles,
-        guides or calibrates again, or the connection is new.
+        guides or calibrates again, has its equipment back, or the connection
+        is new.
 
         Parameters
         ----------
@@ -338,7 +341,7 @@ class GuiderWarnings:
                 self._kept.clear()
             elif name == "SettleDone" and not event.get("Status"):
                 ended = _ENDED_BY_SETTLING
-            elif name == "GuideStep":
+            elif name in ("GuideStep", "ConfigurationChange"):
                 ended = _ENDED_BY_GUIDING
             elif name == "CalibrationComplete":
                 ended = _ENDED_BY_CALIBRATION

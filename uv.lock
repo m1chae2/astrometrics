@@ -186,7 +186,6 @@ dependencies = [
     { name = "photutils" },
     { name = "pillow" },
     { name = "platformdirs" },
-    { name = "prov" },
     { name = "psutil" },
     { name = "pydantic" },
     { name = "scikit-image" },
@@ -289,7 +288,6 @@ requires-dist = [
     { name = "photutils", specifier = ">=3.1" },
     { name = "pillow" },
     { name = "platformdirs" },
-    { name = "prov" },
     { name = "psutil" },
     { name = "pydantic", specifier = ">=1.10" },
     { name = "scikit-image", marker = "python_full_version >= '3.15'", specifier = ">=0.27.0rc1" },
@@ -2034,15 +2032,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/7d/ea/39b988c938f75cb75d7045b5c69f8bfed47ee2152c8837fb403de29d6fb8/prompt_toolkit-3.0.53.tar.gz", hash = "sha256:9ec8a0ad96d5c56148b3f914aa79c1564c3fde5d2e6b876e7bc327e353cf8fa6", size = 435492, upload-time = "2026-07-26T20:56:14.758Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/54/6f/84908cad2d6aa5144abcf7b42709fe4fdb459bc640ec7ac5786e7693dabc/prompt_toolkit-3.0.53-py3-none-any.whl", hash = "sha256:01c0891d7f9237d5e339f7d3e42cdae80b7534abb1c7c0e3352efba6231492f2", size = 392288, upload-time = "2026-07-26T20:56:12.512Z" },
-]
-
-[[package]]
-name = "prov"
-version = "3.3.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/18/0a/10f1edf28f663b1f89b2e95500b79fba0c188d6e5f2cdd02c3c98147df7a/prov-3.3.1.tar.gz", hash = "sha256:b2807fef9ebff3c017dc27537a75029e27c7cfceab68cdc1a2fc8e92a81cb458", size = 530811, upload-time = "2026-11-24T18:45:59.755Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/4c/31/95ce10eaac296025321d0de263feb10c2e28c093d584c7d5ab595129944b/prov-3.3.1-py3-none-any.whl", hash = "sha256:eff788ad468540646142fa46bc186188fef45ef3cf9ec80bcb356f1cc689979a", size = 178748, upload-time = "2026-11-24T18:45:57.954Z" },
 ]
 
 [[package]]

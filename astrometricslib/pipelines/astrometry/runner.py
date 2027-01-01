@@ -809,7 +809,6 @@ def run_astrometry_analysis(
         kwargs,
         target.id,
         solved_stack.stacked_image if solved_stack is not None else newest_stack_path(target, spectral=False),
-        "input_image",
     )
 
     request = PipelineRequest(

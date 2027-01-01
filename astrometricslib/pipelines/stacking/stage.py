@@ -109,8 +109,8 @@ def stack_frames(
     output_file : `str` or `None`, optional
         Where to save the final stacked image.
     job_id : `str` or `None`, optional
-        The tracked job this stack is running under, if any -- recorded
-        as this run's IVOA provenance Activity when given.
+        The tracked job this stack is running under, if any -- written
+        on the stack's summary when given.
     force : `bool`, optional
         Rebuild the stack even when its frames, calibration frames and
         settings are the same as when the stack on disk was made. Without
@@ -664,7 +664,7 @@ def _finish_made_stack(run: StackRun, stacked_path: str, summary: StackQualitySu
     # so a stack cut short here is stacked again by the next run.
     raise_if_abandoned()
     _point_target_at_stack(run, stacked_path, summary)
-    _record_provenance(run, stacked_path, summary)
+    _record_provenance(run, summary)
     _save_registration_record(run, stacked_path, summary)
     begin_stage(
         QUALITY_STAGE,
@@ -978,38 +978,19 @@ def _point_target_at_stack(run: StackRun, stacked_path: str, summary: StackQuali
         entry._runs.noise = None
 
 
-def _record_provenance(run: StackRun, stacked_path: str, summary: StackQualitySummary) -> None:
-    """Record this run as the provenance activity that made the stack.
+def _record_provenance(run: StackRun, summary: StackQualitySummary) -> None:
+    """Write on the summary which job made the stack.
 
     Parameters
     ----------
     run : `StackRun`
         The run, with a stack made.
-    stacked_path : `str`
-        The stack that was made.
     summary : `StackQualitySummary`
         The stack's quality summary.
     """
-    from astrometricslib.models.provenance import DatasetEntity
-    from astrometricslib.models.quality.quality_summary import STACKING_PIPELINE_VERSION
-    from astrometricslib.pipelines.shared.provenance_recording import (
-        record_pipeline_run,
-        stacked_image_entity_id,
-    )
+    from astrometricslib.pipelines.shared.provenance_recording import record_pipeline_run
 
-    entity_id = stacked_image_entity_id(run.target.id, stacked_path)
-    record_pipeline_run(
-        summary=summary,
-        job_id=run.job_id,
-        target_id=run.target.id,
-        pipeline_name="stacking",
-        pipeline_version=STACKING_PIPELINE_VERSION,
-        generated_entities={
-            entity_id: DatasetEntity(
-                id=entity_id, location=stacked_path, entity_description="entitydesc:stacked-image"
-            )
-        },
-    )
+    record_pipeline_run(summary=summary, job_id=run.job_id)
 
 
 def _save_registration_record(run: StackRun, stacked_path: str, summary: StackQualitySummary) -> None:

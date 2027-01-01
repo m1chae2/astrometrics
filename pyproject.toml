@@ -76,7 +76,6 @@ dependencies = [
     "platformdirs", # the user's data, cache and state folders on Linux and Windows
     "filelock", # one file lock for Linux (flock) and Windows (msvcrt)
     "pandas",
-    "prov", # W3C PROV-XML export/validation for ProvenanceStore.export_target_lineage_as_prov_xml
 ]
 
 [project.optional-dependencies]
@@ -105,7 +104,7 @@ test = [
     "pytest-mock",
     "pytest-xdist", # optional parallel runs: PYTEST_WORKERS=auto ./build/linux/run_tests.sh
     "coverage",
-    "lxml", # validates exported PROV-XML against the vendored W3C schema in tests
+    "lxml", # the documentation site test reads XML with it
     "httpx2", # FastAPI's test client, which the backend's tests use, needs it
     "sympy", # the equations of the pipeline validation notebook (astrometricslib/test)
 ]

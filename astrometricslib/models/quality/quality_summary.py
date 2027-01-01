@@ -210,13 +210,10 @@ class PipelineQualitySummaryBase(BaseModel):
     # saved before gates were recorded.
     gates: list[GateResult] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC), alias="createdAt")
-    # The id of the IVOA provenance Activity (see
-    # astrometricslib.models.provenance) this run was recorded as --
-    # always the same id as the run's job_id. `None` when no job was
-    # open for this run (the job store could not be written), matching
-    # the job log's own behavior of recording nothing in that case.
+    # The id of the job that made this run. `None` when no job was open
+    # for it (the job store could not be written).
     provenance_activity_id: str | None = Field(default=None, alias="provenanceActivityId")
-    # The id of the upstream provenance Entity this run actually
+    # The id of the input this run actually
     # consumed (for example the specific stacked image astrometry
     # solved), superseding upstream_quality_summary_reference's plain
     # category name with a real, resolvable reference. `None` when this

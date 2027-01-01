@@ -307,12 +307,7 @@ def run_asteroid_detection_analysis(
     from astrometricslib.pipelines.shared.provenance_recording import note_stacked_image_upstream
 
     stack_path = path or newest_stack_path(target, spectral=False)
-    note_stacked_image_upstream(kwargs, target.id, stack_path, "input_image")
-    stack_entry = stack_entry_for_path(target, stack_path)
-    astrometry_summary = stack_entry._runs.astrometry if stack_entry is not None else None
-    astrometry_activity_id = astrometry_summary.provenance_activity_id if astrometry_summary else None
-    if astrometry_activity_id is not None:
-        kwargs.setdefault("informant_activity_ids", []).append(astrometry_activity_id)
+    note_stacked_image_upstream(kwargs, target.id, stack_path)
 
     request = PipelineRequest(
         target=target,

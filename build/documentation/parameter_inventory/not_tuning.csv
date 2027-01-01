@@ -96,7 +96,6 @@ astrometricslib/_internal/drivers/outside_services/services.py,VIZIER_TIMEOUT_SE
 astrometricslib/_internal/drivers/program_setup.py,DOWNLOAD_CHUNK_BYTES,software plumbing
 astrometricslib/_internal/drivers/program_setup.py,DOWNLOAD_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/program_setup.py,MSIEXEC_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
-astrometricslib/_internal/drivers/provenance_store.py,ProvenanceStore._connect.timeout,Timeout or wait; affects only failure handling
 astrometricslib/_internal/drivers/quality_store.py,LATEST_READ_MAXIMUM_CHANGED_SUBJECTS,Plumbing: query size
 astrometricslib/_internal/drivers/quality_store.py,LATEST_READ_MAXIMUM_ENTRIES,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/quality_store.py,LATEST_READ_MINIMUM_ROWS,Plumbing: query size

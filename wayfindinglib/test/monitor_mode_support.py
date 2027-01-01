@@ -80,7 +80,6 @@ this list is empty. The test
 
 PRIVATE_REFUSED_COMMANDS = (
     "observatory_guiding_pulse",
-    "observatory_guiding_run_exposure_test",
     "observatory_mount_sync",
 )
 """Commands that are private methods now (issue #134), so no tool offers
@@ -119,7 +118,6 @@ SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
     },
     "observatory_guiding_capture": {"exposure_s": 1.0},
     "observatory_guiding_pulse": {"direction": "north", "duration_ms": 100.0},
-    "observatory_guiding_run_exposure_test": {},
     "observatory_guiding_start": {},
     "observatory_guiding_stop": {},
     "observatory_imaging_capture": {"exposure_s": 1.0},
@@ -372,27 +370,6 @@ class RecordingDrivers:
         """Put the real drivers back on a context other tests share."""
         for name, value in self._previous.items():
             setattr(self.context, name, value)
-
-    def make_guide_exposure_test_reachable(self, monkeypatch: Any) -> None:
-        """Let `run_exposure_test` get past its set-up checks.
-
-        The test first checks that the telescope computer answers and that
-        a guide camera with guide optics is configured. A test machine has
-        neither, so those checks are answered here. The command guard
-        under test comes after them.
-
-        Parameters
-        ----------
-        monkeypatch : `pytest.MonkeyPatch`
-            Undoes the changes after the test.
-        """
-        from types import SimpleNamespace
-
-        from wayfindinglib.observatory.control import remote_transfer_tasks
-
-        monkeypatch.setattr(remote_transfer_tasks, "check_remote_connection", lambda context: True)
-        monkeypatch.setattr(self.context, "active_guide_camera", lambda: SimpleNamespace(name="Guider"))
-        monkeypatch.setattr(self.context, "guider_plate_scale_arcsec_per_px", lambda: 1.0)
 
     def commands_sent(self) -> list[str]:
         """List the commands and device settings that were sent.

@@ -192,8 +192,7 @@ class Recorder:
 def server(monkeypatch: pytest.MonkeyPatch) -> tuple[ToolRegistry, Wayfinder, Recorder]:
     """Build the server's tools over a `Wayfinder` in monitor mode.
 
-    A named target resolves to a fixed sky position, and the guide-camera
-    set-up checks of `run_exposure_test` are answered, so a refusal can only
+    A named target resolves to a fixed sky position, so a refusal can only
     come from the monitor-mode guard.
 
     Returns
@@ -201,8 +200,6 @@ def server(monkeypatch: pytest.MonkeyPatch) -> tuple[ToolRegistry, Wayfinder, Re
     server : `tuple`
         The registry, the library it calls, and the recording drivers.
     """
-    from types import SimpleNamespace
-
     from astrometricslib import SkyPosition
 
     wayfinder = Wayfinder()
@@ -213,13 +210,6 @@ def server(monkeypatch: pytest.MonkeyPatch) -> tuple[ToolRegistry, Wayfinder, Re
         "wayfindinglib.observatory.control.hardware_operations.resolve_destination",
         lambda context, destination: SkyPosition(ra_deg=10.0, dec_deg=20.0),
     )
-    monkeypatch.setattr(
-        "wayfindinglib.observatory.control.remote_transfer_tasks.check_remote_connection",
-        lambda context: True,
-    )
-    context = wayfinder.observatory._context
-    monkeypatch.setattr(context, "active_guide_camera", lambda: SimpleNamespace(name="Guider"))
-    monkeypatch.setattr(context, "guider_plate_scale_arcsec_per_px", lambda: 1.0)
     registry = ToolRegistry(sandbox_paths=True)
     register_reflected_tools(registry, wayfinder, BRANCH_PREFIXES)
     return registry, wayfinder, recorder

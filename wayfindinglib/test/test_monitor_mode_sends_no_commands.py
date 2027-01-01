@@ -62,10 +62,9 @@ def test_the_allowed_list_names_only_real_commands() -> None:
 
 @pytest.mark.parametrize("tool_name", support.refused_tool_names())
 def test_every_command_in_the_manifest_is_refused_in_monitor_mode(
-    wayfinder: Wayfinder, tool_name: str, monkeypatch: pytest.MonkeyPatch
+    wayfinder: Wayfinder, tool_name: str
 ) -> None:
     """A command is refused with `PermissionDeniedError` and sends nothing."""
-    wayfinder.recording.make_guide_exposure_test_reachable(monkeypatch)
     method = support.resolve_tool(wayfinder, tool_name)
     arguments = support.sample_arguments(tool_name)
     with pytest.raises(PermissionDeniedError):

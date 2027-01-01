@@ -2492,19 +2492,6 @@ class IndiInterface(IndiClient):
             return False
         return True
 
-    def _enforce_default_tracking_off(self, telescope_device: PyIndi.BaseDevice) -> None:
-        """Force tracking OFF.
-
-        Does not call connect_to_telescope to avoid recursion.
-        Best-effort: this runs automatically on first connection, so
-        a failure here must not break the connection/status flow that
-        called it.
-        """
-        try:
-            self.mount_controller.set_tracking(telescope_device, False)
-        except INDI_ERRORS as tracking_error:
-            logger.warning("Error enforcing default tracking: %s", tracking_error)
-
     def unpark(self, asked: int | None = None) -> bool:
         """Unparks the telescope.
 

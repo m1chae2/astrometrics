@@ -149,23 +149,6 @@ export function formatDeclinationSexagesimal(value: unknown): string {
 }
 
 /**
- * Describes the time between two timestamps in the largest sensible unit.
- *
- * @param firstTimestamp The earliest timestamp.
- * @param lastTimestamp The latest timestamp.
- * @returns For example "18 min", "2.5 h" or "3.2 d", or an empty string if either is invalid.
- */
-export function formatTimeSpan(firstTimestamp: string, lastTimestamp: string): string {
-    const spanMilliseconds = new Date(lastTimestamp).getTime() - new Date(firstTimestamp).getTime();
-    if (!Number.isFinite(spanMilliseconds) || spanMilliseconds < 0) return '';
-    const spanMinutes = spanMilliseconds / 60000;
-    if (spanMinutes < 90) return `${Math.round(spanMinutes)} min`;
-    const spanHours = spanMinutes / 60;
-    if (spanHours < 48) return `${spanHours.toFixed(1)} h`;
-    return `${(spanHours / 24).toFixed(1)} d`;
-}
-
-/**
  * Picks which of a star's light curve series to plot.
  *
  * Prefers magnitudes, then detrended flux, then normalized flux, then raw
@@ -534,7 +517,6 @@ export function featureWavelength(feature: StarSpectralFeatureTransfer): number 
     return feature.measured_wavelength ?? feature.rest_wavelength ?? 0;
 }
 
-
 /**
  * Divides the tested lines into the absorption lines and bands (dips) and the emission lines (bumps).
  * @param features Every tested line.
@@ -673,18 +655,8 @@ export function formatPeriod(periodDays: number | null | undefined): string {
     return `${periodDays.toFixed(2)} d`;
 }
 
-
 /** The text shown in place of a value that was not measured. */
 export const MISSING_VALUE_TEXT = '–';
-
-/**
- * Tells whether a value is a real number that can be shown.
- * @param value Any value.
- * @returns True for a finite number.
- */
-function isShownNumber(value: unknown): value is number {
-    return typeof value === 'number' && Number.isFinite(value);
-}
 
 /**
  * Formats a catalog spectral type, such as SIMBAD's, as the catalog gives it.

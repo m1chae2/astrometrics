@@ -40,7 +40,7 @@ from astrometricslib.models.tuned_parameter import (
 )
 
 if TYPE_CHECKING:
-    from astrometricslib.foundation.config_schema import AppConfigSchema
+    pass
 
 _instance = None
 
@@ -1783,17 +1783,6 @@ class AppConfiguration:
         value = (value or "").strip()
         return value or None
 
-    def get_focal_ratio(self) -> float:
-        """Return the telescope focal ratio from the configuration.
-
-        Returns
-        -------
-        focal_ratio : `float`
-            The configured focal ratio.
-        """
-        val = self.app_config.get("Observatory.Telescope", "focal_ratio", fallback="0.0")
-        return float(val)
-
     def get(self, *args, **kwargs) -> Any:  # ruff: ignore[missing-type-args, missing-type-kwargs]
         """Proxy to internal ConfigParser get method.
 
@@ -2013,16 +2002,6 @@ class AppConfiguration:
         path.mkdir(parents=True, exist_ok=True)
         return path
 
-    def get_frames_file_path(self, filename: str) -> Path:
-        """Return the absolute path to a file within the frames directory.
-
-        Returns
-        -------
-        file_path : `Path`
-            Absolute path to `filename` within the frames directory.
-        """
-        return self.get_frames_path() / filename
-
     def get_remote_pictures_path(self) -> str:
         """Return the remote path for pictures on the telescope controller.
 
@@ -2196,46 +2175,3 @@ class AppConfiguration:
             OS niceness value for batch worker processes.
         """
         return int(self.get_value("Processing.Parallelism", "worker_niceness", fallback="10"))
-
-    def get_schema(self) -> AppConfigSchema:
-        """Return a validated AppConfigSchema for the current configuration.
-
-        The equipment is not part of it: `get_telescopes`, `get_cameras` and
-        `get_guide_scopes` give the equipment models.
-
-        Returns
-        -------
-        schema : `AppConfigSchema`
-            Validated configuration schema built from current values.
-        """
-        from astrometricslib.foundation.config_schema import (
-            AppConfigSchema,
-            ParallelismConfig,
-            ProcessingConfig,
-        )
-
-        # Build processing config
-        rejection_sigma_low, rejection_sigma_high = self.get_stack_rejection_sigma()
-        processing = ProcessingConfig(
-            siril_executable=self.get_siril_executable(),
-            path=str(self.get_library_path()),
-            frames_path=str(self.get_frames_path()),
-            rejection_sigma_mode=self.get_stack_rejection_sigma_mode(),
-            rejection_sigma_low=rejection_sigma_low,
-            rejection_sigma_high=rejection_sigma_high,
-            filter_wfwhm_percentile=self.get_stack_filter_wfwhm_percentile(),
-            filter_round_percentile=self.get_stack_filter_round_percentile(),
-            stack_weight=self.get_stack_weight(),
-            generate_rejmap=self.get_stack_generate_rejmap(),
-            background_homogeneity_check_enabled=self.get_background_homogeneity_check_enabled(),
-            set_aside_bad_frames_enabled=self.get_set_aside_bad_frames_enabled(),
-        )
-
-        # Build parallelism config
-        parallelism = ParallelismConfig(
-            workers_per_job=str(self.get_workers_per_job()),
-            max_concurrent_jobs=self.get_max_concurrent_jobs(),
-            worker_niceness=self.get_worker_niceness(),
-        )
-
-        return AppConfigSchema(processing=processing, parallelism=parallelism)

@@ -7,7 +7,7 @@
  */
 import React, { useState, useEffect } from 'react';
 import { NumberInput } from '../common/components/NumberInput';
-import { PlanItem } from './context/PlanningContext';
+import { PlanItem } from './planItem';
 import { filterLabel } from './observationModel';
 import { EXPOSURE_STEPS_S } from './exposureSteps';
 import { FilterType } from '../common/types/backendTypes';

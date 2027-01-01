@@ -174,34 +174,6 @@ export async function fetchTargetFrameAsFits(
 }
 
 /**
- * Fetches a raw target FITS frame path via RPC and retrieves it as a binary blob.
- */
-export async function fetchTargetFrame(
-    objectId: string,
-    gain: number | null,
-    exposureS: number,
-    index = 0,
-    signal?: AbortSignal
-): Promise<Blob> {
-    const path = await callBackend("images:get_target_frame", {
-        target_id: objectId,
-        gain,
-        exposure_s: exposureS,
-        index
-    });
-    await loadStaticMounts();
-    const src = resolveImageSrc(path);
-    if (!src) {
-        throw new Error(`The backend serves no folder that holds the target frame ${path}`);
-    }
-    const response = await fetchImageFile(src, signal);
-    if (!response.ok) {
-        throw new Error(`Failed to fetch target frame blob from path ${src}: ${response.status} ${response.statusText}`);
-    }
-    return response.blob();
-}
-
-/**
  * Fetches proper visual representation and statistics for a specific light frame.
  */
 export async function fetchLightFrame(

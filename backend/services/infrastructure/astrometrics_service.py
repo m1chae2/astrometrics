@@ -126,24 +126,6 @@ class AstrometricsService:
 
         self._broadcast_event("system_state_update", state_to_send)
 
-    def update_health_metrics(self, category: str, updates: dict[str, Any]) -> None:
-        """Update system health status metrics and broadcast the state update.
-
-        Nothing is sent when the merged metrics are the same as before.
-
-        ### Parameters
-        - category: Either 'resources' or 'indi'.
-        - updates: Dict of health status metrics.
-        """
-        with self._lock:
-            current = self._state["health"].get(category)
-            if current is None or {**current, **updates} == current:
-                return
-            current.update(updates)
-            state_to_send = dict(self._state)
-
-        self._broadcast_event("system_state_update", state_to_send)
-
     def update_library_status(self, status: dict[str, Any]) -> None:
         """Update who holds the library claim and broadcast the change.
 

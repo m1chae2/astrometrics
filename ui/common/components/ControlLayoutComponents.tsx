@@ -8,31 +8,11 @@ export interface ControlLayoutBaseProps {
 }
 
 /**
- * ControlContainer Component
- * A flex row container for holding columns of controls.
- */
-export const ControlContainer: React.FC<ControlLayoutBaseProps> = ({ children, className = '', style }) => (
-    <div className={`controls ${className}`} style={style}>
-        {children}
-    </div>
-);
-
-/**
  * ControlColumn Component
  * A vertical column for stacking parameter rows.
  */
 export const ControlColumn: React.FC<ControlLayoutBaseProps> = ({ children, className = '', style }) => (
     <div className={`controls__column ${className}`} style={style}>
-        {children}
-    </div>
-);
-
-/**
- * SectionLabel Component
- * A small uppercase label for subdividing control sections.
- */
-export const SectionLabel: React.FC<ControlLayoutBaseProps> = ({ children, className = '', style }) => (
-    <div className={`controls__section-label ${className}`} style={style}>
         {children}
     </div>
 );
@@ -56,12 +36,4 @@ export const ParameterRow: React.FC<ParameterRowProps> = ({ label, children, cla
         {children}
         {unit && <span className="parameter__unit">{unit}</span>}
     </div>
-);
-
-/**
- * VerticalDivider Component
- * A simple vertical line for visually separating columns.
- */
-export const VerticalDivider: React.FC<{ className?: string }> = ({ className = '' }) => (
-    <div className={`vertical-divider ${className}`} />
 );

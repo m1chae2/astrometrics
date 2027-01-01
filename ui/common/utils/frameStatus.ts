@@ -145,12 +145,3 @@ export function describeFrameStatus(
         restoreNote: '',
     };
 }
-
-/**
- * Turns a status filter value into the form the filter text uses: lower case, with spaces as hyphens.
- * @param value What the person typed after `status:`, such as `Set aside`.
- * @return For example `set-aside`.
- */
-export function normalizeStatusFilter(value: string): string {
-    return value.trim().toLowerCase().replace(/\s+/g, '-');
-}

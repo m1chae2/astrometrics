@@ -70,20 +70,6 @@ interface Props extends React.HTMLAttributes<HTMLDivElement> {
 }
 
 /**
- * Writes what the session does now: the step, the pictures taken of those planned and the time left.
- * The queue writes it for a night whose target has no card.
- * @param session The session.
- * @return The line, or an empty string when the session says nothing.
- */
-export function liveText(session: ObservingSession): string {
-    const { step_label: stepLabel, exposure, remaining_s: remainingS } = session;
-    const parts = stepLabel ? [stepLabel] : [];
-    if (exposure) parts.push(`${exposure.frames_taken} of ${exposure.frames_planned} pictures`);
-    if (typeof remainingS === 'number') parts.push(`${formatTimeLeft(remainingS)} left`);
-    return parts.join(' · ');
-}
-
-/**
  * Writes a time that is left or missing: "under 1 min" below one minute, else as {@link formatTotalTime}.
  * @param seconds The time in seconds.
  * @return The short phrase.

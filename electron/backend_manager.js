@@ -320,10 +320,6 @@ export class BackendManager {
     }
   }
 
-  _getAppPath(...parts) {
-    return path.join(this.app.getAppPath(), ...parts);
-  }
-
   /**
    * Logs the spawned backend's output and watches it for the line that says the backend is ready.
    *

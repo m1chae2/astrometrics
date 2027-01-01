@@ -137,14 +137,3 @@ def test_astrometry_pulls_solved_coordinates_when_unpopulated(tmp_path: Path) ->
         assert (target.sky.ra.deg, target.sky.dec.deg) == (180.0, -45.0)
     finally:
         config.update_config({"Image Library": {"path": original_path}})
-
-
-def test_plot_fits_star_field_handles_none_image_data() -> None:
-    """Verify plot_fits_star_field handles None image_data gracefully."""
-    import matplotlib.pyplot as plt
-
-    from astrometricslib.visualization import plot_fits_star_field
-
-    ax = plot_fits_star_field(image_data=None, stellar_objects=[])
-    assert ax is not None
-    plt.close(ax.figure)

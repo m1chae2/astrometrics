@@ -11,19 +11,6 @@ import { callBackend } from '../backendApi';
 import type { BlinkPair, FrameStatusReport, LiveFrameChecks } from '../../types/backendTypes';
 
 /**
- * Reads the status of every frame of a target, including the frames set aside.
- * @param targetId The target.
- * @return The report, or `null` when it could not be read.
- */
-export async function fetchFrameStatuses(targetId: string): Promise<(FrameStatusReport & LiveFrameChecks) | null> {
-    try {
-        return await readFrameStatuses(targetId);
-    } catch {
-        return null;
-    }
-}
-
-/**
  * Reads the status of every frame of a target, and throws when the call fails.
  * The call is quiet: a failure shows no message, because a backend that is not reachable is a status.
  * @param targetId The target.

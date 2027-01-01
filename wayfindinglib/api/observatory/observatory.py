@@ -53,7 +53,6 @@ if TYPE_CHECKING:
     from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver
     from wayfindinglib.drivers.interfaces.mount_driver import MountDriver
     from wayfindinglib.drivers.interfaces.remote_transfer_driver import RemoteTransferDriver
-    from wayfindinglib.drivers.interfaces.switch_driver import SwitchDriver
     from wayfindinglib.drivers.interfaces.weather_driver import WeatherDriver
     from wayfindinglib.models.session.correction_config import CorrectionConfig
     from wayfindinglib.models.session.equipment_performance import ObservationPerformance
@@ -581,22 +580,6 @@ class Observatory:
     def _enclosure_driver(self, enclosure_driver: EnclosureDriver) -> None:
         """Set the enclosure driver."""
         self._context.enclosure_driver = enclosure_driver
-
-    @property
-    def _switch_driver(self) -> SwitchDriver:
-        """The power switch driver.
-
-        Returns
-        -------
-        switch_driver : `SwitchDriver`
-            The active power switch driver.
-        """
-        return self._context.switch_driver
-
-    @_switch_driver.setter
-    def _switch_driver(self, switch_driver: SwitchDriver) -> None:
-        """Set the power switch driver."""
-        self._context.switch_driver = switch_driver
 
     @property
     def _weather_driver(self) -> WeatherDriver:

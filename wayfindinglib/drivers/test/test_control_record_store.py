@@ -545,40 +545,6 @@ def test_an_older_database_gets_the_frame_column(tmp_path: Path) -> None:
     assert row["source_frame"] is None
 
 
-def test_repeated_attempts_are_reported_and_removed_only_on_request(tmp_path: Path) -> None:
-    """The cleanup reports first, deletes only with apply, keeps newest."""
-    import sqlite3
-
-    store = ControlRecordStore(db_path=str(tmp_path / "repeats.db"))
-    store.open_for_writing()
-    # Rows as an older version wrote them: no frame name, no repeat check.
-    connection = sqlite3.connect(store.db_path)
-    rows = [
-        ("NGC 6888", 1722853334.0, 1290.61),
-        ("NGC 6888", 1722853334.0, 1277.01),
-        ("M 81", 1706780004.0, -1861.31),
-        ("M 81", 1706780004.0, -1861.31),
-        ("M 81", 1706790000.0, -1800.00),
-    ]
-    connection.executemany(
-        "INSERT INTO alignment_attempts (target_name, timestamp, status, delta_ra_arcsec) "
-        "VALUES (?, ?, 'warning', ?)",
-        rows,
-    )
-    connection.commit()
-    connection.close()
-
-    report = store.remove_repeated_alignment_attempts()
-    assert report == {"groups": 2, "repeated_ids": [1, 3], "removed": 0}
-    assert len(store.get_alignment_attempts()) == 5
-
-    report = store.remove_repeated_alignment_attempts(apply=True)
-    assert report["removed"] == 2
-    kept = {(row["target_name"], row["delta_ra_arcsec"]) for row in store.get_alignment_attempts()}
-    assert kept == {("NGC 6888", 1277.01), ("M 81", -1861.31), ("M 81", -1800.00)}
-    assert store.remove_repeated_alignment_attempts()["groups"] == 0
-
-
 def test_data_versions_change_when_a_guiding_sample_is_added(store: ControlRecordStore) -> None:
     """The version of the samples table changes with a new row; others stay."""
     before = store.data_versions()

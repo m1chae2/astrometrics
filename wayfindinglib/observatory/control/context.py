@@ -53,7 +53,6 @@ if TYPE_CHECKING:
     from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver
     from wayfindinglib.drivers.interfaces.mount_driver import MountDriver
     from wayfindinglib.drivers.interfaces.remote_transfer_driver import RemoteTransferDriver
-    from wayfindinglib.drivers.interfaces.switch_driver import SwitchDriver
     from wayfindinglib.drivers.interfaces.weather_driver import WeatherDriver
     from wayfindinglib.drivers.phd2.phd2_client import PHD2Client
     from wayfindinglib.drivers.ssh_port_forward import SshPortForward
@@ -200,7 +199,6 @@ class ControlContext:
         self._camera_driver: CameraDriver | None = None
         self._guide_camera_driver: CameraDriver | None = None
         self._enclosure_driver: EnclosureDriver | None = None
-        self._switch_driver: SwitchDriver | None = None
         self._weather_driver: WeatherDriver | None = None
         self._remote_transfer_driver: RemoteTransferDriver | None = None
         # The (driver name, host, pictures path) the cached remote transfer
@@ -508,26 +506,6 @@ class ControlContext:
     def enclosure_driver(self, enclosure_driver: EnclosureDriver) -> None:
         """Set the enclosure driver."""
         self._enclosure_driver = enclosure_driver
-
-    @property
-    def switch_driver(self) -> SwitchDriver:
-        """The power switch driver. Always INDI today.
-
-        Returns
-        -------
-        switch_driver : `SwitchDriver`
-            The active power switch driver.
-        """
-        if self._switch_driver is None:
-            from wayfindinglib.drivers.interfaces.registry import build_switch_driver_registry
-
-            self._switch_driver = self._build_protocol_driver(build_switch_driver_registry(), "indi")
-        return self._switch_driver
-
-    @switch_driver.setter
-    def switch_driver(self, switch_driver: SwitchDriver) -> None:
-        """Set the power switch driver."""
-        self._switch_driver = switch_driver
 
     @property
     def weather_driver(self) -> WeatherDriver:

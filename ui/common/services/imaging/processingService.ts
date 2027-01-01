@@ -32,18 +32,6 @@ export async function processTarget(
 const DEFAULT_JOBS_LIMIT = 50;
 
 /**
- * Checks if a processing job is active for a target.
- */
-export async function isProcessing(objectId: string): Promise<boolean> {
-    try {
-        const result = await callBackend('processing:status', { target_id: objectId });
-        return result?.processing ?? false;
-    } catch {
-        return false;
-    }
-}
-
-/**
  * Requests cancellation of a processing job.
  * @return The answer, whose `message` says why a job was not stopped (for example,
  *   it runs in another program), or null if the request failed.
@@ -123,7 +111,6 @@ export const analyzeTarget = (
     stackPath?: string
 ) => analyzeImage(objectId, imageFiles, filterType, 'photometry', stages, stackPath);
 
-
 /**
  * Fetches the results of variability analysis.
  */
@@ -137,7 +124,6 @@ export async function fetchAnalysisResults(
         return null;
     }
 }
-
 
 // useStackingJob fires two independent effects that both call fetchJobs() for
 // the same target as soon as it's selected (job-history load + process-status

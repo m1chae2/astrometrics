@@ -4,9 +4,8 @@ Resolves a named target/star against the local Astrometrics database or
 SIMBAD, and retrieves objects within a sky region for `SkyEngine`.
 """
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-import astropy.units as u
 from astropy.coordinates import SkyCoord
 
 from astrometricslib import StellarObject, Target
@@ -188,65 +187,6 @@ def get_sources(
             if online_source.id not in local_ids:
                 sources.append(online_source)
     return sources
-
-
-def get_library_star_summaries(
-    sky: SkyEngine,
-    ra_deg: float,
-    dec_deg: float,
-    radius_deg: float,
-    magnitude_range: tuple[float, float] | None = None,
-) -> list[dict[str, Any]]:
-    """Retrieve quick summaries of the user's own stars in a sky region.
-
-    `get_sources` reads each library star in full, so it takes seconds on a
-    large library. This makes one summary query (`stars.query`), which reads
-    only the saved columns of the stars in the region.
-
-    Parameters
-    ----------
-    sky : `SkyEngine`
-        The sky engine providing the local Astrometrics catalog.
-    ra_deg : float
-        Center Right Ascension in degrees.
-    dec_deg : float
-        Center Declination in degrees.
-    radius_deg : float
-        Search radius in degrees.
-    magnitude_range : Tuple[float, float], optional
-        Lowest and highest magnitude to keep, ends included. Stars with no
-        saved magnitude are left out. Every star is kept when omitted.
-
-    Returns
-    -------
-    List[Dict[str, Any]]
-        One dict per star inside the region, with keys ``id``, ``name``,
-        ``ra``, ``dec``, ``targetIds``, ``hasSpectra``, ``hasPhotometry``,
-        ``magnitude`` and ``spectralType`` (the class letter of the star's
-        own best spectrum, empty when it has none).
-    """
-    magnitude_min, magnitude_max = magnitude_range if magnitude_range is not None else (None, None)
-    summaries = sky._astrometrics.stars.query(
-        near=SkyCoord(ra=ra_deg * u.deg, dec=dec_deg * u.deg, frame="icrs"),
-        radius=radius_deg * u.deg,
-        magnitude_max=magnitude_max,
-    )
-    return [
-        {
-            "id": star.id,
-            "name": star.name,
-            "ra": star.ra_deg,
-            "dec": star.dec_deg,
-            "targetIds": star.target_ids,
-            "hasSpectra": star.has_spectra,
-            "hasPhotometry": star.has_photometry,
-            "magnitude": star.magnitude,
-            "hasCatalogMagnitude": star.magnitude is not None,
-            "spectralType": star.spectral_class or "",
-        }
-        for star in summaries
-        if magnitude_min is None or (star.magnitude is not None and star.magnitude >= magnitude_min)
-    ]
 
 
 def get_online_catalog_sources(

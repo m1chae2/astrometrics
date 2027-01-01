@@ -561,65 +561,6 @@ class ControlRecordStore:
             if connection is not None:
                 connection.close()
 
-    def remove_repeated_alignment_attempts(self, apply: bool = False) -> dict[str, Any]:
-        """Find, and on request delete, alignment attempts stored twice.
-
-        Rows with the same target and the same time are one attempt: a
-        frame brought into the library twice, or solved twice. The newest
-        row of each group (the latest solve) is kept and the others are
-        removed. Rows of different frames (different ``source_frame``) are
-        never grouped. Nothing is deleted unless ``apply`` is true, so a
-        first call shows what would go.
-
-        Parameters
-        ----------
-        apply : `bool`, optional
-            True to delete the repeated rows. Defaults to False (report only).
-
-        Returns
-        -------
-        report : `dict` [`str`, `Any`]
-            ``groups``: how many attempts were stored more than once.
-            ``repeated_ids``: the ids of the rows that are (or would be)
-            removed. ``removed``: how many rows were deleted (0 unless
-            ``apply``).
-
-        Raises
-        ------
-        StorageError
-            Raised if the database cannot be read or written.
-        """
-        grouping = (
-            "target_name IS a.target_name AND timestamp = a.timestamp AND source_frame IS a.source_frame"
-        )
-        query = (
-            "SELECT a.id FROM alignment_attempts AS a WHERE EXISTS ("
-            f"SELECT 1 FROM alignment_attempts WHERE {grouping} AND id > a.id) ORDER BY a.id"
-        )
-        group_query = (
-            "SELECT COUNT(*) FROM (SELECT 1 FROM alignment_attempts "
-            "GROUP BY target_name, timestamp, source_frame HAVING COUNT(*) > 1)"
-        )
-        connection = None
-        try:
-            connection = self._connect()
-            repeated_ids = [row["id"] for row in connection.execute(query)]
-            groups = connection.execute(group_query).fetchone()[0]
-            removed = 0
-            if apply and repeated_ids:
-                connection.executemany(
-                    "DELETE FROM alignment_attempts WHERE id = ?", [(row_id,) for row_id in repeated_ids]
-                )
-                bump_data_version(connection, "alignment_attempts")
-                connection.commit()
-                removed = len(repeated_ids)
-        except sqlite3.Error as error:
-            raise StorageError(f"Could not check the alignment attempts in {self.db_path}.") from error
-        finally:
-            if connection is not None:
-                connection.close()
-        return {"groups": groups, "repeated_ids": repeated_ids, "removed": removed}
-
     def get_alignment_attempts(
         self, target_name: str | None = None, limit: int = 100
     ) -> list[dict[str, Any]]:

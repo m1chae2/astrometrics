@@ -279,7 +279,6 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("_internal/drivers/local_database.py", "*"): "database snapshots and backups",
     ("_internal/drivers/program_setup.py", "*"): "downloads and unpacks outside programs",
     ("_internal/drivers/siril/astrometry/plate_solve.py", "*"): "Siril work folder",
-    ("_internal/drivers/siril/astrometry/sequence_solve.py", "*"): "Siril work folder",
     ("_internal/drivers/siril/core/_pipes_posix.py", "*"): "pipes to Siril",
     ("_internal/drivers/siril/core/_pipes_windows.py", "*"): "pipes to Siril",
     ("_internal/drivers/siril/core/catalog_setup.py", "*"): "Siril catalog download",

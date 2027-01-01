@@ -16,21 +16,19 @@ key and the internet, and it is asked once.
 """
 
 import logging
-from collections.abc import Sequence
 from typing import Any
 
 from astropy.io import fits
 
 from astrometricslib._internal.drivers.astrometry_net_client import AstrometryNetOnlineClient
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_header
-from astrometricslib._internal.drivers.interfaces.plate_solve_driver import FrameSolve, PlateSolveDriver
+from astrometricslib._internal.drivers.interfaces.plate_solve_driver import PlateSolveDriver
 from astrometricslib._internal.drivers.siril.astrometry.plate_solve import (
     SOLVE_TIMEOUT_SECONDS,
     missing_inputs,
     read_inputs,
     solve_image,
 )
-from astrometricslib._internal.drivers.siril.astrometry.sequence_solve import solve_frames
 from astrometricslib.foundation.config import AppConfiguration, get_configuration
 
 logger = logging.getLogger(__name__)
@@ -118,34 +116,6 @@ class SirilPlateSolveDriver(PlateSolveDriver):
         if image_path:
             return self.online_client.solve_image(image_path, **hints)
         return None
-
-    def solve_frames(self, image_paths: Sequence[str], **hints: Any) -> dict[str, FrameSolve]:
-        """Solve every frame of a session with Siril, each on its own.
-
-        The first frame is solved alone, and the others in groups with one
-        Siril run for each group (`sequence_solve.solve_frames`). A frame
-        with no solution is not sent to the online service: photometry needs
-        a solution that is the same kind for every frame of the session, and
-        a frame Siril cannot solve from its start position is rarely one the
-        online service would solve better.
-
-        Parameters
-        ----------
-        image_paths : `Sequence` [`str`]
-            The frames of one session, the first being the reference frame.
-        **hints
-            The hints of `PlateSolveDriver.solve`.
-
-        Returns
-        -------
-        solves : `dict` [`str`, `FrameSolve`]
-            One entry for each frame, with its solved header or the reason it
-            has none.
-        """
-        hints.setdefault("verbose", False)
-        return solve_frames(
-            image_paths, self.siril_executable, hints, timeout_seconds=self._solve_time_limit(hints)
-        )
 
     @staticmethod
     def _solve_time_limit(hints: dict[str, Any]) -> float:

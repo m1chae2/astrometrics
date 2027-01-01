@@ -25,7 +25,6 @@ from wayfindinglib.drivers.interfaces.focuser_driver import FocuserDriver
 from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver
 from wayfindinglib.drivers.interfaces.mount_driver import MountDriver
 from wayfindinglib.drivers.interfaces.remote_transfer_driver import RemoteTransferDriver
-from wayfindinglib.drivers.interfaces.switch_driver import SwitchDriver
 from wayfindinglib.drivers.interfaces.weather_driver import WeatherDriver
 from wayfindinglib.models.equipment_and_site.driver_protocols import (
     INDI_PROTOCOL,
@@ -101,19 +100,6 @@ def build_enclosure_driver_registry() -> dict[str, type[EnclosureDriver]]:
     from wayfindinglib.drivers.indi.enclosure_driver import IndiEnclosureDriver
 
     return {INDI_PROTOCOL: IndiEnclosureDriver}
-
-
-def build_switch_driver_registry() -> dict[str, type[SwitchDriver]]:
-    """Return the protocol-name -> `SwitchDriver` class registry.
-
-    Returns
-    -------
-    registry : `dict` [`str`, `type` [`SwitchDriver`]]
-        Maps a protocol name (e.g. ``"indi"``) to its `SwitchDriver` subclass.
-    """
-    from wayfindinglib.drivers.indi.switch_driver import IndiSwitchDriver
-
-    return {INDI_PROTOCOL: IndiSwitchDriver}
 
 
 def build_weather_driver_registry() -> dict[str, type[WeatherDriver]]:

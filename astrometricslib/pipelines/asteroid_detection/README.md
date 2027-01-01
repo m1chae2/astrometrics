@@ -31,8 +31,6 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `detection.py` | Links the points and tests the tracks |
 | `ephemeris.py` | Asks SkyBoT about known asteroids |
 | `record_quality.py`, `metrics.py` | Build, declare and store the checks |
-| `mpc_report.py` | Writes positions in the formats of the Minor Planet Center; no step calls it yet, and nothing is sent |
-| `rotation_period.py` | Looks for the spin of an asteroid in its brightness; no step calls it yet |
 
 ## Related pages
 

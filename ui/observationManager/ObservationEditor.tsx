@@ -15,7 +15,7 @@ import { ImagePlanner, ImageConfig } from './ImagePlanner';
 import { StartLine } from './StartLine';
 import { DitherSettings } from './DitherSettings';
 import { ImageRow } from './ImageRow';
-import { PlanItem } from './context/PlanningContext';
+import { PlanItem } from './planItem';
 import { ExposureTable } from './ExposureTable';
 import { ObservationNote } from './ObservationNote';
 import { SectionPanel } from '../common/components/SectionPanel';

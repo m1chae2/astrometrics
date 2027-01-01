@@ -102,9 +102,6 @@ astrometricslib/_internal/drivers/quality_store.py,LATEST_READ_MINIMUM_ROWS,Plum
 astrometricslib/_internal/drivers/quality_store.py,MAXIMUM_SUBJECT_IDS_PER_QUERY,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/quality_store.py,SCHEMA_VERSION,software plumbing
 astrometricslib/_internal/drivers/siril/astrometry/plate_solve.py,SOLVE_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
-astrometricslib/_internal/drivers/siril/astrometry/sequence_solve.py,FRAMES_PER_GROUP,"Plumbing: timeout, cache size, retention or query size"
-astrometricslib/_internal/drivers/siril/astrometry/sequence_solve.py,SEQUENCE_BASE_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
-astrometricslib/_internal/drivers/siril/astrometry/sequence_solve.py,SEQUENCE_TIMEOUT_SECONDS_PER_FRAME,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/siril/astrometry/solve_driver.py,SirilPlateSolveDriver.solve.image_height,Fallback image size used only when the caller gives none
 astrometricslib/_internal/drivers/siril/astrometry/solve_driver.py,SirilPlateSolveDriver.solve.image_width,Fallback image size used only when the caller gives none
 astrometricslib/_internal/drivers/siril/core/_pipes_windows.py,PIPE_CONNECT_TIMEOUT_SECONDS,"Plumbing: timeout, cache size, retention or query size"
@@ -157,7 +154,6 @@ astrometricslib/foundation/config.py,[Observatory.Constraints] max_altitude,"Phy
 astrometricslib/foundation/config.py,[Observatory.Constraints] min_altitude,"Physical limit of altitude, used as the setting's default"
 astrometricslib/foundation/config.py,[Observatory.Guiding] phd2_port,Network port default
 astrometricslib/foundation/config.py,[Observatory.Telescope] focal_length_mm,0 means not set; equipment value
-astrometricslib/foundation/config.py,[Observatory.Telescope] focal_ratio,0 means not set; equipment value
 astrometricslib/foundation/config.py,[Observatory.Telescope] indi_port,Network port default
 astrometricslib/foundation/config.py,[Processing.Parallelism] max_concurrent_jobs,Plumbing: job concurrency
 astrometricslib/foundation/config.py,[Processing.Parallelism] worker_niceness,Process priority
@@ -215,16 +211,6 @@ astrometricslib/pipelines/asteroid_detection/detection.py,_LINEAR_FIT_TOTAL_SUM_
 astrometricslib/pipelines/asteroid_detection/detection.py,_POLAR_COS_DEC_LIMIT,Switch to exact distance near poles; accuracy guard
 astrometricslib/pipelines/asteroid_detection/detection.py,_SECONDS_PER_HOUR,unit or physical constant
 astrometricslib/pipelines/asteroid_detection/ephemeris.py,_DEFAULT_MAX_QUERIES_PER_RUN,Plumbing: query cap
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_ADES_TRACKLET_WIDTH,MPC/ADES report format width
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_ARCSEC_PER_DEGREE,unit or physical constant
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_DAY_FRACTION_UNITS_PER_DAY,unit or physical constant
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_DEGREES_PER_HOUR_OF_RA,unit or physical constant
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_DESIGNATION_WIDTH,MPC/ADES report format width
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_HOURS_PER_DAY,unit or physical constant
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_MPC_LINE_LENGTH,MPC/ADES report format width
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_OBSERVATORY_CODE_WIDTH,MPC/ADES report format width
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_SECONDS_OF_TIME_PER_HOUR,unit or physical constant
-astrometricslib/pipelines/asteroid_detection/mpc_report.py,_SECONDS_PER_DAY,unit or physical constant
 astrometricslib/pipelines/asteroid_detection/pipeline.py,_POSITION_ERROR_MATCH_RADIUS_VOTE_BINS,Fixed multiple of the vote bin (MOV-D09: three vote bins); relative
 astrometricslib/pipelines/asteroid_detection/record_quality.py,gate_for_measurement.ephemeris_candidates_unchecked,Count that means none unchecked
 astrometricslib/pipelines/astrometry/pre_processing/source_detection.py,BACKGROUND_SAMPLE_SEED,software plumbing
@@ -407,9 +393,6 @@ astrometricslib/pipelines/shared/registration_record.py,HOMOGRAPHY_LENGTH,Homogr
 astrometricslib/pipelines/shared/registration_record.py,REGISTRATION_RECORD_VERSION,software plumbing
 astrometricslib/pipelines/shared/session_identification.py,_resolve_frame_wcs_with_fit.solve_timeout,Plate-solve timeout; affects only failure handling
 astrometricslib/pipelines/shared/session_identification.py,resolve_frame_wcs.solve_timeout,Plate-solve timeout; affects only failure handling
-astrometricslib/pipelines/shared/star_analysis.py,MAXIMUM_ROWS_PER_LIST,List length for display
-astrometricslib/pipelines/shared/star_analysis.py,TOP_CANDIDATES,List length for display
-astrometricslib/pipelines/shared/star_analysis.py,_round.digits,Rounding digits for display
 astrometricslib/pipelines/shared/star_catalog_queries.py,query_star_summaries.offset,Paging start of a query; zero means the first row; not tuning
 astrometricslib/pipelines/shared/star_finding.py,_PEAK_SEARCH_HALF_BOX_PX,"Search box for the finder's own peak pixel around a centroid; structure of the method (2 px finds every peak, checked on M 27 2026-12-16)"
 astrometricslib/pipelines/shared/star_overlay.py,BATCH_SIZE,Overlay pass size; affects only speed
@@ -632,10 +615,6 @@ astrometricslib/utilities/spectroscopy_models.py,ConfigLoader.load_spectroscopy_
 astrometricslib/utilities/stack_labels.py,LABELS_FILE_VERSION,Version number of the saved labels-file layout; plumbing
 astrometricslib/utilities/stack_preview_path.py,PREVIEW_JPEG_QUALITY,Output file quality setting
 astrometricslib/visualization/helpers.py,plot_astrometry.limit,Row or item cap that callers pass; plumbing
-astrometricslib/visualization/helpers.py,plot_fits_star_field.active_index,Index of the highlighted star; 0 means the first
-astrometricslib/visualization/helpers.py,plot_fits_star_field.percentile,Display stretch percentile; not used in results
-astrometricslib/visualization/helpers.py,plot_photometry_analysis.hspace,Plot layout spacing
-astrometricslib/visualization/helpers.py,plot_spectroscopy_analysis.hspace,Plot layout spacing
 astrometricslib/visualization/helpers.py,plot_target_dashboard.limit,Row or item cap that callers pass; plumbing
 astrometricslib/visualization/helpers.py,plot_target_photometry.limit,Row or item cap that callers pass; plumbing
 astrometricslib/visualization/helpers.py,plot_target_spectroscopy.limit,Row or item cap that callers pass; plumbing
@@ -914,8 +893,6 @@ wayfindinglib/observatory/control/external_alignment.py,GATHER_SECONDS,Wait that
 wayfindinglib/observatory/performance/capture/frame_end_detection.py,COUNTDOWN_JUMP_SECONDS,Plumbing: detection of a clock jump
 wayfindinglib/observatory/performance/guiding/guide_exposure_ladder_tasks.py,FRAME_WAIT_MARGIN_SECONDS,Wait margin; plumbing
 wayfindinglib/observatory/performance/guiding/guide_exposure_ladder_tasks.py,_POLL_SECONDS,Poll interval
-wayfindinglib/observatory/performance/guiding/guiding_log_ingestion.py,_REFIT_SAMPLE_LIMIT,Read limit; plumbing
-wayfindinglib/observatory/performance/guiding/guiding_log_ingestion.py,refit_and_persist_guiding_spectrum.limit,Row or item cap that callers pass; plumbing
 wayfindinglib/observatory/control/hardware_operations.py,SLEW_DONE_LOOKS,Looks in a row that end a wait; plumbing
 wayfindinglib/observatory/control/hardware_operations.py,SLEW_POLL_SECONDS,Polling interval of a wait; plumbing
 wayfindinglib/observatory/control/hardware_operations.py,SLEW_WAIT_TIMEOUT_SECONDS,Timeout of a wait for the mount; the wait ends with a status

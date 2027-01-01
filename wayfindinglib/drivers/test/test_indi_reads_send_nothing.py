@@ -152,8 +152,6 @@ READS: dict[str, Callable[[IndiInterface], object]] = {
     "filters": lambda client: client.get_filter_names(),
     "filter name": lambda client: client.resolve_filter_name("L"),
     "enclosure": lambda client: client.get_enclosure_state(),
-    "power": lambda client: client.get_switch_states(),
-    "dew heaters": lambda client: client.get_switch_variable_values(),
     "weather": lambda client: client.get_weather_readings(),
     "main image": lambda client: client.get_main_image(),
     "guide image": lambda client: client.get_guide_image(),

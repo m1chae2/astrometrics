@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest';
 import {
     buildFrameStatusLookup,
     describeFrameStatus,
-    normalizeStatusFilter,
     setAsideCategory,
 } from '../../common/utils/frameStatus';
 import { matchesQuery } from '../../common/utils/searchLogic';
@@ -115,9 +114,5 @@ describe('the status search filter', () => {
     it('can ask for exactly one status', () => {
         expect(matchesQuery({ ...file, status: 'not-stacked' }, 'status=included')).toBe(false);
         expect(matchesQuery({ ...file, status: 'included' }, 'status=included')).toBe(true);
-    });
-
-    it('normalizes what a person types', () => {
-        expect(normalizeStatusFilter(' Set Aside ')).toBe('set-aside');
     });
 });

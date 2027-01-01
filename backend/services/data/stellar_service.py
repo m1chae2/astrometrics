@@ -1540,29 +1540,6 @@ class StellarService:
             )
         return delete_answer(result)
 
-    def update_object(self, star_id: str, updates: dict) -> StellarObject | None:
-        """Update stellar object properties.
-
-        Returns
-        -------
-        result : `StellarObject` or `None`
-            The updated stellar object, or `None` if not found.
-        """
-        existing = self.astrometrics.stars.get(star_id)
-        if existing is None:
-            return None
-        return self.astrometrics.stars.update(existing, **updates)
-
-    def get_spectroscopy_list(self) -> list[str]:
-        """Get list of objects with processed spectrum data.
-
-        Returns
-        -------
-        result : `list` of `str`
-            IDs of objects with processed spectrum data.
-        """
-        return [summary.id for summary in self.astrometrics.stars.query(has_spectra=True)]
-
     def get_sources(
         self,
         ra_deg: float,

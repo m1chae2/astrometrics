@@ -11,9 +11,7 @@ against the catalog storage (`AbstractCatalogAccess`):
   a measured class, our variable and emission findings, the data they hold,
   a magnitude limit) as a `Page` of `StarSummary` rows, read from indexed
   columns without decoding any star record.
-* `update_star` and `delete_star` change the catalog, and
-  `find_or_create_star` finds the star at a sky position or gives a new,
-  unsaved one there.
+* `update_star` and `delete_star` change the catalog.
 
 A star's light curve is the bulk of its record, so it is read on first use.
 The filters run on the
@@ -59,7 +57,6 @@ from astrometricslib.pipelines.shared.star_analysis import (
 
 __all__ = [
     "delete_star",
-    "find_or_create_star",
     "find_star",
     "get_star",
     "is_unresolved_detection",
@@ -661,165 +658,6 @@ def delete_star(config: Any, storage: Any, star: StellarObject, *, token: str | 
         items=items_removed(items, failed),
         failed=failed,
         job=summarize_handle(config, job, "star", star.id),
-    )
-
-
-def _find_nearest(
-    storage: Any, ra_deg: float, dec_deg: float, tolerance_arcsec: float
-) -> StellarObject | None:
-    """Find the star nearest a spot on the sky, within a tolerance.
-
-    Only stars near the spot are read, through the declination index.
-
-    Returns
-    -------
-    star : `StellarObject` or `None`
-        The nearest star inside the tolerance, with its light curve, or
-        `None`.
-    """
-    spot = SkyCoord(ra=ra_deg, dec=dec_deg, unit=(u.deg, u.deg))
-    nearest_id: str | None = None
-    nearest_separation = tolerance_arcsec
-    for candidate in storage.list_stars_in_region(ra_deg, dec_deg, tolerance_arcsec / 3600.0):
-        # A stored 0.0 means "position never set", not the point (0, 0) on
-        # the sky, so those stars are never matched.
-        if not candidate.right_ascension or not candidate.declination:
-            continue
-        try:
-            place = SkyCoord(
-                ra=float(candidate.right_ascension), dec=float(candidate.declination), unit=(u.deg, u.deg)
-            )
-        except ValueError, TypeError:
-            continue
-        separation = spot.separation(place).arcsecond
-        if separation < nearest_separation:
-            nearest_id, nearest_separation = candidate.id, separation
-    if nearest_id is None:
-        return None
-    matches = storage.get_by_ids("stellar_catalog", [nearest_id])
-    return matches[0] if matches else None
-
-
-def _save_changes(storage: Any, star: StellarObject, changes: dict[str, Any]) -> StellarObject:
-    """Apply changes to a star `find_or_create_star` found, saving if stored.
-
-    Returns
-    -------
-    star : `StellarObject`
-        The saved star, or the star changed in memory when it is not stored
-        (it holds no measurement).
-    """
-    try:
-        return update_star(storage, star, **changes)
-    except NotFoundError:
-        for field_name, value in changes.items():
-            setattr(star, field_name, value)
-        return star
-
-
-def find_or_create_star(
-    storage: Any,
-    ra_deg: float,
-    dec_deg: float,
-    name: str | None = None,
-    target_id: str | None = None,
-    tolerance_arcsec: float | None = None,
-) -> StellarObject:
-    """Find the star at a spot on the sky, or make a new one there.
-
-    A star with the given name is the same star wherever it sits. Otherwise
-    a star within ``tolerance_arcsec`` is the same star. Whichever saved
-    star is used gets the target it does not have yet. When neither exists,
-    a new star is returned but not saved; the caller saves it once it has
-    measured it. Its ``sky`` is the position given. The catalog values
-    (spectral type, magnitude) come only from a catalog match, so the call
-    takes none.
-
-    Parameters
-    ----------
-    storage : `AbstractCatalogAccess`
-        The catalog storage.
-    ra_deg, dec_deg : `float`
-        The position, in degrees.
-    name : `str` or `None`, optional
-        The star's catalog name. Also becomes the id of a new star.
-    target_id : `str` or `None`, optional
-        Target to add to the star's list of targets.
-    tolerance_arcsec : `float` or `None`, optional
-        How close in position counts as the same star, in arcseconds. By
-        default the library's registered same-star distance (2
-        arcseconds), the one every other star-recording step uses.
-
-    Returns
-    -------
-    star : `StellarObject`
-        The star that was found or created.
-    """
-    if tolerance_arcsec is None:
-        from astrometricslib.foundation.parameters import resolve
-        from astrometricslib.pipelines.shared.catalog_star_identity import SAME_STAR_POSITION_TOLERANCE_ARCSEC
-
-        tolerance_arcsec = float(resolve(SAME_STAR_POSITION_TOLERANCE_ARCSEC).value)
-
-    def missing_fields(star: StellarObject) -> dict[str, Any]:
-        """List the fields this call adds to an existing star.
-
-        Returns
-        -------
-        updates : `dict` [`str`, `Any`]
-            The target the star lacks.
-        """
-        updates: dict[str, Any] = {}
-        if target_id and target_id not in star.target_ids:
-            updates["target_ids"] = [*list(star.target_ids), target_id]
-        return updates
-
-    # 1. A star with this exact id is the same star, wherever it sits.
-    if name:
-        matches = storage.get_by_ids("stellar_catalog", [name])
-        if matches:
-            existing = matches[0]
-            updates = missing_fields(existing)
-            return _save_changes(storage, existing, updates) if updates else existing
-
-    # 2. Otherwise a star at the same spot is the same star.
-    nearby = _find_nearest(storage, ra_deg, dec_deg, tolerance_arcsec)
-    if nearby is not None:
-        updates = {}
-        if name and (not nearby.name or "Star_" in nearby.id) and not find_star(storage, name):
-            # A field detection that a catalog has now named takes the
-            # catalog name, unless that name is already another star.
-            updates["name"] = name
-            if "Star_" in nearby.id:
-                # Move the whole record to its new id, keeping its light
-                # curve and spectra, then remove the old one.
-                old_id = nearby.id
-                renamed = nearby.model_copy(deep=True)
-                renamed.id = name
-                storage.merge_and_record("stellar_catalog", [renamed], lambda _existing, updated: updated)
-                if storage.existing_star_ids([old_id]):
-                    storage.delete_by_ids("stellar_catalog", [old_id])
-                nearby = renamed
-        updates.update(missing_fields(nearby))
-        return _save_changes(storage, nearby, updates) if updates else nearby
-
-    # 3. Nothing there yet: record a new star.
-    if name:
-        new_star_id = name
-    else:
-        base_id = f"Star_{len(storage.list_star_ids()) + 1}"
-        new_star_id = base_id
-        counter = 1
-        while find_star(storage, new_star_id):
-            new_star_id = f"{base_id}_{counter}"
-            counter += 1
-
-    # A new star is returned without saving: the caller has not measured it.
-    return StellarObject(
-        id=new_star_id,
-        name=name or new_star_id,
-        sky=SkyCoord(ra_deg * u.deg, dec_deg * u.deg, frame="icrs"),
-        target_ids=[target_id] if target_id else [],
     )
 
 

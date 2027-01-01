@@ -94,26 +94,6 @@ export function createBuffer(
 }
 
 /**
- * Creates a WebGL2 texture configured for non-mipmapped, clamped 2D image data
- * (the common case for uploading a single raster frame such as a FITS image).
- *
- * @param {WebGL2RenderingContext} gl - The WebGL2 rendering context.
- * @returns {WebGLTexture} The created, bound-and-configured texture.
- */
-export function createTexture(gl: WebGL2RenderingContext): WebGLTexture {
-  const texture = gl.createTexture();
-  if (!texture) {
-    throw new Error('Failed to create WebGL texture object.');
-  }
-  gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  return texture;
-}
-
-/**
  * Resizes a canvas's backing store to match the given display size, if it
  * has changed. Mirrors the plain-2D-canvas resize check already used
  * elsewhere in the Planetarium render loop, so a WebGL canvas stacked

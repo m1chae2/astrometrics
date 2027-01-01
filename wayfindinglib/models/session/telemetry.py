@@ -213,8 +213,7 @@ class GuidingSpectrumAnalysis(BaseModel):
     `id`/`telescope_id`/`schema_version` support this model's other use
     (`Wayfinding_Library_Architecture.md` Section 6.7): as standing,
     cross-night mount-mechanical Foundation state persisted via
-    `DiskButler`, refit cumulatively each time `guiding_log_ingestion.py`
-    processes a new guide log, the same status as
+    `DiskButler`, kept as the same status as
     `GuiderCalibration`/`FocusModel` (`Wayfinding_Library_Architecture.md`
     Section 3.2). All
     three default so existing ad hoc, non-persisted analysis results

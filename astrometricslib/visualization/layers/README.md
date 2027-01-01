@@ -8,7 +8,6 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | --- | --- |
 | `image_overlay.py` | The image itself, with the brightness range cut so that a few bright stars do not hide the rest |
 | `star_overlay.py` | A circle and a name on each star |
-| `star_selection_overlay.py` | A cross on the selected star |
 | `photometry_overlay.py` | A star's light curve, and how strongly each period fits it |
 | `spectrum_overlay.py` | A star's spectrum with its lines |
 | `dispersion_overlay.py` | The boxes in which the spectra were read |

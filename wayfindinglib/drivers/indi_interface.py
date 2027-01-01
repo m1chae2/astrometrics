@@ -49,7 +49,6 @@ from .indi.mount_writes import PendingWrite, StoppedBeforeSendError, StopTimes, 
 from .indi.property_readings import PropertyReadings, private_copy, read_elements, typed_property
 from .indi.property_state import get_property_state, property_state_name
 from .indi.pyindi_compatibility import INDI_ERRORS, PyIndi
-from .indi.switch_controller import SwitchController
 from .indi.weather_controller import WeatherController
 from .unsafe_motion import MONITOR_MODE_REFUSAL, UnsafeMotionError, UnsafeMotionReason, refusal_details
 
@@ -800,7 +799,6 @@ class IndiInterface(IndiClient):
         self.filter_wheel_controller = FilterWheelController(self)
         self.camera_controller = CameraController(self)
         self.enclosure_controller = EnclosureController(self)
-        self.switch_controller = SwitchController(self)
         self.weather_controller = WeatherController()
         self.connection_manager = ConnectionManager(config.get_indi_host(), config.get_indi_port())
 
@@ -852,46 +850,12 @@ class IndiInterface(IndiClient):
 
         Points the INDI client at that host and port (``indi_port`` in
         ``[Observatory.Telescope]``, 7624 unless the settings say otherwise).
-        It does not reconnect; see `reload_connection` for that.
+        It does not reconnect.
         """
         self.hostname = self.config.get_telescope_hostname()
         self.setServer(self.hostname, self.config.get_indi_port())
         if hasattr(self, "connection_manager"):
             self.connection_manager.hostname = self.hostname
-
-    def reload_connection(self) -> None:
-        """Force a reload of the configuration and reconnection.
-
-        Useful when hostname changes.
-        """
-        logger.info("Reloading INDI connection...")
-        # Force refresh config in the injected object (it might have
-        # been updated via API). But usually the config object stays
-        # the same, its state changes.
-        self.sync_configuration()
-
-        # If we are already connected, we might need to disconnect
-        # first if host changed
-        if self.isServerConnected():
-            current_host = self.getHost()
-            known_address = self.connection_manager.known_address.cached_address
-            if current_host not in (self.hostname, known_address):
-                logger.info("Hostname changed from %s to %s. Reconnecting...", current_host, self.hostname)
-                self._expected_disconnect = True
-                self.disconnectServer()
-                # self.setServer is called in _load_config
-
-                self._reset_status()
-                # Allow slight pause?
-                time.sleep(0.5)
-                self.connect_to_server()
-            else:
-                logger.debug("Hostname unchanged.")
-                # Optional: Verify connection anyway?
-                pass
-        else:
-            # Not connected, try connecting with new config
-            self.connect_to_server()
 
     def connect_to_server(self) -> IndiInterface | None:
         """Connect to an INDI server.
@@ -1413,46 +1377,6 @@ class IndiInterface(IndiClient):
         """
         return self.enclosure_controller.close(self._find_enclosure_device())
 
-    def get_switch_states(self) -> dict[str, bool]:
-        """Return the powerbox's `POWER_CONTROL` outlet states.
-
-        Returns
-        -------
-        states : `dict` [`str`, `bool`]
-            Outlet name to on/off state, or empty if unavailable.
-        """
-        return self.switch_controller.get_switch_states(self._find_powerbox_device())
-
-    def set_switch_state(self, switch_name: str, on: bool) -> bool:
-        """Command one powerbox `POWER_CONTROL` outlet on or off.
-
-        Returns
-        -------
-        success : `bool`
-            Whether the command was sent.
-        """
-        return self.switch_controller.set_switch_state(self._find_powerbox_device(), switch_name, on)
-
-    def get_switch_variable_values(self) -> dict[str, float]:
-        """Return the powerbox's `DEW_PWM`/`POWER_SENSORS` element values.
-
-        Returns
-        -------
-        values : `dict` [`str`, `float`]
-            Element name to value, or empty if unavailable.
-        """
-        return self.switch_controller.get_variable_values(self._find_powerbox_device())
-
-    def set_switch_variable_value(self, name: str, value: float) -> bool:
-        """Command one powerbox `DEW_PWM` element to a new duty cycle.
-
-        Returns
-        -------
-        success : `bool`
-            Whether the command was sent.
-        """
-        return self.switch_controller.set_variable_value(self._find_powerbox_device(), name, value)
-
     def get_weather_readings(self) -> dict[str, tuple[float, datetime]]:
         """Return the powerbox's `WEATHER_PARAMETERS` as sensor readings.
 
@@ -1508,20 +1432,6 @@ class IndiInterface(IndiClient):
             The guide camera device, or `None` if none is found.
         """
         return self.device_discovery.find_guide_camera()
-
-    def _refresh_device_map(self) -> None:
-        """Refresh the internal device map from the client's list."""
-        self.device_discovery.refresh_device_map()
-
-    def _find_device_with_property(self, property_name: str) -> PyIndi.BaseDevice | None:
-        """Search connected devices for one with the given property.
-
-        Returns
-        -------
-        device : `PyIndi.BaseDevice` or `None`
-            The matching device object, or `None` if none is found.
-        """
-        return self.device_discovery.find_device_with_property(property_name)
 
     def coordinate_dms_to_decimal(self, coordinate: str) -> float:
         """Convert a sexagesimal (D:M:S) coordinate to decimal.

@@ -39,16 +39,6 @@ export async function fetchTargetFiles(targetId: string): Promise<TargetFileList
 const frameStatsInFlight = new Map<string, Promise<GroupedFrameStat[]>>();
 
 /**
- * Fetches frame statistics grouped by filter and exposure.
- * @param targetId The identifier of the target.
- * @param camera Optional camera filter.
- * @return List of grouped frame statistics (empty after a failure, which is reported).
- */
-export function fetchFrameStatsGrouped(targetId: string, camera?: string): Promise<GroupedFrameStat[]> {
-    return requestFrameStatsGrouped(targetId, camera).catch(() => []);
-}
-
-/**
  * Asks for frame statistics grouped by filter and exposure, and rejects when the call fails.
  * A cache uses this so it never keeps an empty answer that only came from a failure.
  * Two panels ask for the same summary when a target opens. While one request is
@@ -207,7 +197,6 @@ export async function deleteTarget(objectId: string, token?: string): Promise<De
 
 export const deleteObject = deleteTarget;
 
-
 /**
  * Adds an image file (a FITS frame) to a target.
  * @param imageFiles Path or array of paths to image files.
@@ -261,31 +250,6 @@ export async function sendTargetToPhone(
     }
     return result;
 }
-
-export interface FrameStat {
-    telescope: string;
-    camera: string;
-    gain: number | null;
-    exposure_s: number;
-    filter: string;
-    count: number;
-}
-
-/**
- * Fetches the library targets above the horizon now, highest first.
- * @return Where each visible target is.
- */
-export async function fetchVisibleTargets(): Promise<ObjectVisibility[]> {
-    try {
-        const data = await callBackend("astronomy:visible", {}, { timeoutMs: 30000 });
-        return data || [];
-    } catch (err) {
-        console.error('Failed to fetch visible targets', err);
-        return [];
-    }
-}
-
-
 
 /**
  * Asks the backend for a frame's header and the turn that shows it the same way round as the stack.

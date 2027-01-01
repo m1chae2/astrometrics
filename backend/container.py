@@ -552,14 +552,3 @@ class Container:
 
 # Global Container Instance
 container = Container()
-
-
-def get_container() -> Container:
-    """Dependency Injection helper for FastAPI.
-
-    Returns
-    -------
-    container : `Container`
-        The module-level singleton `Container` instance.
-    """
-    return container

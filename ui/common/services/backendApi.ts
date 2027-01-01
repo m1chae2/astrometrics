@@ -44,20 +44,7 @@ import {
 } from '../types/planetariumTypes';
 import type { FilteredStarsAnswer } from '../types/starFilterTypes';
 
-
-
 /** Answer to a request to stop a stacking job. */
-
-
-
-
-
-
-
-
-
-
-
 
 /**
  * Resolves the backend base URL according to defined priority rules.
@@ -119,27 +106,6 @@ export function getBackendUrl(path: string): string {
     const base = getBackendBase();
     const normalizedPath = path.startsWith('/') ? path : `/${path}`;
     return `${base}${normalizedPath}`;
-}
-
-/**
- * Sets or clears the runtime backend base URL override in localStorage.
- * @param url The new backend URL, or null to clear the override.
- */
-export function setBackendBase(url: string | null): void {
-    if (typeof window === 'undefined') return;
-    if (!url) {
-        window.localStorage.removeItem('backendUrl');
-    } else {
-        window.localStorage.setItem('backendUrl', url.replace(/\/$/, ''));
-    }
-    try {
-        const resolved = getBackendBase();
-        window.dispatchEvent(
-            new CustomEvent('astrometrics:backendChange', { detail: resolved })
-        );
-    } catch {
-        // Ignore notification failures.
-    }
 }
 
 /**
@@ -742,7 +708,6 @@ export async function withSessionToken(wsUrl: string): Promise<string> {
     const separator = wsUrl.includes('?') ? '&' : '?';
     return `${wsUrl}${separator}token=${encodeURIComponent(token)}`;
 }
-
 
 let staticMounts: StaticMount[] | null = null;
 let staticMountsRequest: Promise<void> | null = null;

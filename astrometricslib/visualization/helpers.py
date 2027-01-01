@@ -12,12 +12,11 @@ from collections.abc import Callable
 from typing import Any
 
 import matplotlib.pyplot as plt
-import numpy as np
 from matplotlib.patches import Circle
 
 from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.pipelines.shared.stack_entries import newest_stack_of, newest_stack_path
+from astrometricslib.pipelines.shared.stack_entries import newest_stack_of
 from astrometricslib.pipelines.shared.star_overlay import is_cluster_label
 
 from .interaction_handler import InteractionHandler
@@ -28,7 +27,6 @@ from .layers import (
     SpectrumOverlay,
     StarOverlay,
 )
-from .star_field_visualization import _AnalysisView
 from .star_values import (
     StarPixels,
     dispersion_values,
@@ -37,251 +35,6 @@ from .star_values import (
     spectrum_values,
 )
 from .visualization_config import VisualizationConfig
-
-
-def plot_fits_star_field(
-    image_data: np.ndarray | None = None,
-    stellar_objects: list | None = None,
-    ax: plt.Axes | None = None,
-    active_index: int = 0,
-    percentile: float = 99.5,
-    title: str = "FITS Image with Detected Stars",
-    draw_dispersion_rectangles: bool = True,
-    limit: int | None = None,
-    fits_path: str | None = None,
-    target: Any | None = None,
-    pixels: StarPixels | None = None,
-) -> plt.Axes:
-    """Render a 2D FITS image with star selection circles and text labels.
-
-    Parameters
-    ----------
-    image_data : `np.ndarray`, optional
-        2D pixel array of the FITS image.
-    stellar_objects : `list` [`StellarObject`], optional
-        The stars to draw.
-    ax : `plt.Axes`, optional
-        Matplotlib axis to render into. Creates figure if `None`.
-    active_index : `int`, optional
-        Active star index, default `0`.
-    percentile : `float`, optional
-        Percentile intensity clipping for black/white image scaling,
-        default `99.5`.
-    title : `str`, optional
-        Axis title.
-    draw_dispersion_rectangles : `bool`, optional
-        Whether to render green dispersion trace boxes, default `True`.
-    limit : `int` or `None`, optional
-        Maximum number of stars to display overlays for. If `None`,
-        displays all.
-    fits_path : `str`, optional
-        Path to FITS file to load image data from if `image_data` is `None`.
-    target : `Target`, optional
-        Target instance to load `stacked_image` FITS file from if
-        `image_data` is `None`. Its newest imaging stack also gives the
-        stars' pixel centers when `pixels` is `None`.
-    pixels : `StarPixels`, optional
-        The pixel center of each star on the image. By default the
-        detections of the target's newest imaging stack.
-
-    Returns
-    -------
-    ax : `plt.Axes`
-        Matplotlib axis rendering the FITS star field.
-    """
-    if stellar_objects is None:
-        stellar_objects = []
-
-    if image_data is None and target is not None:
-        fits_path = newest_stack_path(target, spectral=False) or fits_path
-
-    if image_data is None and fits_path:
-        from astrometricslib._internal.drivers.fits_access import read_data
-
-        image_data = read_data(fits_path, first_hdu_only=True)
-
-    if ax is None:
-        _fig, ax = plt.subplots(figsize=(8, 8))
-        plt.style.use("dark_background")
-
-    config = VisualizationConfig()
-    layer_image = ImageOverlay(ax, config)
-    layer_stars = StarOverlay(ax, config)
-
-    if pixels is None:
-        pixels = StarPixels.from_stack(None if target is None else newest_stack_of(target, spectral=False))
-
-    layer_image.render(image_data, percentile, title=title)
-    layer_stars.render(stellar_objects, pixels, active_index=active_index, limit=limit)
-
-    if draw_dispersion_rectangles:
-        layer_dispersion = DispersionOverlay(ax, config)
-        layer_dispersion.render(stellar_objects, active_index=active_index, limit=limit)
-
-    plt.show()
-    return ax
-
-
-def _pixels_of(arguments: dict[str, Any]) -> StarPixels:
-    """Pick the pixel centers of the stars from a call's keyword arguments.
-
-    Parameters
-    ----------
-    arguments : `dict`
-        The keyword arguments. ``pixels`` is used as it is; otherwise the
-        detections of ``stack`` are read; otherwise no star has a center.
-
-    Returns
-    -------
-    pixels : `StarPixels`
-        The stars' pixel centers.
-    """
-    pixels = arguments.get("pixels")
-    return pixels if pixels is not None else StarPixels.from_stack(arguments.get("stack"))
-
-
-def plot_spectroscopy_analysis(
-    spectroscopy_analysis_results: dict | None = None,
-    figsize: tuple[int, int] = (9, 11),
-    hspace: float = 0.45,
-    show_balmer_lines: bool = True,
-    limit: int | None = None,
-    **kwargs,  # ruff: ignore[missing-type-kwargs]
-) -> _AnalysisView:
-    """Create interactive 2-panel composite plot (2D Star Field + 1D Spectrum).
-
-    Parameters
-    ----------
-    spectroscopy_analysis_results : `dict`, optional
-        Result dictionary returned from `analyze_target` with
-        `type="spectroscopy"`.
-    figsize : `tuple[int, int]`, optional
-        Figure dimensions, default `(9, 11)`.
-    hspace : `float`, optional
-        Subplot vertical spacing, default `0.45`.
-    show_balmer_lines : `bool`, optional
-        Whether Balmer line overlays are visible by default, default `True`.
-    limit : `int` or `None`, optional
-        Maximum number of stars to display overlays for. If `None`,
-        displays all.
-    **kwargs
-        Flexible keyword arguments for context, stellar_object, image_data,
-        fits_path, and ``pixels`` (a `StarPixels`) or ``stack`` (the stack
-        whose detections give the stars' pixel centers).
-
-    Returns
-    -------
-    visualization : `_AnalysisView`
-        Interactive visualization controller instance.
-    """
-    if spectroscopy_analysis_results is None:
-        spectroscopy_analysis_results = {}
-
-    context = kwargs.get("context") or spectroscopy_analysis_results.get("context")
-    stellar_objects = kwargs.get("stellar_objects") or spectroscopy_analysis_results.get(
-        "stellar_objects", []
-    )
-    if not stellar_objects and "stellar_object" in kwargs:
-        stellar_objects = [kwargs["stellar_object"]]
-
-    if context is None and kwargs.get("fits_path"):
-        from astrometricslib.pipelines.shared.analysis_context import AnalysisContext
-
-        context = AnalysisContext(image=AstrometricsImage(kwargs["fits_path"]))
-
-    plt.close("all")
-    plt.style.use("dark_background")
-
-    fig, (ax_image, ax_spectrum) = plt.subplots(
-        2, 1, figsize=figsize, gridspec_kw={"height_ratios": [2, 1], "hspace": hspace}
-    )
-
-    visualization = _AnalysisView(
-        context=context,
-        enriched_objects=stellar_objects,
-        fig=fig,
-        ax_image=ax_image,
-        ax_spectrum=ax_spectrum,
-        mode="spectroscopy",
-        pixels=_pixels_of(kwargs),
-    )
-    if show_balmer_lines and hasattr(visualization, "renderer_spectrum"):
-        visualization.renderer_spectrum.balmer_lines_visible = True
-
-    visualization.plot(block=False, add_buttons=True, limit=limit)
-    plt.show()
-
-    return visualization
-
-
-def plot_photometry_analysis(
-    photometry_analysis_results: dict | None = None,
-    figsize: tuple[int, int] = (9, 11),
-    hspace: float = 0.45,
-    limit: int | None = None,
-    **kwargs,  # ruff: ignore[missing-type-kwargs]
-) -> _AnalysisView:
-    """Create interactive 2-panel plot (2D Star Field + 1D Light Curve).
-
-    Parameters
-    ----------
-    photometry_analysis_results : `dict`, optional
-        Result dictionary returned from `analyze_target` with
-        `type="photometry"`.
-    figsize : `tuple[int, int]`, optional
-        Figure dimensions, default `(9, 11)`.
-    hspace : `float`, optional
-        Subplot vertical spacing, default `0.45`.
-    limit : `int` or `None`, optional
-        Maximum number of stars to display overlays for. If `None`,
-        displays all.
-    **kwargs
-        Flexible keyword arguments for context, stellar_objects, and
-        ``pixels`` (a `StarPixels`) or ``stack`` (the stack whose
-        detections give the stars' pixel centers).
-
-    Returns
-    -------
-    visualization : `_AnalysisView`
-        Interactive visualization controller instance.
-    """
-    if photometry_analysis_results is None:
-        photometry_analysis_results = {}
-
-    context = kwargs.get("context") or photometry_analysis_results.get("context")
-    raw_objects = (
-        kwargs.get("stellar_objects")
-        or photometry_analysis_results.get("variable_candidates")
-        or photometry_analysis_results.get("variableCandidates")
-        or photometry_analysis_results.get("stellar_objects")
-        or photometry_analysis_results.get("stellarObjects")
-        or (context.stellar_objects if context and getattr(context, "stellar_objects", None) else [])
-    )
-    # Prioritize stars that have populated light curve timestamps
-    lc_objects = [obj for obj in raw_objects if obj._holds_part("light_curve")]
-    stellar_objects = lc_objects if lc_objects else raw_objects
-
-    plt.close("all")
-    plt.style.use("dark_background")
-
-    fig, (ax_image, ax_spectrum) = plt.subplots(
-        2, 1, figsize=figsize, gridspec_kw={"height_ratios": [2, 1], "hspace": hspace}
-    )
-
-    visualization = _AnalysisView(
-        context=context,
-        enriched_objects=stellar_objects,
-        fig=fig,
-        ax_image=ax_image,
-        ax_spectrum=ax_spectrum,
-        mode="photometry",
-        pixels=_pixels_of(kwargs),
-    )
-
-    visualization.plot(block=False, add_buttons=False, limit=limit)
-    plt.show()
-
-    return visualization
 
 
 def plot_stellar_photometry(
@@ -634,10 +387,9 @@ def _wire_star_click_selection(
     spectroscopy, the combined dashboard) needs the same thing: click
     near a star, highlight it, and re-render whatever side panel(s)
     show that star's data. Rather than hand-roll that a fourth time,
-    this reuses `InteractionHandler`, the same event-dispatch class
-    `_AnalysisView` already relies on for the spectroscopy/photometry
-    analysis views -- passed `None` for its spectrum axis, since these
-    callers have no crosshair-sync panel for it to route clicks to.
+    this uses `InteractionHandler`, passed `None` for its spectrum
+    axis, since these callers have no crosshair-sync panel for it to
+    route clicks to.
 
     Parameters
     ----------

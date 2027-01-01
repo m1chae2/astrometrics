@@ -15,7 +15,6 @@ import {
     formatClassSubtitle,
     formatStarListLabel,
     formatStarDisplayName,
-    formatTimeSpan,
     selectLightCurveSeries,
     spectralClassLetter,
     measuredSpectralClass,
@@ -136,14 +135,6 @@ describe('spectralClassLetter', () => {
         expect(spectralClassLetter(undefined)).toBe('');
         expect(spectralClassLetter('DA')).toBe(''); // white dwarf, not in the browser's set
         expect(spectralClassLetter('S5')).toBe('');
-    });
-});
-
-describe('formatTimeSpan', () => {
-    it('picks the largest sensible unit', () => {
-        expect(formatTimeSpan('2026-05-24T04:46:00Z', '2026-05-24T05:04:00Z')).toBe('18 min');
-        expect(formatTimeSpan('2026-05-24T00:00:00Z', '2026-05-24T05:00:00Z')).toBe('5.0 h');
-        expect(formatTimeSpan('2026-05-20T00:00:00Z', '2026-05-24T00:00:00Z')).toBe('4.0 d');
     });
 });
 
@@ -368,7 +359,6 @@ describe('spectral type and verdict helpers', () => {
     });
 });
 
-
 describe('shortFeatureName', () => {
     it('shortens every feature the backend tests', async () => {
         const { shortFeatureName } = await import('../utils/starDisplayFormat');
@@ -397,7 +387,6 @@ describe('shortFeatureName', () => {
         expect(shortFeatureName('Plain name')).toBe('Plain name');
     });
 });
-
 
 describe('formatPeriod', () => {
     it('uses minutes, hours or days depending on length', async () => {

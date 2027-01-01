@@ -106,8 +106,6 @@ COMMAND_DRIVER_METHODS = frozenset({
     "set_position",
     "open",
     "close",
-    "set_switch_state",
-    "set_variable_value",
 })
 """Driver methods that move something or take a picture. Reads such as
 `get_status` and `get_position` are not on the list."""

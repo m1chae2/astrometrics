@@ -32,7 +32,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `target_position.py`, `target_center_hint.py`, `name_resolution.py` | Find the position of a target |
 | `target_records.py`, `target_overview.py`, `stack_entries.py` | Keep and list the targets and their stacks |
 | `target_deletion.py`, `confirmed_delete.py` | Delete a target with its results, never a frame, and list what goes first |
-| `star_recording.py`, `star_catalog_queries.py`, `star_analysis.py`, `star_kinds.py` | Save, find and summarize stars |
+| `star_recording.py`, `star_catalog_queries.py`, `star_analysis.py`, `star_kinds.py` | Save and find stars, and group spectral types |
 | `catalog_star_identity.py`, `catalog_values_from_rows.py`, `simbad_object_types.py`, `local_star_names.py` | Decide which star is which and read catalog values |
 | `variable_star_catalogs.py`, `stored_variability.py`, `gaia_star_colors.py`, `field_object_catalog.py` | Ask catalogs about variable stars, star colors, and galaxies and nebulae |
 | `catalog_status.py`, `optional_catalogs.py` | Say which catalogs are on the disk and carry on without a missing one |

@@ -12,8 +12,9 @@ import sys
 
 import pytest
 
+from astrometricslib.drivers import locks_directory
 from astrometricslib.exceptions import DeviceInUseError, LibraryInUseError
-from wayfindinglib.drivers.indi.hardware_lock import HardwareLock, hold_hardware
+from wayfindinglib.drivers.indi.hardware_lock import hold_hardware
 
 HOLDER_PROGRAM = (
     "import sys\n"
@@ -100,7 +101,7 @@ def test_library_holder_connects_hardware_and_its_child_shares_the_claim() -> No
         # cannot connect any hardware, and takes no device lock doing so.
         with pytest.raises(LibraryInUseError):
             hold_hardware("mount")
-        assert not os.path.exists(HardwareLock(None).get_lock_path("mount"))
+        assert not os.path.exists(os.path.join(locks_directory(), "mount.lock"))
     finally:
         holder.communicate("\n", timeout=30)
 
@@ -117,6 +118,6 @@ def test_unrelated_process_is_refused_while_another_holds_the_library() -> None:
             check=False,
         )
         assert result.stdout.strip() == "refused", (result.stdout, result.stderr[-800:])
-        assert not os.path.exists(HardwareLock(None).get_lock_path("mount"))
+        assert not os.path.exists(os.path.join(locks_directory(), "mount.lock"))
     finally:
         holder.communicate("\n", timeout=30)

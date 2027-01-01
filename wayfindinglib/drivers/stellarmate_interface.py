@@ -862,31 +862,6 @@ class StellarMateInterface(RemoteTransferDriver):
                 logger.exception("Failed to list files with sizes in %s", folder_name)
             return []
 
-    def get_remote_folder_count(self, folder_name: str) -> int:
-        """Count the FITS frames inside a remote target folder.
-
-        Parameters
-        ----------
-        folder_name : `str`
-            Name of the remote directory.
-
-        Returns
-        -------
-        file_count : `int`
-            Number of FITS frames found, or `0` if the count command
-            fails.
-        """
-        try:
-            folder_name = self._resolve_remote_folder_name(folder_name)
-            remote_path = f"{self.remote_pictures_path}/{folder_name}"
-            cmd = f"find {shlex.quote(remote_path)} -type f \\( -name '*.fits' -o -name '*.fit' \\) | wc -l"
-            output = self._run_command(["ssh", "--", self.host_alias, cmd])
-            return int(output)
-        except ExternalServiceError, OSError, ValueError:
-            if self._last_connection_status is not False:
-                logger.exception("Failed to count files in %s", folder_name)
-            return 0
-
     def download_target_folder(
         self,
         remote_target_name: str,
@@ -1205,19 +1180,6 @@ class StellarMateInterface(RemoteTransferDriver):
         )
         return self._list_remote_files_with_sizes(command)
 
-    def list_remote_guide_logs(self) -> list[str]:
-        """List all remote guide log filenames found on StellarMate.
-
-        Searches the folders where PHD2 stores its logs and the folder
-        where the Ekos internal guider stores its own.
-
-        Returns
-        -------
-        log_files : `list` [`str`]
-            List of absolute paths to remote guide log files.
-        """
-        return list(self._remote_guide_log_sizes())
-
     def download_guide_logs(self, destination_dir: str) -> list[str]:
         """Download remote guide logs to a local directory.
 
@@ -1252,16 +1214,6 @@ class StellarMateInterface(RemoteTransferDriver):
             "-printf '%s\\t%p\\n' 2>/dev/null || true"
         )
         return self._list_remote_files_with_sizes(command)
-
-    def list_remote_ekos_analyze_logs(self) -> list[str]:
-        """List all Ekos analyze logs found on StellarMate.
-
-        Returns
-        -------
-        log_files : `list` [`str`]
-            Absolute remote paths of the ``ekos-*.analyze`` files.
-        """
-        return list(self._remote_ekos_analyze_log_sizes())
 
     def download_ekos_analyze_logs(self, destination_dir: str) -> list[str]:
         """Download remote Ekos analyze logs to a local directory.

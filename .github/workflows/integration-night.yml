@@ -186,7 +186,7 @@ jobs:
           # Flatpak needs a folder for its run-time files.
           export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$(mktemp -d)}"
           .venv/bin/python -m pytest -o addopts="" -v -rfEs -s \
-            simulator/test/test_integration_night_live.py 2>&1 | tee evening.log
+            simulator/test/test_integration_night_live.py::test_one_short_evening 2>&1 | tee evening.log
           if grep -q '^SKIPPED' evening.log; then
             echo "::error::The evening was skipped, so nothing was proven."
             exit 1

@@ -29,6 +29,7 @@ spectrum out of each one, records the result as a
 
 import logging
 import math
+import sqlite3
 import statistics
 from typing import Any
 
@@ -36,7 +37,7 @@ import numpy as np
 from astropy import units as u
 from astropy.coordinates import SkyCoord
 
-from astrometricslib.foundation.errors import ProcessingError
+from astrometricslib.foundation.errors import ProcessingError, StorageError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.catalog_values import CatalogValues
@@ -64,6 +65,7 @@ from astrometricslib.pipelines.pipeline_base import (
     Result,
     run_pipeline,
 )
+from astrometricslib.pipelines.shared.analysis_configuration import stack_equipment
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.simbad_object_types import separation_arcsec
 from astrometricslib.pipelines.shared.stack_entries import (
@@ -97,9 +99,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction_
     store_for_catalog_access,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_rebuild import (
-    EQUIPMENT_ERRORS,
-    choose_equipment_response,
-    equipment_setup_for,
+    prepare_equipment_response,
     setup_key_for,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import (
@@ -582,6 +582,11 @@ def _target_record(placement: SpectralPlacement, target: Target, job_id: str) ->
     return star
 
 
+# What a library read or write of the equipment correction may raise. It never
+# stops a spectroscopy run: the stored response stays in use and it goes on.
+_EQUIPMENT_ERRORS = (OSError, sqlite3.Error, StorageError, ProcessingError, ValueError, KeyError, TypeError)
+
+
 def _equipment_setup(spectroscopy: Any, target: Any, path: str | None) -> EquipmentSetup | None:
     """Name the equipment of the run: its camera, grating and focal length.
 
@@ -606,7 +611,13 @@ def _equipment_setup(spectroscopy: Any, target: Any, path: str | None) -> Equipm
     camera = getattr(spectroscopy.config, "camera", None)
     if camera is None:
         return None
-    return equipment_setup_for(camera.name, stack_entry_for_path(target, path))
+    stack = stack_entry_for_path(target, path)
+    equipment = None if stack is None else stack_equipment(stack)
+    return EquipmentSetup(
+        camera_name=camera.name,
+        grating="" if stack is None else str(stack.filter or ""),
+        focal_length_mm=None if equipment is None else equipment.focal_length_mm,
+    )
 
 
 def _choose_equipment_response(spectroscopy: Any, catalog_access: Any, setup: EquipmentSetup | None) -> bool:
@@ -635,10 +646,17 @@ def _choose_equipment_response(spectroscopy: Any, catalog_access: Any, setup: Eq
     """
     if setup is None:
         return True
-    choice = choose_equipment_response(
-        catalog_access, setup, spectroscopy.instrument_response, spectroscopy.line_spread_profile
-    )
-    if choice is None:
+    try:
+        choice = prepare_equipment_response(
+            store_for_catalog_access(catalog_access),
+            setup,
+            spectroscopy.instrument_response,
+            spectroscopy.line_spread_profile,
+        )
+    except _EQUIPMENT_ERRORS:
+        logger.warning(
+            "The equipment correction could not be chosen; the stored response is used.", exc_info=True
+        )
         return False
     spectroscopy.instrument_response = choice.response
     spectroscopy.detection_limits = choice.detection_limits
@@ -676,7 +694,7 @@ def _store_a_star_checks(spectroscopy: Any, catalog_access: Any, setup: Equipmen
     try:
         store.record_a_star_checks(setup_key, checks)
         drift = a_star_drift_with_reason(store.recent_a_star_checks(setup_key, 64))
-    except EQUIPMENT_ERRORS:
+    except _EQUIPMENT_ERRORS:
         logger.warning("The A-star checks could not be stored.", exc_info=True)
         return
     if drift is not None:

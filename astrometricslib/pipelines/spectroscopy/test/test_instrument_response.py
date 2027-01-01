@@ -3,8 +3,7 @@
 Description: Verifies that a response derived from a reference star
 recovers a known tilt, that applying it removes the tilt, and that a
 stored response exists for the camera this library ships settings for.
-Also checks the combined analysis used by the pipeline and the recompute
-script.
+Also checks the combined analysis the pipeline uses.
 """
 
 import numpy as np

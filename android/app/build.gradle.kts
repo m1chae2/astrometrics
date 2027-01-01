@@ -7,7 +7,7 @@ plugins {
 android {
     namespace = "org.astrometrics.remote"
     compileSdk {
-        version = release(37) { minorApiLevel = 0 }
+        version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {

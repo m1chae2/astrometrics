@@ -51,6 +51,13 @@ This notebook shows how to select a stack taken through the Star Analyzer 200 gr
 This notebook shows how the sample images of M 13 pass through stacking, plate solving, photometry and spectroscopy, and how a dashboard draws the results.
 :::
 
+:::{grid-item-card} Pipeline validation
+:link: /notebooks/astrometrics/user_guide/07_pipeline_validation
+:link-type: doc
+
+This notebook asks whether the spectroscopy pipeline gives back the spectrum that went in: it makes pictures from physical equations, runs the pipeline on them and compares the results.
+:::
+
 ::::
 
 ---
@@ -81,6 +88,7 @@ This notebook shows how to read the state of the mount and how to copy frames fr
 ## Summary
 
 - The Astrometrics library notebooks take the M 13 sample data through stacking, plate solving, photometry and spectroscopy.
+- The pipeline validation notebook judges the spectroscopy pipeline on made-up pictures whose content is known.
 - The Wayfinding library notebooks cover night planning and telescope control.
 - Each notebook runs in VS Code or JupyterLab.
 
@@ -100,6 +108,7 @@ This notebook shows how to read the state of the mount and how to copy frames fr
 /notebooks/astrometrics/user_guide/04_variable_star_light_curve
 /notebooks/astrometrics/user_guide/05_spectrum
 /notebooks/astrometrics/user_guide/06_full_run_m13
+/notebooks/astrometrics/user_guide/07_pipeline_validation
 /notebooks/wayfinding/planning/night_planning
 /notebooks/wayfinding/control/telescope_control
 ```

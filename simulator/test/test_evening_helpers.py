@@ -85,8 +85,16 @@ def sleeper(tmp_path: Path) -> Iterator[Any]:
         """
         environment = {name: str(tmp_path / name) for name in ("HOME", *isolation.XDG_DEFAULTS)}
         environment["ASTROMETRICS_CONFIG_PATH"] = str(tmp_path / "settings.toml")
-        process = subprocess.Popen([sys.executable, "-c", "input()"], env=environment, stdin=subprocess.PIPE)
+        process = subprocess.Popen(
+            [sys.executable, "-c", "print(flush=True); input()"],
+            env=environment,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        )
         started.append(process)
+        # Right after the start, Linux may still show no variables for it. Its
+        # first line says that it runs.
+        process.stdout.readline()
         settings = {
             "Image Library": {name: str(library) for name in ("path", "frames_path", "stacks_path")},
             "Wayfinding Library": {"path": str(tmp_path / "wayfinding")},

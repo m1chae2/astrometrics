@@ -20,6 +20,8 @@ on:
       - 'build/linux/setup_venv.sh'
       - '.github/actions/setup-python-env/**'
       - '.github/workflows/wayfindinglib.yml'
+      # Another package's test files cannot change what these tests see.
+      - '!astrometricslib/**/test_*.py'
   pull_request:
     branches: [ main, master ]
     paths: *paths

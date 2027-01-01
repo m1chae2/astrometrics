@@ -42,6 +42,14 @@ on:
       - '.claude/**'
       - '.github/actions/setup-python-env/**'
       - '.github/workflows/backend.yml'
+      # Another package's test files cannot change what these tests see.
+      - '!astrometricslib/**/test_*.py'
+      - '!wayfindinglib/**/test_*.py'
+      - '!mcp_servers/**/test_*.py'
+      - '!simulator/**/test_*.py'
+      # Except the ones that tests here import from.
+      - 'wayfindinglib/observation/execution/test/test_ekos_session.py'
+      - 'wayfindinglib/observation/execution/test/test_ekos_auto_connect.py'
   pull_request:
     branches: [ main, master ]
     paths: *paths

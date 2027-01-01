@@ -5,10 +5,10 @@
 #          (simulator/test/test_integration_night_live.py).
 #
 #          The evening takes about 20 minutes, after the large installs, so it
-#          does not run on every change: once a week, by hand, and on a pull
-#          request that carries the label "Extra CI" or changes this file or
-#          the evening test. It is not meant to be a required check, so that a
-#          failure does not block a merge.
+#          does not run on every change: once a week on main, by hand, and on a
+#          pull request that carries the label "Extra CI".
+#          It is not meant to be a required check, so that a failure does not
+#          block a merge.
 # ==============================================================================
 
 name: integration night
@@ -17,8 +17,6 @@ on:
   schedule:
     - cron: '41 5 * * 1'
   workflow_dispatch:
-  # No `paths` here: it would keep the label from starting the job. The first
-  # job looks at the changed files instead.
   pull_request:
     types: [ opened, reopened, synchronize, labeled ]
 
@@ -40,41 +38,12 @@ env:
   SIRIL_FLATHUB_COMMIT: '5c0acac2331ed7461e770aafdc29b60e88b5a61e0ad542a5b2661d1564f9ad5f'
 
 jobs:
-  changes:
-    name: Decide Whether the Evening Runs
-    if: github.event.action != 'labeled' || github.event.label.name == 'Extra CI'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    # The filter reads the pull request's file list.
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      evening: >-
-        ${{ github.event_name != 'pull_request'
-        || contains(github.event.pull_request.labels.*.name, 'Extra CI')
-        || steps.filter.outputs.evening == 'true' }}
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Filter Changed Paths
-        id: filter
-        if: github.event_name == 'pull_request'
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        with:
-          filters: |
-            evening:
-              - '.github/workflows/integration-night.yml'
-              - 'simulator/test/test_integration_night_live.py'
-              - 'simulator/test/evening_processing.py'
-              - 'simulator/test/evening_isolation.py'
-              - 'simulator/test/evening_record.py'
-
   evening:
     name: One Evening with KStars, PHD2 and INDI
-    needs: changes
-    if: needs.changes.outputs.evening == 'true'
+    if: >-
+      github.event_name != 'pull_request'
+      || (contains(github.event.pull_request.labels.*.name, 'Extra CI')
+      && (github.event.action != 'labeled' || github.event.label.name == 'Extra CI'))
     # ubuntu-26.04 for INDI, as in the simulator workflow.
     runs-on: ubuntu-26.04
     # About 15 minutes of installs and 40 at most for the evening.

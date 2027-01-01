@@ -44,7 +44,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from astrometricslib import configure_logging, get_configuration
-from astrometricslib.drivers import require_mounted_storage
+from astrometricslib.drivers import require_mounted_storage, use_installed_programs
 from astrometricslib.exceptions import AstrometricsError, ErrorInfo, StorageNotMountedError, to_error_info
 from astrometricslib.jobs import DbLogHandler, SkipJobStoredRecords, close_interrupted_jobs, new_request_id
 from backend import startup
@@ -58,6 +58,7 @@ from backend.services.infrastructure.heavy_lane import (
     wait_for_quiet_heavy_lane,
 )
 from backend.services.infrastructure.host_check import HostCheckMiddleware
+from backend.services.infrastructure.network_listener import run_local_server, starts_on_this_computer_only
 from backend.services.infrastructure.phone_access import OutsideCallerGate
 from backend.services.infrastructure.rpc_timing import VERBOSE, VERBOSE_LEVEL_NAME
 from backend.services.infrastructure.session_auth import ALLOWED_ORIGINS, LAN_ORIGIN_REGEX
@@ -174,6 +175,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     None
         Control, while the server runs.
     """
+    use_installed_programs(app_configuration)
     container.init_resources()
     attach_log_handlers()
     app_configuration.watch_for_changes()
@@ -402,14 +404,15 @@ def main() -> None:
     """Run the backend with uvicorn.
 
     Reads the bind host and port from the ``ASTROMETRICS_BIND_HOST``
-    and ``ASTROMETRICS_PORT`` environment variables, defaulting to
-    ``127.0.0.1:5000``.
+    and ``ASTROMETRICS_PORT`` environment variables. Without a named host it
+    listens on every network, but on Windows only once there is a phone key.
     """
     # Without a named host, listen on the network so a phone can connect
     # (`OutsideCallerGate` refuses the rest). A test run stays local.
-    host = os.environ.get("ASTROMETRICS_BIND_HOST") or (
-        "127.0.0.1" if os.environ.get("ASTROMETRICS_TESTING") else "0.0.0.0"  # ruff: ignore[hardcoded-bind-all-interfaces]
-    )
+    named_host = os.environ.get("ASTROMETRICS_BIND_HOST")
+    waits_for_key = not named_host and starts_on_this_computer_only()
+    is_local = waits_for_key or bool(os.environ.get("ASTROMETRICS_TESTING"))
+    host = named_host or ("127.0.0.1" if is_local else "0.0.0.0")  # ruff: ignore[hardcoded-bind-all-interfaces]
     port = int(os.environ.get("ASTROMETRICS_PORT", "5000"))
     register_thread_dump_signal()
     startup.bind_helper_programs_to_backend_lifetime()
@@ -420,7 +423,17 @@ def main() -> None:
     # which is also what frees any call waiting on the INDI worker.
     # proxy_headers off: the address of a connection decides who may have the
     # session token, so no header may replace it. No proxy sits in front.
-    uvicorn.run(app, host=host, port=port, access_log=False, proxy_headers=False, timeout_graceful_shutdown=3)
+    options: dict[str, Any] = {
+        "host": host,
+        "port": port,
+        "access_log": False,
+        "proxy_headers": False,
+        "timeout_graceful_shutdown": 3,
+    }
+    if waits_for_key:
+        run_local_server(uvicorn.Config(app, **options))
+    else:
+        uvicorn.run(app, **options)
 
 
 if __name__ == "__main__":

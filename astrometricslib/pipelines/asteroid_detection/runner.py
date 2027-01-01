@@ -267,12 +267,12 @@ class AsteroidDetectionPipelineAdapter(AnalysisPipeline):
 
 
 def run_asteroid_detection_analysis(
-    target,  # ruff: ignore[missing-type-function-argument]
+    target,  # ruff: ignore[unannotated-parameter]
     frames: Any,  # the frames of the stack's camera and optic; `None` means every frame of the target
     filter_type: Any,  # unused; asteroid detection has no filter concept
     catalog_access: Any,  # unused; candidates record on the stack, not via the catalog_access
     path: Any,  # the stack to search; the newest imaging stack when left out
-    **kwargs,  # ruff: ignore[missing-type-kwargs]
+    **kwargs,  # ruff: ignore[unannotated-kwargs]
 ) -> dict[str, Any]:
     """Search a target's light frames for moving objects.
 

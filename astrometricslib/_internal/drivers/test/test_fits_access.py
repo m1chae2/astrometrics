@@ -19,7 +19,7 @@ from astropy.io import fits
 from astrometricslib._internal.drivers import fits_access
 
 
-def _write_two_hdu_frame(path, width, height, bayer_pattern=None) -> str:  # ruff: ignore[missing-type-function-argument]
+def _write_two_hdu_frame(path, width, height, bayer_pattern=None) -> str:  # ruff: ignore[unannotated-parameter]
     """Write a FITS file with a bare HDU0 and the real image in HDU1.
 
     Returns
@@ -36,7 +36,7 @@ def _write_two_hdu_frame(path, width, height, bayer_pattern=None) -> str:  # ruf
     return str(path)
 
 
-def _write_single_hdu_frame(path, width, height, bayer_pattern=None) -> str:  # ruff: ignore[missing-type-function-argument]
+def _write_single_hdu_frame(path, width, height, bayer_pattern=None) -> str:  # ruff: ignore[unannotated-parameter]
     """Write a plain, single-HDU FITS file.
 
     Returns

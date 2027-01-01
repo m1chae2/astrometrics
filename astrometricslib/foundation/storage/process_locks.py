@@ -274,7 +274,7 @@ def file_lock(lock_path: str, blocking: bool = False) -> Generator[filelock.File
 
 @contextlib.contextmanager
 def acquire_resource_slot(
-    app_config=None,  # ruff: ignore[missing-type-function-argument]
+    app_config=None,  # ruff: ignore[unannotated-parameter]
     resource_name: str = "",
     max_slots: int = 1,
     poll_interval_seconds: float = 0.5,

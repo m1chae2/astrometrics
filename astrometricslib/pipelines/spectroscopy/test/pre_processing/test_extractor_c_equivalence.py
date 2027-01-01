@@ -154,7 +154,7 @@ def _make_cross_section_image(
     return np.ascontiguousarray(np.broadcast_to(profile, (size, size)).astype(np.float64))
 
 
-def _assert_fits_agree(c_result, python_result) -> None:  # ruff: ignore[missing-type-function-argument]
+def _assert_fits_agree(c_result, python_result) -> None:  # ruff: ignore[unannotated-parameter]
     """Assert two (center_offset, sigma) fit results agree within tolerance.
 
     Treats "both None" as agreement (both paths declined to fit) and
@@ -245,7 +245,7 @@ def test_extractor_c_matches_python_on_absorption_dip() -> None:
 
 
 @pytest.mark.parametrize("non_finite_value", [np.nan, np.inf, -np.inf])
-def test_extractor_c_matches_python_on_non_finite_pixel(non_finite_value) -> None:  # ruff: ignore[missing-type-function-argument]
+def test_extractor_c_matches_python_on_non_finite_pixel(non_finite_value) -> None:  # ruff: ignore[unannotated-parameter]
     """Verify a NaN/Inf pixel in the cross section makes both paths give up.
 
     A non-finite sample used to make the C extension's Levenberg-Marquardt
@@ -270,7 +270,7 @@ def test_extractor_c_matches_python_on_non_finite_pixel(non_finite_value) -> Non
         (se._MINIMUM_FIT_SIGMA_PX.default + 0.01, True),
     ],
 )
-def test_extractor_c_matches_python_at_minimum_sigma_floor(true_sigma, should_be_accepted) -> None:  # ruff: ignore[missing-type-function-argument]
+def test_extractor_c_matches_python_at_minimum_sigma_floor(true_sigma, should_be_accepted) -> None:  # ruff: ignore[unannotated-parameter]
     """Verify both paths apply the same minimum-sigma floor at its boundary.
 
     Randomized-noise testing first found this gap in a roundabout way: on
@@ -299,7 +299,7 @@ def test_extractor_c_matches_python_at_minimum_sigma_floor(true_sigma, should_be
 @pytest.mark.parametrize(
     "dtype", [np.float64, np.float32, np.float16, np.int64, np.int32, np.uint16, np.bool_]
 )
-def test_extractor_c_matches_python_across_dtypes(dtype) -> None:  # ruff: ignore[missing-type-function-argument]
+def test_extractor_c_matches_python_across_dtypes(dtype) -> None:  # ruff: ignore[unannotated-parameter]
     """Verify both paths agree regardless of the input array's dtype.
 
     fit_cross_section_gaussian always coerces to contiguous float64
@@ -321,7 +321,7 @@ def test_extractor_c_matches_python_across_dtypes(dtype) -> None:  # ruff: ignor
 
 
 @pytest.mark.parametrize("search_radius", [10, 60, 100, 127, 128, 160, 200])
-def test_extractor_c_matches_python_at_production_search_radii(search_radius) -> None:  # ruff: ignore[missing-type-function-argument]
+def test_extractor_c_matches_python_at_production_search_radii(search_radius) -> None:  # ruff: ignore[unannotated-parameter]
     """Verify agreement up to the largest radius the pipeline derives.
 
     pipelines/astrometry/pipeline.py caps its derived extraction_radius_px
@@ -370,7 +370,7 @@ def test_extractor_c_matches_python_on_one_dimensional_input() -> None:
 
 
 @pytest.mark.parametrize("amplitude", [1.0, 1e-2, 1e-4])
-def test_extractor_c_fit_does_not_depend_on_the_data_scale(amplitude) -> None:  # ruff: ignore[missing-type-function-argument]
+def test_extractor_c_fit_does_not_depend_on_the_data_scale(amplitude) -> None:  # ruff: ignore[unannotated-parameter]
     """Verify the C fit leaves its starting guess on faint trails.
 
     Spectral stacks are scaled 0 to 1, so a faint trail has a peak of a

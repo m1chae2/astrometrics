@@ -99,7 +99,7 @@ def _stored(tmp_path: Path, table: str, column: str) -> str:
     """
     connection = sqlite3.connect(tmp_path / "library" / "astrometrics.db")
     try:
-        return connection.execute(f"SELECT {column} FROM {table}").fetchone()[0]  # ruff: ignore[hardcoded-sql-expression]
+        return connection.execute(f"SELECT {column} FROM {table}").fetchone()[0]  # ruff: ignore[suspicious-sql-string-construction]
     finally:
         connection.close()
 

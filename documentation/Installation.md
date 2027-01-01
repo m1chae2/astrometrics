@@ -3,7 +3,7 @@
 This page covers the installation of the Astrometrics desktop app from source on Ubuntu Linux, and the Windows installer. For the Python libraries, see [Using the libraries](api/using_the_libraries.md). This page explains the requirements, the installation steps, the configuration, the check of the installation, updates, removal and troubleshooting.
 
 :::{note}
-Ubuntu is the main supported system. Windows 11 runs the app for frames already on disk: viewing, stacking and quality measurements. Use the [Windows installer](#windows-installer), or install from source: run `build\windows\setup_windows.ps1` once in PowerShell. It needs Node.js and the Visual Studio C++ Build Tools, and installs uv, Python 3.15, the Python and Node packages, Siril and GraXpert without administrator rights. Start the app with `build\windows\run_astrometrics.ps1`. Keep the frames on the same drive as `%LOCALAPPDATA%`, usually `C:`, because Siril reads them through links that work only within one drive. The setup script warns when Windows long paths are off and prints the command that turns them on. Telescope control, the simulated observatory and downloading frames from the telescope computer do not work on Windows.
+Ubuntu is the main supported system. Windows 11 runs the app too: viewing, stacking and measuring frames that are on disk, and control of a telescope on your network. Use the [Windows installer](#windows-installer), or install from source: run `build\windows\setup_windows.ps1` once in PowerShell. It needs Node.js and the Visual Studio C++ Build Tools, and installs uv, Python 3.15 and the Python and Node packages without administrator rights. It uses the Siril and GraXpert that are on the computer, and downloads its own copy of one that is missing. Start the app with `build\windows\run_astrometrics.ps1`. Keep the frames on the same drive as `%LOCALAPPDATA%`, usually `C:`, because Siril reads them through links that work only within one drive. The setup script warns when Windows long paths are off and prints the command that turns them on. Downloading frames from the telescope computer does not work on Windows yet. The [simulated observatory](#simulated-observatory) works after one more setup step.
 :::
 
 ## Windows installer
@@ -17,7 +17,7 @@ The installer puts the app on Windows 11 for the current user, without administr
 
 The app is installed in `%LOCALAPPDATA%\Programs\astrometrics`. Its settings, databases and logs are in `%LOCALAPPDATA%\Astrometrics`. The installer adds Astrometrics to the Open with menu of FITS files without making it the default program.
 
-The installer does not set up Siril, GraXpert or Siril's star catalog. To stack, install Siril for Windows and set Siril Executable in [Settings](user_interface/manual/settings.md) to its `siril-cli.exe`. Plate solving with Siril's star catalog and gradient removal with GraXpert need the installation from source.
+Astrometrics organizes your images and works through them with [Siril](https://siril.org/download/), which you install yourself. Siril 1.4 or newer is needed. Astrometrics finds it at every start. It also uses the [GraXpert](https://graxpert.com/) and [StarNet](https://www.starnetastro.com/) that are set in Siril's preferences: GraXpert evens out the sky, and StarNet separates the stars from the rest of the picture. The Processing tab of [Settings](user_interface/manual/settings.md#processing-tab) shows which of the three were found, with a link to each one that is missing. Plate solving with Siril's star catalog needs the installation from source.
 
 To update, run the newer installer. To remove the app, use Settings, then Apps, then Installed apps in Windows. Removing it keeps `%LOCALAPPDATA%\Astrometrics` and the frames.
 
@@ -126,6 +126,20 @@ On a Linux laptop with an Intel card and an NVIDIA card, the settings file `~/.c
 
 To run the app without a telescope, set Observatory source to Simulated in the Observatory tab of Settings. The [settings reference](user_interface/manual/settings.md#observatory-tab) describes the choice.
 
+On Windows, the simulated observatory needs WSL (Windows Subsystem for Linux), which runs Linux programs inside Windows. Nothing else in the app needs it. The setup takes about 9 GB of disk space.
+
+1. In the Observatory tab of Settings, select Set Up Simulator and confirm. If WSL is not on the computer, Windows asks for permission to install it.
+2. If the app asks for it, restart Windows and select Set Up Simulator again.
+3. When the setup is done, set Observatory source to Simulated.
+
+The setup makes a Linux system called Astrometrics in WSL and changes no other Linux system. After an update of the app, the simulator may need the setup again; Settings then says so. In an installation from source, `build\windows\setup_simulator.ps1` does the same setup, and its option `-Distribution` uses a Linux system you already have.
+
+The simulated observatory on Windows starts with an empty library of its own and does not show the frames of the Windows app. To remove it, set Observatory source to Real, then run this command in PowerShell. It deletes the Linux system with everything in it.
+
+```powershell
+wsl --unregister Astrometrics
+```
+
 ## Verify
 
 1. Start the app and check its status.
@@ -222,7 +236,7 @@ The frames stay in the library folder set as Library Path.
 
 **`Virtual environment ... appears broken`.** Run `./build/linux/setup_venv.sh --force`, which rebuilds `.venv`.
 
-**`pyindi-client install failed`.** Run `install_ubuntu_deps.sh`, then `setup_venv.sh` again. Without the package, the mount shows as disconnected.
+**`pyindi-client install failed`.** Run `install_ubuntu_deps.sh`, then `setup_venv.sh` again. Without the package, the mount shows as disconnected. On Windows, install the Visual Studio Build Tools with the "Desktop development with C++" workload, then run `setup_windows.ps1` again. The Windows installer already contains the package.
 
 **`CuPy install failed and no CUDA toolkit (nvcc) was found to build it`.** The computer has an NVIDIA card, but no ready-made graphics card support exists for Python 3.15 and the CUDA toolkit to build it is missing. Photometry uses the processor and gives the same results, only more slowly. To use the card, install NVIDIA's CUDA toolkit, set `CUDA_PATH` if it is not in `/usr/local/cuda`, and run `setup_venv.sh` again. If the build starts but fails, the warning reads `CuPy build from source failed`.
 
@@ -242,7 +256,7 @@ The frames stay in the library folder set as Library Path.
 - The status command and the status dot in the status header confirm that the app runs.
 - A new telescope computer needs a login once, and in Ekos its equipment profile, optical trains and filter names; Astrometrics sets up the rest.
 - Updating repeats the setup script after `git pull`, and uninstalling removes the repository folder.
-- On Windows, the installer puts the app in place without Python or Node.js; stacking also needs Siril, set in Settings.
+- On Windows, the installer puts the app in place without Python or Node.js; stacking also needs Siril, which the app finds.
 
 ## Sections
 

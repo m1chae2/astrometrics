@@ -52,7 +52,7 @@ def test_adapter_pipeline_name_matches_its_quality_summary(adapter_class: type, 
 
 
 @pytest.mark.parametrize("adapter_class", [pair[0] for pair in _ADAPTER_AND_SUMMARY_PAIRS])
-def test_every_adapter_is_a_real_analysis_pipeline(adapter_class) -> None:  # ruff: ignore[missing-type-function-argument]
+def test_every_adapter_is_a_real_analysis_pipeline(adapter_class) -> None:  # ruff: ignore[unannotated-parameter]
     """Verify each adapter actually implements every abstract method.
 
     `AnalysisPipeline` is an ABC; a subclass missing one of

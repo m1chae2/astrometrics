@@ -18,7 +18,7 @@ from astrometricslib._internal.drivers.calibration_library import (
 from astrometricslib.foundation.enums import FilterType
 
 
-def _make_small_fits(path, shape=(20, 20)) -> None:  # ruff: ignore[missing-type-function-argument]
+def _make_small_fits(path, shape=(20, 20)) -> None:  # ruff: ignore[unannotated-parameter]
     """Generate a small dummy FITS calibration frame."""
     arr = np.zeros(shape, dtype=np.float32)
     hdu = fits.PrimaryHDU(arr)
@@ -117,12 +117,12 @@ def _library(tmp_path: Path) -> CalibrationLibrary:
 
 
 def _write_frame(
-    path,  # ruff: ignore[missing-type-function-argument]
-    exposure=0.5,  # ruff: ignore[missing-type-function-argument]
-    gain=0.0,  # ruff: ignore[missing-type-function-argument]
-    offset=None,  # ruff: ignore[missing-type-function-argument]
-    camera="ZWO CCD ASI533MM Pro",  # ruff: ignore[missing-type-function-argument]
-    flat_filter=None,  # ruff: ignore[missing-type-function-argument]
+    path,  # ruff: ignore[unannotated-parameter]
+    exposure=0.5,  # ruff: ignore[unannotated-parameter]
+    gain=0.0,  # ruff: ignore[unannotated-parameter]
+    offset=None,  # ruff: ignore[unannotated-parameter]
+    camera="ZWO CCD ASI533MM Pro",  # ruff: ignore[unannotated-parameter]
+    flat_filter=None,  # ruff: ignore[unannotated-parameter]
 ) -> str:
     """Write a tiny FITS frame with the given camera settings.
 

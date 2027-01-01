@@ -67,7 +67,7 @@ def _make_star_identifier() -> StarIdentifier:
     return StarIdentifier(config=config)
 
 
-def _make_fake_image(wcs=None, path="/fake/session_reference.fits") -> MagicMock:  # ruff: ignore[missing-type-function-argument]
+def _make_fake_image(wcs=None, path="/fake/session_reference.fits") -> MagicMock:  # ruff: ignore[unannotated-parameter]
     image = MagicMock()
     image.wcs = wcs
     image.path = path
@@ -211,7 +211,7 @@ class TestResolveFrameWcs:
 class TestIdentifySessionStars:
     """Unit test suite for identify_session_stars."""
 
-    def _fake_sources(self, count):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+    def _fake_sources(self, count):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter]
         return [
             {"xcentroid": float(i * 10), "ycentroid": float(i * 10), "flux": 1000.0 - i} for i in range(count)
         ]
@@ -289,7 +289,7 @@ class TestIdentifySessionStars:
         identifier.detector.detect = MagicMock(return_value=sources)
         identifier.detector.deduplicate = MagicMock(return_value=sources)
 
-        def _fake_identify(stellar_objects, wcs, width, height):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+        def _fake_identify(stellar_objects, wcs, width, height):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter]
             _name(stellar_objects[0], "A0Va")
             return stellar_objects
 
@@ -310,10 +310,10 @@ class TestReusedHeaderWcsVerification:
     verification that catches that and re-solves.
     """
 
-    def _sources(self, count):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+    def _sources(self, count):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter]
         return [{"xcentroid": float(i), "ycentroid": float(i), "flux": 1000.0 - i} for i in range(count)]
 
-    def _identify_marking(self, matched_count) -> Callable[..., Any]:  # ruff: ignore[missing-type-function-argument]
+    def _identify_marking(self, matched_count) -> Callable[..., Any]:  # ruff: ignore[unannotated-parameter]
         """Build an identify_stars_with_wcs stand-in marking N as matched.
 
         Returns
@@ -322,7 +322,7 @@ class TestReusedHeaderWcsVerification:
             A stand-in for `identify_stars_with_wcs`.
         """
 
-        def _identify(stellar_objects, wcs, width, height):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+        def _identify(stellar_objects, wcs, width, height):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter]
             # The real identifier gives every star a sky position: a
             # catalog star's, or the projected one for a position-only star.
             for index, star in enumerate(stellar_objects):
@@ -333,7 +333,7 @@ class TestReusedHeaderWcsVerification:
 
         return _identify
 
-    def _prepare(self, identifier, count) -> None:  # ruff: ignore[missing-type-function-argument]
+    def _prepare(self, identifier, count) -> None:  # ruff: ignore[unannotated-parameter]
         sources = self._sources(count)
         identifier.detector.detect = MagicMock(return_value=sources)
         identifier.detector.deduplicate = MagicMock(return_value=sources)

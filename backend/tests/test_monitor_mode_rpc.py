@@ -167,6 +167,7 @@ READ_ONLY_METHODS = frozenset({
     "system:catalog_status",
     "system:health",
     "system:notifications",
+    "system:programs",
     "system:static_mounts",
     "target:get",
     "target:get_camera_index",
@@ -212,6 +213,7 @@ LOCAL_WRITE_METHODS = frozenset({
     # Saves the observatory source choice and restarts the backend; no device
     # command (a simulator source starts only local stand-ins).
     "observatory:set_source",
+    "observatory:set_up_simulator",
     # Opens a terminal on this computer; the telescope computer changes only
     # after you type there.
     "observatory:open_computer_setup",

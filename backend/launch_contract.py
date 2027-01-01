@@ -39,6 +39,8 @@ __all__ = [
     "REAL_DATA_HOME_VARIABLE",
     "REAL_STATE_HOME_VARIABLE",
     "RESTART_EXIT_CODE",
+    "SETUP_COMMAND_VARIABLE",
+    "SETUP_RESTART_EXIT_CODE",
     "SIMULATED",
     "SOURCES",
     "SourceChoice",
@@ -76,6 +78,14 @@ LAUNCH_ERROR_VARIABLE = "ASTROMETRICS_OBSERVATORY_SOURCE_ERROR"
 #: Comma-separated programs the launcher found missing for the simulated
 #: source. Empty or missing means none.
 MISSING_PROGRAMS_VARIABLE = "ASTROMETRICS_LAUNCH_MISSING_PROGRAMS"
+#: The command that sets the simulator up on this computer, as a JSON list of
+#: words. Set only by a launcher that has one (on Windows). The command writes
+#: ``STEP: <text>`` before each part of its work and ``ERROR: <text>`` when it
+#: fails, and may write anything else.
+SETUP_COMMAND_VARIABLE = "ASTROMETRICS_SIMULATOR_SETUP"
+#: The setup command ends with this code when Windows must restart before it
+#: can go on (Windows' own ``ERROR_SUCCESS_REBOOT_REQUIRED``).
+SETUP_RESTART_EXIT_CODE = 3010
 #: Newline-separated notes from the launcher about what the launch lacks and
 #: can do without (for example a missing optional program). They are
 #: statuses to show, not reasons to refuse a source. Empty or missing means

@@ -54,7 +54,7 @@ def _registration_fact(
     }
 
 
-def _build_summary(  # ruff: ignore[missing-return-type-private-function]
+def _build_summary(  # ruff: ignore[missing-return-annotation-for-private-function]
     target_frames: list[FrameRecord],
     registration_frames: list[dict],
     symlinked_light_paths: list[str],

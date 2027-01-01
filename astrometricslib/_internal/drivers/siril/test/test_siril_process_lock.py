@@ -176,7 +176,7 @@ def test_lock_intervals_never_overlap() -> None:
     )
 
 
-def _acquire_via_driver(result_queue, barrier, slot_count: int) -> None:  # ruff: ignore[missing-type-function-argument]
+def _acquire_via_driver(result_queue, barrier, slot_count: int) -> None:  # ruff: ignore[unannotated-parameter]
     """Take a Siril slot the way the stacking path does, then report.
 
     The barrier holds every worker at the acquisition until all have
@@ -243,7 +243,7 @@ def _fake_slot(delay_seconds: float, *, held: bool = True) -> Callable[..., Abst
     return fake_acquire_resource_slot
 
 
-def test_waiting_message_is_silent_when_the_slot_is_free(monkeypatch, caplog) -> None:  # ruff: ignore[missing-type-function-argument]
+def test_waiting_message_is_silent_when_the_slot_is_free(monkeypatch, caplog) -> None:  # ruff: ignore[unannotated-parameter]
     """An immediate acquisition logs no waiting line."""
     monkeypatch.setattr(siril_lock, "_SIRIL_WAIT_ANNOUNCE_SECONDS", 0.2)
     monkeypatch.setattr(process_locks, "acquire_resource_slot", _fake_slot(0.0))
@@ -252,7 +252,7 @@ def test_waiting_message_is_silent_when_the_slot_is_free(monkeypatch, caplog) ->
     assert "Waiting for a free Siril slot" not in caplog.text
 
 
-def test_waiting_message_is_silent_when_only_the_computer_is_slow(monkeypatch, caplog) -> None:  # ruff: ignore[missing-type-function-argument]
+def test_waiting_message_is_silent_when_only_the_computer_is_slow(monkeypatch, caplog) -> None:  # ruff: ignore[unannotated-parameter]
     """A slow acquisition of a free slot logs no waiting line."""
     monkeypatch.setattr(siril_lock, "_SIRIL_WAIT_ANNOUNCE_SECONDS", 0.1)
     monkeypatch.setattr(process_locks, "acquire_resource_slot", _fake_slot(0.4, held=False))
@@ -261,7 +261,7 @@ def test_waiting_message_is_silent_when_only_the_computer_is_slow(monkeypatch, c
     assert "Waiting for a free Siril slot" not in caplog.text
 
 
-def test_a_held_slot_is_reported_to_the_waiter(monkeypatch, tmp_path) -> None:  # ruff: ignore[missing-type-function-argument]
+def test_a_held_slot_is_reported_to_the_waiter(monkeypatch, tmp_path) -> None:  # ruff: ignore[unannotated-parameter]
     """`on_wait` is called once for a held slot and never for a free one."""
     monkeypatch.setattr(process_locks, "locks_directory", lambda: str(tmp_path))
     waits: list[str] = []
@@ -291,7 +291,7 @@ def test_a_held_slot_is_reported_to_the_waiter(monkeypatch, tmp_path) -> None:  
     assert waits == ["second"]
 
 
-def test_waiting_message_is_logged_when_the_slot_is_blocked(monkeypatch, caplog) -> None:  # ruff: ignore[missing-type-function-argument]
+def test_waiting_message_is_logged_when_the_slot_is_blocked(monkeypatch, caplog) -> None:  # ruff: ignore[unannotated-parameter]
     """A blocked acquisition logs the waiting line once."""
     monkeypatch.setattr(siril_lock, "_SIRIL_WAIT_ANNOUNCE_SECONDS", 0.1)
     monkeypatch.setattr(process_locks, "acquire_resource_slot", _fake_slot(0.4))

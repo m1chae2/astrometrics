@@ -22,7 +22,8 @@ The dialog has six tabs on the left: General, Observatory, Equipment, Processing
 
 | Control | Action |
 | --- | --- |
-| Observatory source | Real or Simulated. Simulated runs the app on a temporary copy of the library with a simulated telescope. A SIMULATOR chip then shows in the status header. Choosing Real deletes the temporary copy. The simulator does not run on Windows |
+| Observatory source | Real or Simulated. Simulated runs the app on a temporary copy of the library with a simulated telescope. A SIMULATOR chip then shows in the status header. Choosing Real deletes the temporary copy. On Windows it needs the one-time [setup of the simulated observatory](../../Installation.md#simulated-observatory), and it has a library of its own |
+| Set Up Simulator | Shown on Windows until the simulator is set up. It asks first, then shows the step that runs and an estimate in percent |
 | Mount Hostname | The computer name or address where the INDI server runs, as [Monitoring, control and planning](../../observatory/planning_control_review.md#equipment-connection) describes |
 | Telescope computer setup | Shown only while a step of [setting up the telescope computer](../../Installation.md#set-up-the-telescope-computer) needs your password. Open setup terminal opens a terminal that says what it will do and waits for Enter. Where no terminal can open, as on Windows or without a desktop, the row shows the command with a Copy button |
 | INDI Port | The port of the INDI server |
@@ -49,7 +50,8 @@ Each camera also shows read-only Calibration Data from calibration runs: Clip Ce
 | Control | Action |
 | --- | --- |
 | astrometry.net API Key | Key for the online plate solver at astrometry.net. Only an image with no position in its header uses it. Siril solves every other image with its own star catalog |
-| Siril Executable | The Siril command: `siril-cli` for an Ubuntu install, or `flatpak run --command=siril-cli org.siril.Siril` for a Flathub install. Stacking needs the `-cli` command, because the plain `siril` command opens the graphical program |
+| Siril Executable | The Siril command: `siril-cli` for an Ubuntu install, or `flatpak run --command=siril-cli org.siril.Siril` for a Flathub install. Stacking needs the `-cli` command, because the plain `siril` command opens the graphical program. On Windows the app fills it in with the Siril it finds, and keeps a program you set yourself |
+| Siril, GraXpert, StarNet | Whether each program was found, with a link to the download page of one that is missing. On Windows, GraXpert and StarNet come from Siril's preferences |
 
 ## Phone tab
 
@@ -59,7 +61,7 @@ With the key, a phone can do what the desktop app can, including deleting pictur
 
 The phone app shows the telescope status and the running jobs, the same ones the desktop lists. It can move the mount with the arrows, stop it, change tracking, park, unpark, and start or stop an alignment on the target picked on the computer. It also warns you when the mount stops tracking, or the telescope is lost, although nobody asked. Another program, such as Ekos, can turn tracking off without the app knowing why, so that gives a warning too.
 
-The connection is not encrypted, so use it only on a network you trust. The app listens on port 5000, and a firewall on the computer may have to allow it. Other computers get nothing from that port without the key. The simulated telescope works with the phone too.
+The connection is not encrypted, so use it only on a network you trust. The app listens on port 5000, and a firewall on the computer may have to allow it. On Windows the app stays off the network until you create a key. Windows then asks once whether to allow it: allow private networks. Other computers get nothing from that port without the key. The simulated telescope works with the phone too, but not on Windows.
 
 If the phone stops answering while you hold an arrow, the computer stops the move within a few seconds. This needs the computer to still reach the telescope.
 

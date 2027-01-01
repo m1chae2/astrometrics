@@ -20,7 +20,7 @@ class ImageProcessing(SirilImagingStacker):
     image (and optional diagnostics) back out to the target library.
     """
 
-    def __init__(self, config=None, calibration_library=None, job_repository=None) -> None:  # ruff: ignore[missing-type-function-argument]
+    def __init__(self, config=None, calibration_library=None, job_repository=None) -> None:  # ruff: ignore[unannotated-parameter]
         """Initialize the ImageProcessing class with optional dependencies."""
         from astrometricslib._internal.drivers.calibration_library import CalibrationLibrary
         from astrometricslib.foundation.config import get_configuration

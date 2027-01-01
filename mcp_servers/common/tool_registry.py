@@ -264,7 +264,7 @@ class ToolRegistry:
         try:
             result = await func(**arguments) if inspect.iscoroutinefunction(func) else func(**arguments)
             return result_content(result)
-        except Exception as exc:  # ruff: ignore[blind-except] -- MCP boundary: every failure becomes an error reply
+        except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] -- MCP boundary: every failure becomes an error reply
             info = to_error_info(exc, request_id)
             log_tool_failure(name, exc, info)
             if self.remediation is not None:

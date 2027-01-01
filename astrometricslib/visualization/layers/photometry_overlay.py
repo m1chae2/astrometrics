@@ -19,7 +19,7 @@ class PhotometryOverlay:
         Color and styling configuration.
     """
 
-    def __init__(self, axis, fig, config) -> None:  # ruff: ignore[missing-type-function-argument]
+    def __init__(self, axis, fig, config) -> None:  # ruff: ignore[unannotated-parameter]
         self.ax = axis
         self.fig = fig
         self.config = config

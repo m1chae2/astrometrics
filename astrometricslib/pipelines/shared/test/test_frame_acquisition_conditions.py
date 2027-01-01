@@ -15,7 +15,7 @@ from astrometricslib.models.target import FrameCapture
 from astrometricslib.pipelines.shared.frame_scanning import create_frame_record_from_fits
 
 
-def _write_frame(path, **header_cards) -> str:  # ruff: ignore[missing-type-function-argument, missing-type-kwargs]
+def _write_frame(path, **header_cards) -> str:  # ruff: ignore[unannotated-parameter, unannotated-kwargs]
     """Write a small FITS frame carrying the given header cards.
 
     Returns

@@ -17,7 +17,7 @@ from astrometricslib.pipelines.shared.quality import frame_statistics
 from astrometricslib.pipelines.shared.quality.quality_metrics import measure_frame_input_quality
 
 
-def _write_frame(path, background=500.0, saturated_pixels=0, shape=(64, 64)) -> str:  # ruff: ignore[missing-type-function-argument]
+def _write_frame(path, background=500.0, saturated_pixels=0, shape=(64, 64)) -> str:  # ruff: ignore[unannotated-parameter]
     """Write a synthetic FITS frame with a known background.
 
     Returns
@@ -33,7 +33,7 @@ def _write_frame(path, background=500.0, saturated_pixels=0, shape=(64, 64)) -> 
     return str(path)
 
 
-def _target_with_frames(paths, camera="ZWO ASI 533MM Pro") -> Target:  # ruff: ignore[missing-type-function-argument]
+def _target_with_frames(paths, camera="ZWO ASI 533MM Pro") -> Target:  # ruff: ignore[unannotated-parameter]
     """Build a Target whose frames point at the given paths.
 
     Returns

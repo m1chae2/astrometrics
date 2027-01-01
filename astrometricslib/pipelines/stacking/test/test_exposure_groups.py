@@ -510,7 +510,7 @@ def test_registration_sequences_keep_only_the_per_frame_and_image_lines(tmp_path
     assert not merge_registration_sequences([str(tmp_path / "gone.seq")], str(tmp_path / "x.seq"))
 
 
-def _write_raw_frames(folder, count: int, mean: float, noise: float, seed: int) -> list[SimpleNamespace]:  # ruff: ignore[missing-type-function-argument]
+def _write_raw_frames(folder, count: int, mean: float, noise: float, seed: int) -> list[SimpleNamespace]:  # ruff: ignore[unannotated-parameter]
     """Write raw frames the way a camera with a low offset would.
 
     Returns

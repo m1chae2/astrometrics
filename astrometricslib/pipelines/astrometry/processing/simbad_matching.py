@@ -878,7 +878,7 @@ class SimbadMatching(GaiaFieldMatching):
         return unmatched_after_simbad
 
     @staticmethod
-    def _filter_stellar_rows(result_table):  # ruff: ignore[missing-return-type-static-method, missing-type-function-argument]
+    def _filter_stellar_rows(result_table):  # ruff: ignore[missing-return-annotation-for-static-method, unannotated-parameter]
         """Filter the SIMBAD results to only include individual stars.
 
         This removes galaxies, nebulae, and star clusters. Our algorithm only
@@ -896,7 +896,7 @@ class SimbadMatching(GaiaFieldMatching):
             logger.warning("SIMBAD result has no OTYPE column; cannot exclude non-stellar catalog matches.")
             return result_table
 
-        def _is_masked(value):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+        def _is_masked(value):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter]
             return value is None or (hasattr(value, "mask") and bool(value.mask))
 
         stellar_mask = []

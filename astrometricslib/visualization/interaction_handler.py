@@ -18,7 +18,7 @@ class InteractionHandler:
     decoupled from the star-field data it operates on.
     """
 
-    def __init__(self, fig, ax_image, ax_spectrum, config: VisualizationConfig) -> None:  # ruff: ignore[missing-type-function-argument]
+    def __init__(self, fig, ax_image, ax_spectrum, config: VisualizationConfig) -> None:  # ruff: ignore[unannotated-parameter]
         """Initialize interaction state on the given figure and axes."""
         self.fig = fig
         self.ax_image = ax_image
@@ -94,7 +94,7 @@ class InteractionHandler:
         else:
             self.handle_image_click(event)
 
-    def on_motion(self, event) -> None:  # ruff: ignore[missing-type-function-argument]
+    def on_motion(self, event) -> None:  # ruff: ignore[unannotated-parameter]
         """Forward mouse motion to the drag callback while dragging a star.
 
         Parameters
@@ -107,7 +107,7 @@ class InteractionHandler:
             if self.on_star_drag:
                 self.on_star_drag(self.dragged_star_index, event.xdata, event.ydata)
 
-    def on_release(self, event) -> None:  # ruff: ignore[missing-type-function-argument]
+    def on_release(self, event) -> None:  # ruff: ignore[unannotated-parameter]
         """Clear drag state on mouse button release."""
         self.dragging = False
         self.dragged_star_index = None
@@ -133,7 +133,7 @@ class InteractionHandler:
         handler = getattr(self, "on_find_star", None)
         return handler(x, y) if handler is not None else None
 
-    def handle_measurement_click(self, event) -> None:  # ruff: ignore[missing-type-function-argument]
+    def handle_measurement_click(self, event) -> None:  # ruff: ignore[unannotated-parameter]
         """Record a measurement click, drawing the line after two clicks.
 
         Parameters
@@ -168,12 +168,12 @@ class InteractionHandler:
         )
         self.fig.canvas.draw_idle()
 
-    def handle_image_click(self, event) -> None:  # ruff: ignore[missing-type-function-argument]
+    def handle_image_click(self, event) -> None:  # ruff: ignore[unannotated-parameter]
         """Sync crosshairs from an image-panel click, if callback is set."""
         if self.on_crosshair_sync:
             self.on_crosshair_sync("image", event.xdata, event.ydata)
 
-    def handle_spectrum_click(self, event) -> None:  # ruff: ignore[missing-type-function-argument]
+    def handle_spectrum_click(self, event) -> None:  # ruff: ignore[unannotated-parameter]
         """Sync crosshairs from a spectrum-panel click, if callback is set."""
         if self.on_crosshair_sync:
             self.on_crosshair_sync("spectrum", event.xdata, event.ydata)

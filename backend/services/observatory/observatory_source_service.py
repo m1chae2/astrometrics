@@ -17,6 +17,7 @@ service
 import logging
 import os
 import shutil
+import sys
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -37,12 +38,15 @@ from backend.launch_contract import (
     read_choice,
     write_choice,
 )
-from backend.rpc_answers import ObservatorySourceState, SourceChange
+from backend.rpc_answers import ObservatorySourceState, SimulatorSetup, SourceChange
+from backend.services.observatory.simulator_setup import SimulatorSetupRunner
 
 logger = logging.getLogger(__name__)
 
 #: The INDI server program. When it is missing, INDI is not installed.
 INDI_SERVER_PROGRAM = "indiserver"
+#: What the Windows launcher reports missing when WSL is not set up.
+WSL_PROGRAM = "WSL"
 
 
 def missing_programs_reason(missing: list[str]) -> str:
@@ -56,15 +60,16 @@ def missing_programs_reason(missing: list[str]) -> str:
     Returns
     -------
     reason : `str`
-        Plain text for the settings tooltip and the error. When INDI's server
-        program is missing, it says so and that INDI has no Windows version,
-        so one short sentence fits a Linux computer without INDI (install
-        it) and a Windows computer (the simulator cannot run there).
-        Otherwise it lists the missing programs.
+        Plain text for the settings tooltip and the error. On Windows the
+        simulator runs in WSL, so there it names the setup script. When
+        INDI's server program is missing, it says so. Otherwise it lists the
+        missing programs.
     """
     listed = ", ".join(missing)
+    if WSL_PROGRAM in missing:
+        return "On Windows the simulator runs in WSL, which is not set up for it yet."
     if INDI_SERVER_PROGRAM in missing:
-        return "The simulator needs INDI, which is not on this computer (INDI has no Windows version)."
+        return "The simulator needs INDI, which is not on this computer."
     return f"The simulator needs these programs: {listed}."
 
 
@@ -100,6 +105,7 @@ class ObservatorySourceService:
         self._launch_reader = launch_reader or (lambda: get_configuration().get_launch_identity())
         self._busy_probe: Callable[[], list[str]] = list
         self._shutdown_hook: Callable[[], None] | None = None
+        self._setup = SimulatorSetupRunner(self._environ)
 
     def set_busy_probe(self, probe: Callable[[], list[str]]) -> None:
         """Say how to find out what the backend is busy with.
@@ -134,8 +140,11 @@ class ObservatorySourceService:
         Returns
         -------
         missing : `list` [`str`]
-            Program names; empty when the launcher reported none.
+            Program names; empty when the launcher reported none, or when
+            they were set up since.
         """
+        if self._setup.status["state"] == "done":
+            return []
         return [name for name in self._environ.get(MISSING_PROGRAMS_VARIABLE, "").split(",") if name]
 
     def _launch_notes(self) -> list[str]:
@@ -149,6 +158,17 @@ class ObservatorySourceService:
         """
         return [line for line in self._environ.get(LAUNCH_NOTES_VARIABLE, "").splitlines() if line.strip()]
 
+    @staticmethod
+    def _lacks_indi() -> bool:
+        """Say whether this computer needs INDI for the simulator and lacks it.
+
+        Returns
+        -------
+        lacks : `bool`
+            Always `False` on Windows, where INDI is inside WSL.
+        """
+        return sys.platform != "win32" and shutil.which(INDI_SERVER_PROGRAM) is None
+
     def _unavailable_reason(self) -> str | None:
         """Say why the source cannot change here, if it cannot.
 
@@ -156,12 +176,11 @@ class ObservatorySourceService:
         -------
         reason : `str` or `None`
             `None` when a launcher runs the backend and the simulator's
-            programs are present. INDI is checked first, on this computer
-            itself: where it is not installed (Windows, or a Linux computer
-            without it), that is the reason, even when no launcher started
-            the backend.
+            programs are present. On Linux, INDI is checked first, on this
+            computer itself: where it is not installed, that is the reason,
+            even when no launcher started the backend.
         """
-        if shutil.which(INDI_SERVER_PROGRAM) is None:
+        if self._lacks_indi():
             return missing_programs_reason([INDI_SERVER_PROGRAM])
         if not observatory_source.launched_by_launcher(self._environ):
             return NOT_LAUNCHED_REASON
@@ -191,7 +210,8 @@ class ObservatorySourceService:
             they never stop a source change), ``available`` and
             ``unavailable_reason`` (whether the source can change from
             here, and why not),
-            ``library_copy`` (empty), ``commands`` (`None`) and ``launch``.
+            ``library_copy`` (empty), ``commands`` (`None`), ``setup`` (how
+            far the setup of the simulator is) and ``launch``.
             ``launch`` is the launch identity from the ``[Launch]`` section
             of the settings in use: ``label`` (`str`), ``live_hardware``,
             ``disposable_library`` and ``offline`` (`bool`), and
@@ -222,6 +242,7 @@ class ObservatorySourceService:
             "failed": failed,
             "reason": error or "",
             "commands": None,
+            "setup": self._setup.status,
             "launch": launch,
         }
 
@@ -235,6 +256,16 @@ class ObservatorySourceService:
         """
         identity = self._launch_reader()
         return None if identity is None else identity.as_dict()
+
+    def set_up_simulator(self) -> SimulatorSetup:
+        """Start the setup of the simulator, which goes on in the background.
+
+        Returns
+        -------
+        setup : `dict`
+            How far it is. `get_source` tells the rest.
+        """
+        return self._setup.start()
 
     def set_source(self, source: str) -> SourceChange:
         """Save a new source and end the backend for the launcher.
@@ -260,11 +291,13 @@ class ObservatorySourceService:
         """
         if source not in SOURCES:
             raise InvalidArgumentError(f"The observatory source must be one of {SOURCES}.")
-        if source == SIMULATED and shutil.which(INDI_SERVER_PROGRAM) is None:
+        if source == SIMULATED and self._lacks_indi():
             raise ConfigurationError(missing_programs_reason([INDI_SERVER_PROGRAM]))
         if not observatory_source.launched_by_launcher(self._environ):
             raise ConfigurationError(NOT_LAUNCHED_REASON)
         busy = self._busy_probe()
+        if self._setup.status["state"] == "running":
+            busy = [*busy, "the setup of the simulator"]
         if busy:
             raise ConfigurationError(
                 "Wait until this finishes before changing the observatory source: " + "; ".join(busy) + "."

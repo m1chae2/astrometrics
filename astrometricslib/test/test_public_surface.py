@@ -231,12 +231,14 @@ EXPECTED_MODULE_NAMES = {
         "pixel_source_id_range",
         "pixels_near_circles",
         "read_data_versions",
+        "read_outside_programs",
         "require_local_host",
         "require_mounted_storage",
         "require_online",
         "resolve_mounted_path",
         "scratch_directory",
         "stop_process_group",
+        "use_installed_programs",
     }),
 }
 """Names each public module of astrometricslib offers (its `__all__`)."""

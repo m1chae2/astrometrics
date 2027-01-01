@@ -236,7 +236,7 @@ class NeighborField:
         indices : `numpy.ndarray`
             The indices of the stars found, nearest first.
         """
-        tree = getattr(self, "_tree")  # ruff: ignore[get-attr-with-constant] - set in __post_init__ on a frozen class
+        tree = getattr(self, "_tree")  # ruff: ignore[getattr-with-constant] - set in __post_init__ on a frozen class
         if tree is None:
             return np.zeros(0, dtype=int)
         found = np.asarray(tree.query_ball_point([column, row], radius), dtype=int)

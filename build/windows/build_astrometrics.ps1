@@ -13,7 +13,8 @@
     in a build-only environment .venv-build-win made from uv.lock), a check that the bundled backend
     starts and answers, and the installer (electron-builder, from build\windows\electron-builder.yml).
 
-    Needs Node.js 26, uv and the Visual Studio C++ Build Tools (for the compiled spectrum fit).
+    Needs Node.js 26, uv and the Visual Studio C++ Build Tools (for the compiled spectrum fit
+    and PyIndi, the telescope connection).
 
     Usage:
         powershell -ExecutionPolicy Bypass -File build\windows\build_astrometrics.ps1 [-SkipBackend]
@@ -99,18 +100,42 @@ if ($SkipBackend) {
     $BuildPython = Join-Path $BuildVenv "Scripts\python.exe"
     # The compiled spectrum fit (_extractor_c), which PyInstaller then bundles.
     Invoke-Checked "Building the compiled spectrum fit" { & $BuildPython build\packaging\build_extractor_c.py }
+    # PyIndi, which talks to the telescope. PyInstaller bundles it as on Linux.
+    $env:UV = $Uv
+    Invoke-Checked "Building PyIndi" { & $BuildPython build\packaging\build_pyindi.py }
     Invoke-Checked "PyInstaller" { & $BuildPython -m PyInstaller backend\backend.spec --noconfirm --clean --workpath out\pyinstaller }
     if (-not (Test-Path $BackendExe)) { Stop-Build "PyInstaller did not produce $BackendExe." }
 }
 
-# 6. Start the bundled backend once and wait for it to answer, so a program that cannot start is
+# 5b. The source that the simulator runs in WSL, when the user sets it up. Only files that Git
+# tracks, without the tests.
+Write-Log "Copying the simulator's source..."
+$SourceDir = Join-Path $Root "dist\simulator-source"
+if (Test-Path $SourceDir) { Remove-Item -Recurse -Force $SourceDir }
+$SourceFiles = @(& git ls-files -- astrometricslib wayfindinglib backend simulator mcp_servers build/linux/setup_wsl_simulator.sh `
+    build/windows/setup_simulator.ps1 build/packaging/build_extractor_c.py pyproject.toml uv.lock .tool-versions LICENSE README.md |
+    Where-Object { $_ -notmatch '/tests?/' })
+if ($LASTEXITCODE -ne 0 -or $SourceFiles.Count -lt 100) { Stop-Build "The simulator's source could not be listed with Git." }
+foreach ($file in $SourceFiles) {
+    $target = Join-Path $SourceDir $file
+    New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+    # Linux cannot run a script with Windows line endings, which Git may have written.
+    if ($file -match '\.(sh|py|toml|lock|json)$|tool-versions$') {
+        $text = [System.IO.File]::ReadAllText((Join-Path $Root $file)).Replace("`r`n", "`n")
+        [System.IO.File]::WriteAllText($target, $text)
+    } else {
+        Copy-Item -LiteralPath (Join-Path $Root $file) $target
+    }
+}
+
+# 6. Start the bundled backend once, as the app does, with its launcher, and wait for it to answer, so a program that cannot start is
 # caught here and not on a user's computer.
 Write-Log "[6/7] Checking that the bundled backend starts..."
 $CheckPort = 5005
 $env:ASTROMETRICS_PORT = "$CheckPort"
 $CheckLog = Join-Path $Root "out\backend-check.log"
 New-Item -ItemType Directory -Force (Split-Path $CheckLog) | Out-Null
-$backend = Start-Process $BackendExe -PassThru -WindowStyle Hidden `
+$backend = Start-Process (Join-Path (Split-Path $BackendExe) "launcher.exe") -PassThru -WindowStyle Hidden `
     -RedirectStandardOutput $CheckLog -RedirectStandardError "$CheckLog.err"
 $started = $false
 try {
@@ -131,12 +156,12 @@ try {
 if (-not $started) { Stop-Build "The bundled backend did not answer on port $CheckPort within 120 s. See $CheckLog.err" }
 Write-Log "The bundled backend answered."
 
-# 6b. Run the bundle check: the spectrum packages (specutils, asdf, dust_extinction) import and
-# work inside the bundle. The backend loads them lazily, so starting it does not prove this.
-Write-Log "Checking that the spectrum packages work in the bundle..."
+# 6b. Run the bundle check: the spectrum packages (specutils, asdf, dust_extinction) and PyIndi
+# import and work inside the bundle. The backend loads them lazily, so starting it does not prove this.
+Write-Log "Checking that the spectrum packages and PyIndi work in the bundle..."
 $BundleCheck = Join-Path (Split-Path $BackendExe) "bundle_check.exe"
-& $BundleCheck
-if ($LASTEXITCODE -ne 0) { Stop-Build "The bundle check failed: specutils or dust_extinction does not work inside the bundle." }
+& $BundleCheck --telescope
+if ($LASTEXITCODE -ne 0) { Stop-Build "The bundle check failed: see the line above." }
 
 # 7. The installer, made by electron-builder (see build\windows\electron-builder.yml). It packages
 # the app into out\electron-builder\win-unpacked, then wraps that in an NSIS installer.

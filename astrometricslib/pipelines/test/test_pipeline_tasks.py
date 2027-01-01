@@ -458,7 +458,7 @@ def _spectrum(target_id: str) -> StellarSpectrum:
     )
 
 
-def _write_asteroid_detection_frame_fits(path, star_pixel_xy, extra_source_pixel_xy_list=()) -> None:  # ruff: ignore[missing-type-function-argument]
+def _write_asteroid_detection_frame_fits(path, star_pixel_xy, extra_source_pixel_xy_list=()) -> None:  # ruff: ignore[unannotated-parameter]
     """Write a synthetic light frame FITS file with Gaussian source(s).
 
     `extra_source_pixel_xy_list` adds further one-off point sources to
@@ -477,7 +477,7 @@ def _write_asteroid_detection_frame_fits(path, star_pixel_xy, extra_source_pixel
     fits.PrimaryHDU(data.astype(np.float32), header=header).writeto(path, overwrite=True)
 
 
-def _write_asteroid_detection_stack_fits(path) -> None:  # ruff: ignore[missing-type-function-argument]
+def _write_asteroid_detection_stack_fits(path) -> None:  # ruff: ignore[unannotated-parameter]
     """Write a synthetic stack FITS file with a real TAN WCS header."""
     header = fits.Header()
     header["NAXIS1"] = 64
@@ -585,7 +585,7 @@ def test_target_analyze_target_asteroid_detection_drops_rejected_candidates(
     assert result["candidates"] == target.stacks[0].asteroids
 
 
-def _grid_star_positions(count, spacing=30.0, margin=30.0, per_row=6):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+def _grid_star_positions(count, spacing=30.0, margin=30.0, per_row=6):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter]
     """Well-separated star pixel positions on a grid, generous clearance.
 
     Returns
@@ -599,7 +599,7 @@ def _grid_star_positions(count, spacing=30.0, margin=30.0, per_row=6):  # ruff: 
     ]
 
 
-def _write_photometry_frame_fits(path, star_pixel_positions, date_obs, faint_positions=()) -> None:  # ruff: ignore[missing-type-function-argument]
+def _write_photometry_frame_fits(path, star_pixel_positions, date_obs, faint_positions=()) -> None:  # ruff: ignore[unannotated-parameter]
     """Write a synthetic light frame FITS file with many Gaussian sources.
 
     The stars at ``faint_positions`` are given a peak of 60 ADU, about 12 times

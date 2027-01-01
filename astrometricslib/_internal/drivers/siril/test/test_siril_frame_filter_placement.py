@@ -48,17 +48,17 @@ def captured_siril_script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ca
     sent_commands: list[str] = []
 
     def fake_send_commands(
-        self,  # ruff: ignore[missing-type-function-argument]
-        command_pipe,  # ruff: ignore[missing-type-function-argument]
-        commands,  # ruff: ignore[missing-type-function-argument]
-        job_logger=None,  # ruff: ignore[missing-type-function-argument]
-        status_queue=None,  # ruff: ignore[missing-type-function-argument]
-        process=None,  # ruff: ignore[missing-type-function-argument]
+        self,  # ruff: ignore[unannotated-parameter]
+        command_pipe,  # ruff: ignore[unannotated-parameter]
+        commands,  # ruff: ignore[unannotated-parameter]
+        job_logger=None,  # ruff: ignore[unannotated-parameter]
+        status_queue=None,  # ruff: ignore[unannotated-parameter]
+        process=None,  # ruff: ignore[unannotated-parameter]
     ) -> None:
         sent_commands.clear()
         sent_commands.extend(commands)
 
-    def fake_build_directories(self, id, image_files, camera_filter=None, job_logger=None):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+    def fake_build_directories(self, id, image_files, camera_filter=None, job_logger=None):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter]
         target_folder = tmp_path / "work" / id
         for subdirectory in ("biases", "darks", "flats", "lights", "process"):
             (target_folder / subdirectory).mkdir(parents=True, exist_ok=True)
@@ -156,7 +156,7 @@ class _NullContext:
         """
         return self
 
-    def __exit__(self, *exception_details) -> bool:  # ruff: ignore[missing-type-args]
+    def __exit__(self, *exception_details) -> bool:  # ruff: ignore[unannotated-args]
         """Leave the no-op context without suppressing anything.
 
         Returns

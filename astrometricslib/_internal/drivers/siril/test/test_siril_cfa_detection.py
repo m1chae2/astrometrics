@@ -15,7 +15,7 @@ from astropy.io import fits
 from astrometricslib._internal.drivers.siril.stacking.staging import _frames_use_color_filter_array
 
 
-def _write_frame(directory, name, bayer_pattern=None) -> Path:  # ruff: ignore[missing-type-function-argument]
+def _write_frame(directory, name, bayer_pattern=None) -> Path:  # ruff: ignore[unannotated-parameter]
     """Write a small FITS frame, optionally declaring a Bayer pattern.
 
     Returns

@@ -1,6 +1,6 @@
 import React from 'react';
 import '../styles/ConfirmDialog.css';
-import { Button } from './Button';
+import { Button, ButtonVariant } from './Button';
 
 export interface Props {
   open: boolean;
@@ -9,6 +9,8 @@ export interface Props {
   /** Names to list under the message, such as the files a delete removes. */
   items?: string[];
   confirmLabel?: string;
+  /** The fill of the confirm button. Leave it out for the red one of a delete; `primary` suits a harmless step. */
+  confirmVariant?: Extract<ButtonVariant, 'danger' | 'primary'>;
   cancelLabel?: string;
   /** The label of a second way to go on, shown before the confirm button. */
   alternativeLabel?: string;
@@ -28,6 +30,7 @@ export const ConfirmDialog: React.FC<Props> = ({
   message = 'Are you sure?',
   items = [],
   confirmLabel = 'Delete',
+  confirmVariant = 'danger',
   cancelLabel = 'Cancel',
   alternativeLabel,
   onAlternative,
@@ -48,9 +51,9 @@ export const ConfirmDialog: React.FC<Props> = ({
           </ul>
         )}
         <div className="confirm-actions">
-          <Button onClick={onCancel}>{cancelLabel}</Button>
+          <Button variant={confirmVariant === 'primary' ? 'secondary' : 'default'} onClick={onCancel}>{cancelLabel}</Button>
           {alternativeLabel && <Button variant="danger" onClick={onAlternative}>{alternativeLabel}</Button>}
-          <Button variant="danger" onClick={onConfirm}>{confirmLabel}</Button>
+          <Button variant={confirmVariant} onClick={onConfirm}>{confirmLabel}</Button>
         </div>
       </div>
     </div>

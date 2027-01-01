@@ -44,7 +44,7 @@ class _FakeConfig:
         return self._library_path
 
 
-def _make_butler(tmp_path: Path, extra_columns=False) -> Butler:  # ruff: ignore[missing-type-function-argument]
+def _make_butler(tmp_path: Path, extra_columns=False) -> Butler:  # ruff: ignore[unannotated-parameter]
     config = _FakeConfig(str(tmp_path))
     spec = DatasetSpec(
         table_name="widgets",
@@ -86,7 +86,7 @@ def test_merge_and_persist_disjoint_ids_do_not_clobber(tmp_path: Path) -> None:
     butler = _make_butler(tmp_path)
     butler.put_all("widget", [_Widget(id="a", label="Alpha"), _Widget(id="b", label="Beta")])
 
-    def keep_updated(existing, updated):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+    def keep_updated(existing, updated):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter]
         return updated
 
     butler.merge_and_record("widget", [_Widget(id="a", label="Alpha-updated")], keep_updated)
@@ -102,7 +102,7 @@ def test_merge_and_persist_preserves_untouched_rows(tmp_path: Path) -> None:
     butler = _make_butler(tmp_path)
     butler.put_all("widget", [_Widget(id="a"), _Widget(id="b")])
 
-    def keep_updated(existing, updated):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+    def keep_updated(existing, updated):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter]
         return updated
 
     butler.merge_and_record("widget", [_Widget(id="a", label="only-a-touched")], keep_updated)

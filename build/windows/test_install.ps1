@@ -8,11 +8,11 @@
 
       1. Runs the installer silently (/S). It installs for the current user, with no
          administrator rights, into %LOCALAPPDATA%\Programs\astrometrics.
-      2. Checks the install folder, astrometrics.exe, the bundled backend.exe, the data files the
+      2. Checks the install folder, astrometrics.exe, the bundled backend.exe and its launcher, the data files the
          backend reads (the constellation lines, the bright star catalog, the spectroscopy data)
          and the entry in "Installed apps" (the uninstall entry in the registry).
       3. Writes a marker file into the app's data folder, %LOCALAPPDATA%\Astrometrics.
-      4. Starts the installed backend on its own port and waits until /api/ready says it is ready.
+      4. Starts the installed backend, as the app does, on its own port and waits until /api/ready says it is ready.
       5. Runs the uninstaller silently and waits until the install folder is gone.
       6. Checks that the data folder and the marker file are still there (uninstalling must never
          remove the user's data), then removes only the marker file.
@@ -109,6 +109,11 @@ $BackendExe = Join-Path $BackendDir "backend.exe"
 Assert-Path $InstallDir "Install folder"
 Assert-Path (Join-Path $InstallDir "astrometrics.exe") "The app (astrometrics.exe)"
 Assert-Path $BackendExe "The bundled backend (backend.exe)"
+$LauncherExe = Join-Path $BackendDir "launcher.exe"
+$SimulatorSource = Join-Path (Split-Path $BackendDir) "simulator-source"
+Assert-Path $LauncherExe "The launcher (launcher.exe)"
+Assert-Path (Join-Path $SimulatorSource "simulator\run_in_wsl.sh") "The simulator's source"
+Assert-Path (Join-Path $SimulatorSource "build\windows\setup_simulator.ps1") "The simulator's setup"
 Assert-Path (Join-Path $Internal "backend\services\data\constellation_lines.json") "The constellation lines"
 Assert-Path (Join-Path $Internal "wayfindinglib\drivers\catalog\bright_star_catalog.sqlite") "The bright star catalog"
 Assert-Path (Join-Path $Internal "astrometricslib\pipelines\spectroscopy\data") "The spectroscopy data"
@@ -130,7 +135,7 @@ $env:ASTROMETRICS_PORT = "$Port"
 $backend = $null
 $ready = $false
 try {
-    $backend = Start-Process $BackendExe -PassThru -WindowStyle Hidden `
+    $backend = Start-Process $LauncherExe -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput "$LogBase.out.log" -RedirectStandardError "$LogBase.err.log"
     $started = Get-Date
     $ready = Wait-Until { (Test-BackendReady) -or $backend.HasExited } 120

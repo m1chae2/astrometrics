@@ -20,7 +20,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor im
 class MockAstrometricsImage(AstrometricsImage):
     """Mock AstrometricsImage that accepts a direct array input."""
 
-    def __init__(self, data: np.ndarray, header=None) -> None:  # ruff: ignore[missing-type-function-argument]
+    def __init__(self, data: np.ndarray, header=None) -> None:  # ruff: ignore[unannotated-parameter]
         """Initialize MockAstrometricsImage with given data and header."""
         self._data = data
         self._header = header or {}

@@ -280,7 +280,7 @@ def build_pixel_query(low: int, high: int, magnitude_limit: float, count_only: b
     # only values put into the text are whole numbers and a magnitude limit
     # (all numbers), and the column names come from the fixed strings above.
     return (
-        f"SELECT {columns} FROM gaiadr3.gaia_source "  # ruff: ignore[hardcoded-sql-expression]
+        f"SELECT {columns} FROM gaiadr3.gaia_source "  # ruff: ignore[suspicious-sql-string-construction]
         f"WHERE source_id >= {low} AND source_id < {high} "
         f"AND phot_g_mean_mag < {magnitude_limit}"
     )

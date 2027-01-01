@@ -205,9 +205,12 @@ mcp = [
 
 [package.dev-dependencies]
 build = [
+    { name = "cmake", marker = "sys_platform == 'win32'" },
     { name = "setuptools" },
+    { name = "swig", marker = "sys_platform == 'win32'" },
 ]
 dev = [
+    { name = "cmake", marker = "sys_platform == 'win32'" },
     { name = "coverage" },
     { name = "datamodel-code-generator" },
     { name = "httpx2" },
@@ -223,6 +226,7 @@ dev = [
     { name = "pytest-xdist" },
     { name = "ruff" },
     { name = "setuptools" },
+    { name = "swig", marker = "sys_platform == 'win32'" },
     { name = "sympy" },
     { name = "vale" },
 ]
@@ -300,8 +304,13 @@ requires-dist = [
 provides-extras = ["mcp"]
 
 [package.metadata.requires-dev]
-build = [{ name = "setuptools" }]
+build = [
+    { name = "cmake", marker = "sys_platform == 'win32'" },
+    { name = "setuptools" },
+    { name = "swig", marker = "sys_platform == 'win32'" },
+]
 dev = [
+    { name = "cmake", marker = "sys_platform == 'win32'" },
     { name = "coverage" },
     { name = "datamodel-code-generator" },
     { name = "httpx2" },
@@ -317,6 +326,7 @@ dev = [
     { name = "pytest-xdist" },
     { name = "ruff", specifier = "==0.17.8" },
     { name = "setuptools" },
+    { name = "swig", marker = "sys_platform == 'win32'" },
     { name = "sympy" },
     { name = "vale", specifier = "==3.31.0.0" },
 ]
@@ -587,6 +597,17 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/45/37/edbf1b0707709013c0cf2e8317e03d97ed29bf4cac709fe328904ae92a38/click-8.5.1.tar.gz", hash = "sha256:9bbfada76703fd1d784b83eea012e3e8c6a001a876543ef104fa56aaaeb072b4", size = 399151, upload-time = "2026-11-06T17:37:01.021Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl", hash = "sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37", size = 126163, upload-time = "2026-11-06T17:36:59.287Z" },
+]
+
+[[package]]
+name = "cmake"
+version = "4.5.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/56/c1/4eab26feac6ece42aaa26cc78dff8d81daa714aed4009d31128b60f1db5f/cmake-4.5.2.tar.gz", hash = "sha256:6b4515cbc8b51d587a55470c84b2780c91ea4026bdaf6d60cb9e52af767f7de7", size = 13900980, upload-time = "2026-12-27T13:08:06.839Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/41/eb/2fd2f15aa14bd0c88dfd8bc2209afcd97958eef29e148f36d2c6552cca4d/cmake-4.5.2-py3-none-win32.whl", hash = "sha256:7acc96beed383e70cb0270d2e32eb011c265fa1d3b1079243c664c04ba72a27c", size = 40457392, upload-time = "2026-12-27T13:07:57.071Z" },
+    { url = "https://files.pythonhosted.org/packages/2c/ce/475f5b71b30c31072d2ad0740fac7a34c9971e94aea4ee9bf64813dba7ad/cmake-4.5.2-py3-none-win_amd64.whl", hash = "sha256:e09c9d6a270c6c2dbf3cc281003c2e9b99d6675a17256b6ea8bbf27be88c88e4", size = 43914841, upload-time = "2026-12-27T13:08:00.428Z" },
+    { url = "https://files.pythonhosted.org/packages/64/bf/de487e0da2ac80176eb0e8729d83a98afbab91cbb413c54673f7f7a3cbc4/cmake-4.5.2-py3-none-win_arm64.whl", hash = "sha256:fe997101cd13bbe3f0ac0f7a344916b61bf8dc84191e6badda27a5cd2cd2512a", size = 41612920, upload-time = "2026-12-27T13:08:03.958Z" },
 ]
 
 [[package]]
@@ -2944,6 +2965,16 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/48/bb/3d8757f21e9a53d9035c9eb039a777047139a16bfdbedfc7a58241c3d914/starlette-1.10.0.tar.gz", hash = "sha256:b8399098d4c1e3522734f7235dc79b1fc967f96cf139c81e0fa30479e0685f9b", size = 2734356, upload-time = "2026-10-24T15:04:12.342Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/88/2e/947cfe02def9371c07cd5bf5b6b61c829e9aecb9904db02a66cfafbc1eec/starlette-1.10.0-py3-none-any.whl", hash = "sha256:478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4", size = 80571, upload-time = "2026-10-24T15:04:10.371Z" },
+]
+
+[[package]]
+name = "swig"
+version = "4.5.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/63/25/30bb17d2bf1208d071e4bd7727fab346297b3a20affc510a1d3142742371/swig-4.5.1.tar.gz", hash = "sha256:765bb02e0323bcdd1cc8005d955c17e888945e85d327ae49c599aff081b7bdfe", size = 25846, upload-time = "2026-10-08T18:40:50.176Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f4/cb/271a977ec2e190c8391478fcd05af7dfc912fde330339dd8514e4104490b/swig-4.5.1-py3-none-win_amd64.whl", hash = "sha256:0e9218aacd2f221bc6c29282cf9e0546ec68b6aab826239f3d383ff975565914", size = 2617322, upload-time = "2026-10-08T18:40:46.996Z" },
+    { url = "https://files.pythonhosted.org/packages/13/ce/8b61fefc36f8a1af9c04e16b8527c0a54b7d9b9824840107ab9ad860fcf9/swig-4.5.1-py3-none-win_arm64.whl", hash = "sha256:1f29f6d22a7364db31d6265bd55fde35c3987f9d6f4eb1f6110035c9db60ff36", size = 2617322, upload-time = "2026-10-08T18:40:48.735Z" },
 ]
 
 [[package]]

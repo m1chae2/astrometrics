@@ -10,7 +10,9 @@ telescope simulator does not do. The commands go the usual way, through
 
 import random
 import time
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
 from astropy.time import Time
@@ -43,16 +45,20 @@ HOME_STEPS = (8_388_608, 9_114_368)
 DEC_STEPS_PER_DEGREE = 8064
 
 
-@pytest.fixture(scope="module")
-def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
+@contextmanager
+def running_world(root: Path) -> Generator[World]:
     """Run the driver, with the app in command of it.
+
+    Parameters
+    ----------
+    root : `pathlib.Path`
+        A temporary folder.
 
     Yields
     ------
     world : `World`
         The mount stands at its home position and does not track.
     """
-    root = tmp_path_factory.mktemp("mount")
     with pytest.MonkeyPatch.context() as patch, support.running_real_mount(root) as port:
         config_path = support.write_settings(root, port)
         patch.setenv("ASTROMETRICS_CONFIG_PATH", str(config_path))
@@ -80,14 +86,56 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             time.sleep(0.3)
 
 
+@pytest.fixture(scope="module")
+def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
+    """Run the driver that the tests of this file share.
+
+    Yields
+    ------
+    world : `World`
+        See `running_world`.
+    """
+    with running_world(tmp_path_factory.mktemp("mount")) as shared:
+        yield shared
+
+
 @pytest.fixture
 def ready(world: World) -> Iterator[World]:
-    """Give the world with the mount high in the east, tracking.
+    """Give the shared world with the mount high in the east, tracking.
 
     Yields
     ------
     world : `World`
         The mount tracks at 3 hours east, declination 40.
+    """
+    make_ready(world)
+    yield world
+    world.wayfinder.observatory.mount.stop()
+
+
+@pytest.fixture
+def fresh(tmp_path: Path) -> Iterator[World]:
+    """Give a driver of its own to a test that counts what happened before.
+
+    The shared one keeps the syncs and the last safety stop of other tests.
+
+    Yields
+    ------
+    world : `World`
+        Just started, tracking at 3 hours east, declination 40.
+    """
+    with running_world(tmp_path) as own:
+        make_ready(own)
+        yield own
+
+
+def make_ready(world: World) -> None:
+    """Bring the mount high in the east, tracking.
+
+    Parameters
+    ----------
+    world : `World`
+        Its mount then tracks at 3 hours east, declination 40.
     """
     try:
         world.slew(-3.0, 40.0)
@@ -95,8 +143,6 @@ def ready(world: World) -> Iterator[World]:
         # The way across may dip, so it goes up first.
         world.slew(hours_past_meridian(world.listener.positions[-1][1]), 80.0)
         world.slew(-3.0, 40.0)
-    yield world
-    world.wayfinder.observatory.mount.stop()
 
 
 def steps(world: World) -> tuple[float, float]:
@@ -387,9 +433,9 @@ def test_no_sequence_of_allowed_calls_goes_below_the_horizon(ready: World) -> No
     assert lowest >= 0.0
 
 
-def test_only_the_newest_sync_counts(ready: World) -> None:
+def test_only_the_newest_sync_counts(fresh: World) -> None:
     """Choosing that turns no motor, and a wrong old sync is forgotten."""
-    observatory = ready.wayfinder.observatory
+    observatory = fresh.wayfinder.observatory
 
     def points() -> int:
         """Count the syncs that the driver keeps.
@@ -399,53 +445,44 @@ def test_only_the_newest_sync_counts(ready: World) -> None:
         points : `int`
             The length of its list.
         """
-        return round(float(support.read_property(ready.port, f"{REAL_MOUNT}.ALIGNCOUNT.ALIGNCOUNT_POINTS")))
-
-    # The tests before share the driver and leave their syncs: start from its
-    # own way of keeping them, with an empty list.
-    support.set_property(ready.port, f"{REAL_MOUNT}.ALIGNSYNCMODE.ALIGNAPPENDSYNC=On")
-    support.set_property(ready.port, f"{REAL_MOUNT}.ALIGNLIST.ALIGNLISTCLEAR=On")
-    wait_until(lambda: ready.switch("ALIGNSYNCMODE")["ALIGNAPPENDSYNC"] and points() == 0, 5.0)
+        return round(float(support.read_property(fresh.port, f"{REAL_MOUNT}.ALIGNCOUNT.ALIGNCOUNT_POINTS")))
 
     observatory.mount._sync(sky_position(-3.0, 40.5))
     wait_until(lambda: points() == 1, 5.0)
-    before = steps(ready)
+    before = steps(fresh)
 
     mount_syncs.keep_the_newest(observatory._context)
 
-    wait_until(lambda: ready.switch("ALIGNSYNCMODE")["ALIGNSTANDARDSYNC"] and points() == 0, 5.0)
-    assert not ready.is_busy()
-    assert steps(ready)[1] == before[1]
-    assert steps(ready)[0] == pytest.approx(before[0], abs=300), "it follows the sky, and no more"
+    wait_until(lambda: fresh.switch("ALIGNSYNCMODE")["ALIGNSTANDARDSYNC"] and points() == 0, 5.0)
+    assert not fresh.is_busy()
+    assert steps(fresh)[1] == before[1]
+    assert steps(fresh)[0] == pytest.approx(before[0], abs=300), "it follows the sky, and no more"
     for dec_deg in (40.3, 39.8):
         observatory.mount._sync(sky_position(-3.0, dec_deg))
         time.sleep(1.5)
-        assert ready.listener.positions[-1][2] == pytest.approx(dec_deg, abs=0.02)
+        assert fresh.listener.positions[-1][2] == pytest.approx(dec_deg, abs=0.02)
     assert points() == 0
     # The slew uses the newest: 0.2 degrees less in the motors.
-    ready.slew(-3.0, 40.0)
-    offset = steps(ready)[1] - before[1]
+    fresh.slew(-3.0, 40.0)
+    offset = steps(fresh)[1] - before[1]
     assert offset == pytest.approx(0.2 * DEC_STEPS_PER_DEGREE, abs=0.03 * DEC_STEPS_PER_DEGREE)
 
 
-def test_a_slew_that_a_guide_pulse_keeps_from_ending_is_ended(ready: World) -> None:
+def test_a_slew_that_a_guide_pulse_keeps_from_ending_is_ended(fresh: World) -> None:
     """The pulse ends after a very short slew, so the driver tracks again."""
-    driver = ready.wayfinder.observatory._context.driver
-    # An earlier test's stop is kept: only a new one counts here.
-    stopped_before = driver.last_safety_stop()
-    _at, ra_hours, dec_deg = ready.listener.positions[-1][:3]
-    support.set_property(ready.port, f"{REAL_MOUNT}.TELESCOPE_TIMED_GUIDE_WE.TIMED_GUIDE_W=3000")
+    _at, ra_hours, dec_deg = fresh.listener.positions[-1][:3]
+    support.set_property(fresh.port, f"{REAL_MOUNT}.TELESCOPE_TIMED_GUIDE_WE.TIMED_GUIDE_W=3000")
     time.sleep(1.0)
-    support.set_property(ready.port, f"{REAL_MOUNT}.EQUATORIAL_EOD_COORD.RA;DEC={ra_hours};{dec_deg}")
+    support.set_property(fresh.port, f"{REAL_MOUNT}.EQUATORIAL_EOD_COORD.RA;DEC={ra_hours};{dec_deg}")
     time.sleep(10.0)
-    assert ready.is_busy(), "the driver ended the slew by itself"
+    assert fresh.is_busy(), "the driver ended the slew by itself"
     began_at = time.monotonic()
 
-    wait_until(lambda: not ready.is_busy(), 75.0)
+    wait_until(lambda: not fresh.is_busy(), 75.0)
 
     print(f"ended after {10.0 + time.monotonic() - began_at:.0f} s")
-    wait_until(lambda: ready.switch("TELESCOPE_TRACK_STATE")["TRACK_ON"], 10.0)
-    before = steps(ready)
+    wait_until(lambda: fresh.switch("TELESCOPE_TRACK_STATE")["TRACK_ON"], 10.0)
+    before = steps(fresh)
     time.sleep(5.0)
-    assert steps(ready)[0] - before[0] == pytest.approx(5.0 * 42.1, abs=60.0)
-    assert driver.last_safety_stop() == stopped_before
+    assert steps(fresh)[0] - before[0] == pytest.approx(5.0 * 42.1, abs=60.0)
+    assert fresh.wayfinder.observatory._context.driver.last_safety_stop() is None

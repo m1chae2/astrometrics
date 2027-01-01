@@ -355,7 +355,7 @@ def best_common_names(simbad: SimbadDriver, candidates: Sequence[FieldObjectCand
     numbers = [c.object_id for c in candidates[:MAXIMUM_IDENTIFIER_LOOKUPS] if c.object_id is not None]
     if not numbers:
         return {}
-    query = f"SELECT oidref, id FROM ident WHERE oidref IN ({', '.join(str(n) for n in numbers)})"  # ruff: ignore[hardcoded-sql-expression] -- ADQL, integers only
+    query = f"SELECT oidref, id FROM ident WHERE oidref IN ({', '.join(str(n) for n in numbers)})"  # ruff: ignore[suspicious-sql-string-construction] -- ADQL, integers only
     try:
         table = simbad.query_tap(query)
     except ExternalServiceError as error:
@@ -576,7 +576,7 @@ def build_footprint_query(ra_deg: float, dec_deg: float, radius_deg: float) -> s
     # ADQL for a web service, not SQL for a database of ours; the numbers are
     # formatted here and the codes are quoted by `quote_adql`.
     return (
-        "SELECT basic.main_id AS main_id, basic.ra AS ra, basic.dec AS dec, "  # ruff: ignore[hardcoded-sql-expression] -- ADQL, quoted
+        "SELECT basic.main_id AS main_id, basic.ra AS ra, basic.dec AS dec, "  # ruff: ignore[suspicious-sql-string-construction] -- ADQL, quoted
         "basic.otype AS otype, basic.galdim_majaxis AS major_axis, "
         "basic.galdim_minaxis AS minor_axis, basic.galdim_angle AS angle, "
         "basic.galdim_wavelength AS size_band, basic.galdim_qual AS size_quality, basic.oid AS oid, "
@@ -692,7 +692,7 @@ def query_group_members(simbad: SimbadDriver, groups: Iterable[FieldObjectCandid
     if not numbers:
         return GroupMembers(members={})
     query = (
-        "SELECT parent_basic.main_id AS group_id, child_basic.main_id AS member_id, "  # ruff: ignore[hardcoded-sql-expression] -- ADQL, integers only
+        "SELECT parent_basic.main_id AS group_id, child_basic.main_id AS member_id, "  # ruff: ignore[suspicious-sql-string-construction] -- ADQL, integers only
         "child_basic.otype AS member_type FROM h_link "
         "JOIN basic AS parent_basic ON parent_basic.oid = h_link.parent "
         "JOIN basic AS child_basic ON child_basic.oid = h_link.child "

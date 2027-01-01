@@ -23,6 +23,7 @@ on:
       - '.tool-versions'
       - 'build/linux/run_tests.sh'
       - 'build/linux/setup_venv.sh'
+      - 'build/packaging/build_pyindi.py'
       - '.github/actions/setup-python-env/**'
       - '.github/workflows/simulator.yml'
   pull_request:
@@ -67,6 +68,7 @@ jobs:
               - 'uv.lock'
               - '.tool-versions'
               - 'build/linux/setup_venv.sh'
+              - 'build/packaging/build_pyindi.py'
               - '.github/actions/setup-python-env/**'
               - '.github/workflows/simulator.yml'
 
@@ -175,11 +177,163 @@ jobs:
             exit 1
           fi
 
-  # One result for the four parts. It also passes when no part had to run, but
+  # The same live tests of the mount with the app on Windows. INDI's servers
+  # and simulators exist only on Linux, so they run in WSL on the runner, as a
+  # telescope's own computer would. See simulator/test/indi_server_support.py.
+  windows-live-part:
+    name: Live Mount Tests on Windows, part ${{ matrix.part }} of 4
+    needs: changes
+    if: needs.changes.outputs.live == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ 1, 2, 3, 4 ]
+    env:
+      WSL_UTF8: "1"
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The installation sometimes hangs on GitHub's computers, so it has a time
+      # limit and a second try.
+      - name: Install INDI's simulators in WSL
+        shell: bash
+        env:
+          MSYS_NO_PATHCONV: "1"
+          LINUX_SETUP: >-
+            set -e; export DEBIAN_FRONTEND=noninteractive;
+            apt-get update -qq; apt-get install -y -qq software-properties-common >/dev/null;
+            add-apt-repository -y ppa:mutlaqja/ppa >/dev/null;
+            apt-get install -y -qq --no-install-recommends indi-bin >/dev/null; which indiserver
+        run: |
+          install_indi() {
+            timeout 240 wsl.exe --install Ubuntu-26.04 --name indi --no-launch &&
+              timeout 300 wsl.exe -d indi -u root --exec bash -c "$LINUX_SETUP"
+          }
+          install_indi && exit 0
+          echo "::warning::INDI could not be installed in WSL; trying once more."
+          timeout 60 wsl.exe --shutdown || true
+          timeout 60 wsl.exe --unregister indi || true
+          install_indi
+
+      # The tests need a computer that no telescope computer answers on. These
+      # runners have an SSH server of their own.
+      - name: Stop the runner's SSH server
+        run: Get-Service sshd -ErrorAction SilentlyContinue | Stop-Service -Force
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version-file: '.tool-versions'
+          python-version: '3.15'
+          activate-environment: true
+
+      - name: Install the project
+        run: uv sync --locked --extra mcp --no-default-groups --group dev
+
+      # INDI's client and PyIndi, built by build/packaging/build_pyindi.py. The
+      # script gives each build a name made from everything that went into it,
+      # so an old one that the cache brings back is never used by mistake.
+      - name: Restore the built PyIndi
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/pyindi
+          key: windows-pyindi-${{ hashFiles('uv.lock', 'build/packaging/build_pyindi.py') }}
+          restore-keys: windows-pyindi-
+
+      - name: Build PyIndi
+        run: python build/packaging/build_pyindi.py
+
+      # As on Linux: a skipped test fails the job, because then nothing was
+      # checked.
+      - name: Run This Part of the Live Tests
+        shell: bash
+        env:
+          PYTHONPATH: .
+          ASTROMETRICS_TESTING: "1"
+          ASTROMETRICS_TEST_WSL: indi
+          PART: ${{ matrix.part }}
+        run: |
+          set -o pipefail
+          python -m pytest -o addopts="" --collect-only -q \
+            simulator/test/test_motion_gate_live.py \
+            simulator/test/test_indi_interface_live.py \
+            simulator/test/test_status_reads_live.py | tr -d '\r' > collected.txt
+          grep '::' collected.txt > all_tests.txt
+          python -m simulator.test.share_live_tests "$PART" 4 < all_tests.txt | tr -d '\r' > my_tests.txt
+          echo "$(wc -l < my_tests.txt) of $(wc -l < all_tests.txt) tests"
+          mapfile -t tests < my_tests.txt
+          python -m pytest -o addopts="" -p no:cacheprovider -v -rfEs --durations=15 \
+            "${tests[@]}" | tee live_tests.log
+          if grep -q '^SKIPPED' live_tests.log; then
+            echo "::error::A live test was skipped, so the mount was not fully checked."
+            exit 1
+          fi
+
+  # The live tests that need the Flatpak KStars. The driver of the real mount
+  # comes with it, and KStars itself runs a night on simulated devices. They
+  # have runners of their own, because the download is large.
+  kstars-part:
+    name: Live KStars Tests, part ${{ matrix.part }} of 3
+    needs: changes
+    if: needs.changes.outputs.live == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ 1, 2, 3 ]
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: true
+
+      - name: Setup Python Environment
+        uses: ./.github/actions/setup-python-env
+
+      - name: Install KStars
+        run: |
+          sudo apt-get install -y flatpak xvfb xauth rsync gsc fuse-overlayfs fuse3 dbus-user-session
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.kde.kstars
+
+      # A skipped test fails the job, as in the parts above. The long KStars
+      # test takes six minutes and is started by hand.
+      - name: Run This Part of the Live KStars Tests
+        env:
+          PYTHONPATH: .
+          ASTROMETRICS_TESTING: "1"
+          PART: ${{ matrix.part }}
+        run: |
+          set -o pipefail
+          .venv/bin/python -m pytest -o addopts="" --collect-only -q \
+            simulator/test/test_real_mount_live.py \
+            simulator/test/test_kstars_live.py > collected.txt
+          grep '::' collected.txt | grep -v test_a_broken_off_target_is_finished_by_its_copy > all_tests.txt
+          .venv/bin/python -m simulator.test.share_live_tests "$PART" 3 < all_tests.txt > my_tests.txt
+          echo "$(wc -l < my_tests.txt) of $(wc -l < all_tests.txt) tests"
+          mapfile -t tests < my_tests.txt
+          .venv/bin/python -m pytest -o addopts="" -v -rfEs --durations=15 \
+            "${tests[@]}" | tee live_tests.log
+          if grep -q '^SKIPPED' live_tests.log; then
+            echo "::error::A live test was skipped, so the mount was not fully checked."
+            exit 1
+          fi
+
+  # One result for all the parts. It also passes when no part had to run, but
   # not when it is unknown whether one had to.
   live:
     name: Run Live Mount Tests
-    needs: [ changes, live-part ]
+    needs: [ changes, live-part, kstars-part, windows-live-part ]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -189,6 +343,8 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           NEEDED: ${{ needs.changes.outputs.live == 'true' || github.event_name == 'workflow_dispatch' }}
           RESULT: ${{ needs.live-part.result }}
+          KSTARS_RESULT: ${{ needs.kstars-part.result }}
+          WINDOWS_RESULT: ${{ needs.windows-live-part.result }}
         run: |
           test "$CHANGES" = "success"
-          if [ "$NEEDED" = "true" ]; then test "$RESULT" = "success"; fi
+          if [ "$NEEDED" = "true" ]; then test "$RESULT" = "success" && test "$KSTARS_RESULT" = "success" && test "$WINDOWS_RESULT" = "success"; fi

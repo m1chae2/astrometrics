@@ -52,7 +52,7 @@ def _coordinates(ra_hours: float, dec_deg: float) -> Any:
     class Vector(list):
         """The elements of one INDI property."""
 
-        def getName(self) -> str:  # ruff: ignore[invalid-function-name] (PyIndi's name)
+        def getName(self) -> str:  # ruff: ignore[non-lowercase-function-name] (PyIndi's name)
             """Give the property's name.
 
             Returns
@@ -62,7 +62,7 @@ def _coordinates(ra_hours: float, dec_deg: float) -> Any:
             """
             return "EQUATORIAL_EOD_COORD"
 
-        def getDeviceName(self) -> str:  # ruff: ignore[invalid-function-name] (PyIndi's name)
+        def getDeviceName(self) -> str:  # ruff: ignore[non-lowercase-function-name] (PyIndi's name)
             """Give the device's name.
 
             Returns

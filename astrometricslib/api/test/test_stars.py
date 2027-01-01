@@ -263,7 +263,7 @@ class TestEdits:
         spectrum_file = Path(listed.items[2].name)
         assert spectrum_file.is_file()
         with pytest.raises(ConflictError):
-            catalog.delete(vega, token="another list")  # ruff: ignore[hardcoded-password-func-arg]
+            catalog.delete(vega, token="another list")  # ruff: ignore[hardcoded-password-argument]
         assert catalog.get("* alf Lyr") is not None
 
         result = catalog.delete(vega, token=listed.token)

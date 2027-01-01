@@ -1198,11 +1198,11 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
 
 def run_photometry_analysis(
     target: Target,
-    frames,  # ruff: ignore[missing-type-function-argument]
+    frames,  # ruff: ignore[unannotated-parameter]
     filter_type: str | None,
     catalog_access: Any,
     path: Any,  # unused; photometry works from `frames`/`target.frames`
-    **kwargs,  # ruff: ignore[missing-type-kwargs]
+    **kwargs,  # ruff: ignore[unannotated-kwargs]
 ) -> dict[str, Any]:
     """Track star brightness across a target's images, session by session.
 

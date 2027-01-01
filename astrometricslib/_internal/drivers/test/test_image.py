@@ -19,7 +19,7 @@ from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.foundation.errors import NotFoundError
 
 
-def _make_deprecated_header_fits(path) -> None:  # ruff: ignore[missing-type-function-argument]
+def _make_deprecated_header_fits(path) -> None:  # ruff: ignore[unannotated-parameter]
     """Write a FITS file with a deprecated RADECSYS header and no MJD-OBS."""
     arr = np.zeros((5, 5), dtype=np.float32)
     hdu = fits.PrimaryHDU(arr)
@@ -28,7 +28,7 @@ def _make_deprecated_header_fits(path) -> None:  # ruff: ignore[missing-type-fun
     hdu.writeto(path, overwrite=True)
 
 
-def _make_clean_header_fits(path) -> None:  # ruff: ignore[missing-type-function-argument]
+def _make_clean_header_fits(path) -> None:  # ruff: ignore[unannotated-parameter]
     """Write a FITS file with no deprecated headers."""
     arr = np.zeros((5, 5), dtype=np.float32)
     hdu = fits.PrimaryHDU(arr)

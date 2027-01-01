@@ -775,7 +775,7 @@ class _LibraryRun:
                 if result.outcome == "skipped" and not self.stop_requested:
                     self.ended_reason = result.reason
                     self.failed = True
-            except Exception as error:  # ruff: ignore[blind-except] the top of a thread: never lose it
+            except Exception as error:  # ruff: ignore[catch-exception-or-base-exception] the top of a thread: never lose it
                 if answered.is_set():
                     log_failure(logger, error, "The imaging run broke off")
                     self.ended_reason = str(getattr(error, "message", error))

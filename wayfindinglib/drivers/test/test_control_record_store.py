@@ -577,7 +577,7 @@ def test_stores_opened_together_on_a_new_database_all_work(tmp_path: Any) -> Non
         """Open the store and read its versions, noting any error."""
         try:
             versions.append(ControlRecordStore(path).data_versions())
-        except BaseException as error:  # ruff: ignore[blind-except] - the test reports whatever happened
+        except BaseException as error:  # ruff: ignore[catch-exception-or-base-exception] - the test reports whatever happened
             errors.append(error)
 
     threads = [threading.Thread(target=open_and_read) for _ in range(12)]

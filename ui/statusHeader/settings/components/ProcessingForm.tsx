@@ -1,4 +1,5 @@
 import { TextInput } from '../../../common/components/TextInput';
+import { ProgramsStatus } from './ProgramsStatus';
 import { ConfigData } from '../utils/configUtils';
 
 interface ProcessingFormProps {
@@ -40,6 +41,7 @@ export const ProcessingForm: React.FC<ProcessingFormProps> = ({
                         spellCheck={false}
                     />
                 </label>
+                <ProgramsStatus />
             </div>
         </div>
     );

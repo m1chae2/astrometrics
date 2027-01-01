@@ -19,12 +19,12 @@ from astrometricslib.pipelines.asteroid_detection.detection import (
 
 
 def _make_detection(
-    frame_path,  # ruff: ignore[missing-type-function-argument]
-    timestamp,  # ruff: ignore[missing-type-function-argument]
-    pixel_x,  # ruff: ignore[missing-type-function-argument]
-    pixel_y,  # ruff: ignore[missing-type-function-argument]
-    right_ascension_deg,  # ruff: ignore[missing-type-function-argument]
-    declination_deg,  # ruff: ignore[missing-type-function-argument]
+    frame_path,  # ruff: ignore[unannotated-parameter]
+    timestamp,  # ruff: ignore[unannotated-parameter]
+    pixel_x,  # ruff: ignore[unannotated-parameter]
+    pixel_y,  # ruff: ignore[unannotated-parameter]
+    right_ascension_deg,  # ruff: ignore[unannotated-parameter]
+    declination_deg,  # ruff: ignore[unannotated-parameter]
 ) -> FrameDetection:
     """Create a fake dot with some default stats just for testing.
 

@@ -15,6 +15,9 @@ from pathlib import Path
 import pytest
 
 from simulator.device_settings import (
+    DEFAULT_GUIDE_APERTURE_MM,
+    DEFAULT_GUIDE_FOCAL_LENGTH_MM,
+    DEFAULT_GUIDE_PIXEL_SIZE_UM,
     GUIDE_MINIMUM_STAR_FWHM_PIXELS,
     DeviceSetting,
     camera_setpoint,
@@ -127,9 +130,12 @@ def test_gain_and_offset_come_last_so_a_resolution_change_cannot_undo_them() -> 
     assert names.index("SIMULATOR_SETTINGS") < names.index("CCD_GAIN") < names.index("CCD_OFFSET")
 
 
-def test_an_empty_world_gets_the_made_up_optic_and_the_recorded_focuser() -> None:
+def test_an_empty_world_gets_the_made_up_optics_and_the_recorded_focuser() -> None:
     """Without profiles, only what needs none is set."""
-    assert _specifications({}) == [
+    specifications = _specifications({})
+    guide = [text for text in specifications if text.startswith("Guide Simulator.")]
+    assert "Guide Simulator.SCOPE_INFO.FOCAL_LENGTH;APERTURE=400;32" in guide
+    assert [text for text in specifications if text not in guide] == [
         "CCD Simulator.SCOPE_INFO.FOCAL_LENGTH;APERTURE=405;75",
         "Focuser Simulator.FOCUS_BACKLASH_TOGGLE.INDI_ENABLED=On",
         "Focuser Simulator.FOCUS_BACKLASH_STEPS.FOCUS_BACKLASH_VALUE=244",
@@ -370,3 +376,19 @@ def test_the_wheel_takes_the_names_read_from_the_real_one(tmp_path: Path) -> Non
     (wheel,) = [item for item in device_settings_from_world(world) if item.property_name == "FILTER_NAME"]
 
     assert [name for _, name in wheel.elements][:3] == ["Luminance", "Empty", "SPEC"]
+
+
+def test_settings_without_a_guide_telescope_get_the_one_phd2_is_told_of() -> None:
+    """Without a focal length the guide simulator would draw no stars."""
+    world = {**WORLD, "Observatory.GuideScope": {}, "Observatory.Camera": {}}
+
+    sent = {
+        name: value
+        for item in device_settings_from_world(world)
+        if item.device == "Guide Simulator"
+        for name, value in item.elements
+    }
+
+    assert sent["FOCAL_LENGTH"] == DEFAULT_GUIDE_FOCAL_LENGTH_MM
+    assert sent["APERTURE"] == DEFAULT_GUIDE_APERTURE_MM
+    assert sent["SIM_XSIZE"] == DEFAULT_GUIDE_PIXEL_SIZE_UM

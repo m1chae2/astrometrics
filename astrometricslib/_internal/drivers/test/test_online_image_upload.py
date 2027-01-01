@@ -40,7 +40,7 @@ def test_a_colour_stack_is_flattened_before_upload(
     fits.PrimaryHDU(np.ones((3, 8, 6), dtype=np.float32)).writeto(colour_path)
     uploaded = {}
 
-    def _fake_solve_from_image(path, **kwargs: object):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+    def _fake_solve_from_image(path, **kwargs: object):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter]
         with fits.open(path) as hdul:
             uploaded["ndim"] = hdul[0].data.ndim
         return fits.Header({"CRVAL1": 1.0})
@@ -59,7 +59,7 @@ def test_a_mono_stack_is_uploaded_unchanged(
     fits.PrimaryHDU(np.ones((8, 6), dtype=np.float32)).writeto(mono_path)
     uploaded = {}
 
-    def _fake_solve_from_image(path, **kwargs: object):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
+    def _fake_solve_from_image(path, **kwargs: object):  # ruff: ignore[missing-return-annotation-for-private-function, unannotated-parameter]
         uploaded["path"] = path
         return fits.Header({"CRVAL1": 1.0})
 

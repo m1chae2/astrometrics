@@ -134,7 +134,7 @@ class FrameCheckStore:
                     key,
                 ).fetchone()
             return None if row is None else (row[0], _unpack(row[1]))
-        except Exception as error:  # ruff: ignore[blind-except] any damage only means measuring again
+        except Exception as error:  # ruff: ignore[catch-exception-or-base-exception] any damage only means measuring again
             logger.debug("The kept measurement of %s is not used: %s", key[0], error)
             return None
 

@@ -25,7 +25,7 @@ class _ProxySession:
         self.names = names
         self.connect_calls = 0
 
-    def isServerConnected(self) -> bool:  # ruff: ignore[invalid-function-name] (PyIndi's own name)
+    def isServerConnected(self) -> bool:  # ruff: ignore[non-lowercase-function-name] (PyIndi's own name)
         """Report a connected server.
 
         Returns

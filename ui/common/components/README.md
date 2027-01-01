@@ -51,7 +51,7 @@ A button that was clicked turns white until what it asked for is done. `Button` 
 | `Card`, `FormRow`, `Toolbar`, `ListActions`, `Popover`, `useAnchoredMenu` | Smaller layout parts and menus |
 | `DetailList` | Labels with values, each label at the left of its value |
 | `WarningList` | The names of what is wrong with a result |
-| `Skeleton`, `EmptyState`, `ProgressBar`, `ErrorBoundary`, `PanelErrorBoundary` | The loading, empty, progress and failed states |
+| `Skeleton`, `EmptyState`, `ProgressBar`, `BusyStatus`, `ErrorBoundary`, `PanelErrorBoundary` | The loading, empty, progress and failed states |
 | `BaseModal`, `ConfirmDialog`, `AddTargetModal`, `FitsHeaderModal`, `IngestFramesModal` | Dialogs |
 | `ToastProvider`, `CurrentTargetAnnouncer` | Short messages on screen and for screen readers |
 | `StarFilterBar`, `StarBadges`, `PlanningTimeIndicator`, `SwitchDisplayButton` | Parts for stars, the planning time and moving between displays |

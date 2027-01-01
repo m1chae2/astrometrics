@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from simulator import observatory_guard
+from simulator.device_settings import DEFAULT_GUIDE_FOCAL_LENGTH_MM, DEFAULT_GUIDE_PIXEL_SIZE_UM
 from simulator.recorded_telescope import GUIDE_EXPOSURE_MS
 from wayfindinglib._internal.observatory import calibration_step_milliseconds
 
@@ -88,10 +89,6 @@ MOUNT_DEVICE = "Telescope Simulator"
 #: simulated guide camera draws the sky when an exposure begins, so without a
 #: gap the picture misses the correction just made and PHD2 makes it twice.
 FRAME_GAP_MS = 600
-#: Guide scope focal length and guide camera pixel size when the settings give
-#: none. The values are those of the contract recording.
-DEFAULT_GUIDE_FOCAL_LENGTH_MM = 400.0
-DEFAULT_GUIDE_PIXEL_SIZE_UM = 3.75
 #: Sidereal rate in arcseconds per second (PHD2 uses 15 in the same formula).
 SIDEREAL_ARCSEC_PER_SEC = 15.0
 #: The guide rate (arcseconds per second) assumed when the caller gives none:

@@ -335,7 +335,7 @@ def stack_frames_with_timeout(
     ------
     Exception
         Any error that happened during stacking is passed up to here.
-    """  # ruff: ignore[docstring-extraneous-exception] -- `raise
+    """  # ruff: ignore[extraneous-docstring-exception] -- `raise
     # outcome["error"]` re-raises a captured exception object,
     # which pydoclint cannot resolve to a declared type statically.
     from astrometricslib._internal.drivers.siril.core import lock as siril_lock
@@ -441,11 +441,11 @@ def analyze_target(
     frames: list[FrameRecord] | None = None,
     pipeline_type: str = "astrometry",
     filter_type: str | None = None,
-    catalog_access=None,  # ruff: ignore[missing-type-function-argument]
+    catalog_access=None,  # ruff: ignore[unannotated-parameter]
     path: str | None = None,
     measured_at: datetime | None = None,
     analyzed_stack: str | None = None,
-    **kwargs,  # ruff: ignore[missing-type-kwargs]
+    **kwargs,  # ruff: ignore[unannotated-kwargs]
 ) -> dict[str, Any]:
     """Run a specific analysis pipeline on the given target.
 
@@ -548,13 +548,13 @@ def analyze_target(
 
 
 def _run_analysis_pipeline_match(
-    target,  # ruff: ignore[missing-type-function-argument]
-    frames,  # ruff: ignore[missing-type-function-argument]
-    pipeline_type,  # ruff: ignore[missing-type-function-argument]
-    filter_type,  # ruff: ignore[missing-type-function-argument]
-    catalog_access,  # ruff: ignore[missing-type-function-argument]
-    path,  # ruff: ignore[missing-type-function-argument]
-    **kwargs,  # ruff: ignore[missing-type-kwargs]
+    target,  # ruff: ignore[unannotated-parameter]
+    frames,  # ruff: ignore[unannotated-parameter]
+    pipeline_type,  # ruff: ignore[unannotated-parameter]
+    filter_type,  # ruff: ignore[unannotated-parameter]
+    catalog_access,  # ruff: ignore[unannotated-parameter]
+    path,  # ruff: ignore[unannotated-parameter]
+    **kwargs,  # ruff: ignore[unannotated-kwargs]
 ) -> dict[str, Any]:
     runner = PIPELINE_RUNNERS.get(pipeline_type)
     if runner is None:

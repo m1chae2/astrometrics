@@ -17,14 +17,14 @@ import math
 from collections.abc import Callable
 from typing import Any
 
-from astrometricslib.drivers import LaunchIdentity, launch_identity_from_settings
+from astrometricslib.drivers import LaunchIdentity, launch_identity_from_settings, read_outside_programs
 from astrometricslib.exceptions import (
     ConfigurationError,
     ConflictError,
     InvalidArgumentError,
     LibraryInUseError,
 )
-from backend.rpc_answers import StaticMount
+from backend.rpc_answers import OutsideProgram, StaticMount
 from backend.services.infrastructure.static_mounts import static_mounts
 
 logger = logging.getLogger(__name__)
@@ -248,6 +248,27 @@ class SettingsService:
                 + ".",
                 details={"locked_keys": changed},
             )
+
+    def get_programs(self) -> list[OutsideProgram]:
+        """Tell a client which image programs are on this computer.
+
+        A missing program is a status, not an error.
+
+        Returns
+        -------
+        programs : `list` [`dict`]
+            Siril, GraXpert and StarNet, each with its download page.
+        """
+        return [
+            {
+                "name": program.name,
+                "path": program.path,
+                "is_found": program.is_found,
+                "purpose": program.purpose,
+                "download_url": program.download_url,
+            }
+            for program in read_outside_programs(self._config)
+        ]
 
     def get_static_mounts(self) -> list[StaticMount]:
         """Tell a client which folders the backend serves and at which URL.

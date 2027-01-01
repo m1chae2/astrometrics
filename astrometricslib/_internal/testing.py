@@ -167,5 +167,5 @@ def stack_to_run(pipelines: ProcessingPipelines, target: Target, path: str | Non
         """
         return target, stack_entry_for_path(target, given.stacked_image) or given
 
-    setattr(pipelines, "_owner_of", owner_of)  # ruff: ignore[set-attr-with-constant]
+    setattr(pipelines, "_owner_of", owner_of)  # ruff: ignore[setattr-with-constant]
     return stack

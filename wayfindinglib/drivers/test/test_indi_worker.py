@@ -15,6 +15,7 @@ backend unless PyIndi runs in a process of its own.
 import logging
 import multiprocessing
 import os
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -105,7 +106,7 @@ class _DummySession:
         """
         return self.calls
 
-    def isServerConnected(self) -> bool:  # ruff: ignore[invalid-function-name] (PyIndi's own name)
+    def isServerConnected(self) -> bool:  # ruff: ignore[non-lowercase-function-name] (PyIndi's own name)
         """Report a server that is down.
 
         Returns
@@ -249,8 +250,9 @@ def test_concurrent_calls_correlate_to_the_right_response(worker_client: IndiWor
             pool.submit(worker_client.call_sync, "echo_after_delay", value, delay): value
             for value, delay in calls
         }
+        # The first call also waits for the worker to start.
         for future, expected in futures.items():
-            assert future.result(timeout=10) == expected
+            assert future.result(timeout=60) == expected
 
 
 def test_a_raised_exception_round_trips_as_a_hardware_error(worker_client: IndiWorkerClient) -> None:
@@ -338,6 +340,7 @@ def test_the_device_listing_works_through_the_worker_proxy(worker_client: IndiWo
     assert IndiDiagnostics(IndiWorkerProxy(worker_client)).get_devices() == []
 
 
+@pytest.mark.linux_only("Windows ends a lock with its process, so none can be left behind")
 def test_stop_releases_every_queue_semaphore(monkeypatch: pytest.MonkeyPatch) -> None:
     """Stopping the client hands all six queue semaphores back to the tracker.
 
@@ -659,7 +662,9 @@ def test_the_lifeline_is_not_inherited_by_a_program_this_process_runs() -> None:
     client = IndiWorkerClient(worker_target=_dummy_worker_main)
     client.call_sync("echo_after_delay", "start it", 0.0, timeout=10.0)
     try:
-        assert not os.get_inheritable(client._lifeline_writer.fileno())
+        # A connection holds a file number on Linux and a handle on Windows.
+        is_inherited = os.get_handle_inheritable if sys.platform == "win32" else os.get_inheritable
+        assert not is_inherited(client._lifeline_writer.fileno())
     finally:
         client.stop()
 

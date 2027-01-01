@@ -375,7 +375,7 @@ def _rows(folder: Path) -> dict[str, list[str]]:
             names = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
             for (name,) in names:
                 if name not in ("processing_jobs", "log_entries", "sqlite_sequence"):
-                    found = connection.execute(f"SELECT * FROM {name}")  # ruff: ignore[hardcoded-sql-expression]
+                    found = connection.execute(f"SELECT * FROM {name}")  # ruff: ignore[suspicious-sql-string-construction]
                     rows[f"{database}:{name}"] = [repr(row) for row in found]
     return rows
 

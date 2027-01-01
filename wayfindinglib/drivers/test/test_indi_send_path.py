@@ -48,7 +48,7 @@ class SharedDevice:
             for index, element in enumerate(elements):
                 vector[index].setName(element)
 
-    def getProperty(self, name: str) -> Any:  # ruff: ignore[invalid-function-name] (PyIndi's own name)
+    def getProperty(self, name: str) -> Any:  # ruff: ignore[non-lowercase-function-name] (PyIndi's own name)
         """Return a property by its name.
 
         Returns
@@ -67,7 +67,7 @@ class Client(IndiInterface):
 
     device: SharedDevice
 
-    def getDevice(self, name: str) -> SharedDevice:  # ruff: ignore[invalid-function-name] (PyIndi's own name)
+    def getDevice(self, name: str) -> SharedDevice:  # ruff: ignore[non-lowercase-function-name] (PyIndi's own name)
         """Return the only device.
 
         Returns

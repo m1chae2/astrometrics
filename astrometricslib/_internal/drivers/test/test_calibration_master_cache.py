@@ -14,7 +14,7 @@ from astrometricslib._internal.drivers.siril.stacking import CALIBRATION_MASTER_
 from astrometricslib._internal.drivers.siril.stacking.staging import _calibration_source_fingerprint
 
 
-def _make_processor(tmp_path: Path):  # ruff: ignore[missing-return-type-private-function]
+def _make_processor(tmp_path: Path):  # ruff: ignore[missing-return-annotation-for-private-function]
     """Build an ImageProcessing with its work directory inside tmp_path.
 
     Returns

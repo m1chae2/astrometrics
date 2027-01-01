@@ -398,7 +398,7 @@ def test_frame_lookup_returns_the_frames_in_the_time_span() -> None:
 
         equipment = equipment_of("T1", "T2", "T8")
 
-        class targets:  # ruff: ignore[invalid-class-name]
+        class targets:  # ruff: ignore[non-camel-case-class-name]
             """Stand-in for the target catalog."""
 
             @staticmethod

@@ -39,7 +39,7 @@ def resolve_simbad_radec(raw_ra: Any, raw_dec: Any) -> tuple[float, float]:
         If neither the numeric nor sexagesimal parse succeeds:
         propagated from `astropy.coordinates.SkyCoord` when it
         cannot parse `raw_ra`/`raw_dec` as hourangle/degree strings.
-    """  # ruff: ignore[docstring-extraneous-exception] -- ValueError is genuinely raised by SkyCoord() on malformed input; not visible to static analysis
+    """  # ruff: ignore[extraneous-docstring-exception] -- ValueError is genuinely raised by SkyCoord() on malformed input; not visible to static analysis
     try:
         return float(raw_ra), float(raw_dec)
     except TypeError, ValueError:

@@ -269,6 +269,7 @@ def windows_script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     data = tmp_path / "data"
     data.mkdir()
     monkeypatch.setattr(setup_script, "on_windows", lambda: True)
+    monkeypatch.setattr(setup_script, "use_installed_programs", lambda config: [])
     monkeypatch.setattr(program_setup, "data_directory", lambda: str(data))
     return data
 

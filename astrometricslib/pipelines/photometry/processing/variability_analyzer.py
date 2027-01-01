@@ -2357,6 +2357,9 @@ class VariabilityAnalyzer:
         }
         for slot in order:
             self.frame_exposure_s[plan.timestamps[slot]] = float(plan.exposure_s_by_slot[slot])
+            # Every frame, the reference frame too, so that a frame left out
+            # later can be named.
+            self.timestamp_to_path[plan.timestamps[slot]] = plan.paths[slot]
         if len(order) > 1:
             self.centroid_measurement_count = plan.centroid_attempts
             for slot in order:
@@ -2365,7 +2368,6 @@ class VariabilityAnalyzer:
                 timestamp = plan.timestamps[slot]
                 self.centroid_offsets_by_frame[timestamp] = plan.offsets[slot]
                 self.mapping_by_frame[timestamp] = plan.mappings[slot]
-                self.timestamp_to_path[timestamp] = plan.paths[slot]
                 self.frame_registration_drift[timestamp] = (
                     float(plan.mappings[slot].shift_x),
                     float(plan.mappings[slot].shift_y),

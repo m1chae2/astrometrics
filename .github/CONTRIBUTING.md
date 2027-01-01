@@ -29,7 +29,7 @@ Use the `.venv` interpreter for everything.
 
 Every file starts with a description block, and every class, function, method and test has a docstring. For changes under `ui/`, also run `npm run type-check` and `npm test`. For the phone app, see [Build it yourself](../android/README.md#build-it-yourself).
 
-Add the label `Extra CI` to a pull request to also run the slow check that stacks and solves the sample frames with the real Siril (`integration-pictures.yml`; on your computer, `./build/linux/run_picture_check.sh`).
+Add the label `Extra CI` to a pull request to also run the slow checks: the live mount tests, the simulated evening, the Windows Python tests, and the check that stacks and solves the sample frames with the real Siril (`integration-pictures.yml`; on your computer, `./build/linux/run_picture_check.sh`). The first three also run once a week on `main`.
 
 ### Tests on Windows
 

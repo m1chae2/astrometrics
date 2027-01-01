@@ -1,6 +1,9 @@
 # ==============================================================================
 # Purpose: GitHub Actions workflow for simulator unit testing and code coverage reporting,
 #          and for the live tests that drive INDI's simulated mount, camera and dome.
+#          The unit tests run on every change. The live tests are slow, so they run
+#          once a week on main, by hand, and on a pull request that carries the
+#          label "Extra CI".
 # ==============================================================================
 
 name: simulator CI
@@ -26,54 +29,45 @@ on:
       - 'build/packaging/build_pyindi.py'
       - '.github/actions/setup-python-env/**'
       - '.github/workflows/simulator.yml'
+      # Another package's test files cannot change what these tests see.
+      - '!astrometricslib/**/test_*.py'
+      - '!wayfindinglib/**/test_*.py'
+      - '!backend/**/test_*.py'
+      # Except the ones that tests here import from.
+      - 'wayfindinglib/drivers/test/test_pi_setup.py'
   pull_request:
     branches: [ main, master ]
+    types: [ opened, reopened, synchronize, labeled ]
     paths: *paths
   workflow_dispatch:
+  # The live tests once a week, Monday 05:05 UTC.
+  schedule:
+    - cron: '5 5 * * 1'
 
+# A newer push to a pull request cancels its older run. Another label than
+# "Extra CI" gets a group of its own, so that it cancels nothing.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: >-
+    ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled'
+    && github.event.label.name != 'Extra CI' && format('-other-label-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
-    name: Detect Changed Parts
+    name: Decide Whether the Live Tests Run
+    if: github.event.action != 'labeled' || github.event.label.name == 'Extra CI'
     runs-on: ubuntu-latest
-    # The filter reads the pull request's file list.
-    permissions:
-      contents: read
-      pull-requests: read
+    permissions: {}
     outputs:
-      live: ${{ steps.filter.outputs.live }}
+      live: >-
+        ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'Extra CI')) }}
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # What can change how the mount moves: the simulator, wayfindinglib, and
-      # the parts of astrometricslib both build on. The live tests also load its
-      # image pipelines and plots, and the backend, but those do not move the
-      # mount and have tests of their own.
-      - name: Filter Changed Paths
-        id: filter
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        with:
-          filters: |
-            live:
-              - 'simulator/**/!(*.md)'
-              - 'wayfindinglib/**/!(*.md)'
-              - 'astrometricslib/!(*.md)'
-              - 'astrometricslib/{_internal,api,drivers,foundation,library,models,utilities}/**/!(*.md)'
-              - 'conftest.py'
-              - 'pyproject.toml'
-              - 'uv.lock'
-              - '.tool-versions'
-              - 'build/linux/setup_venv.sh'
-              - 'build/packaging/build_pyindi.py'
-              - '.github/actions/setup-python-env/**'
-              - '.github/workflows/simulator.yml'
+      - run: 'true'
 
   test:
     name: Run simulator Tests
+    if: github.event.action != 'labeled' || github.event.label.name == 'Extra CI'
     # ubuntu-26.04, not ubuntu-latest: this job installs INDI via
     # setup-python-env, and the INDI Stable Builds PPA now publishes the
     # core libindi packages only for the resolute (26.04) series. On
@@ -131,7 +125,7 @@ jobs:
   live-part:
     name: Live Mount Tests, part ${{ matrix.part }} of 4
     needs: changes
-    if: needs.changes.outputs.live == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.changes.outputs.live == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     permissions:
@@ -183,7 +177,7 @@ jobs:
   windows-live-part:
     name: Live Mount Tests on Windows, part ${{ matrix.part }} of 4
     needs: changes
-    if: needs.changes.outputs.live == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.changes.outputs.live == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
@@ -281,7 +275,7 @@ jobs:
   kstars-part:
     name: Live KStars Tests, part ${{ matrix.part }} of 3
     needs: changes
-    if: needs.changes.outputs.live == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.changes.outputs.live == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     permissions:
@@ -334,14 +328,14 @@ jobs:
   live:
     name: Run Live Mount Tests
     needs: [ changes, live-part, kstars-part, windows-live-part ]
-    if: always()
+    if: always() && (github.event.action != 'labeled' || github.event.label.name == 'Extra CI')
     runs-on: ubuntu-latest
     permissions: {}
     steps:
       - name: Check That Every Part Passed
         env:
           CHANGES: ${{ needs.changes.result }}
-          NEEDED: ${{ needs.changes.outputs.live == 'true' || github.event_name == 'workflow_dispatch' }}
+          NEEDED: ${{ needs.changes.outputs.live }}
           RESULT: ${{ needs.live-part.result }}
           KSTARS_RESULT: ${{ needs.kstars-part.result }}
           WINDOWS_RESULT: ${{ needs.windows-live-part.result }}

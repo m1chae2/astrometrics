@@ -13,8 +13,8 @@
 #
 # How much of the Python suite runs depends on what started the workflow
 # (`github.event_name`):
-#   - pull_request, and push to main or master: only the Windows-sensitive
-#     tests, which takes about 5 minutes:
+#   - push to main or master, and a pull request labeled "Extra CI": only
+#     the Windows-sensitive tests, which takes about 5 minutes:
 #       python -m pytest -n auto -q -p no:cacheprovider -o addopts="" \
 #         -m "windows_sensitive and not trio and not spawns_processes" -rfE --durations=25
 #     A test marked `spawns_processes` (it starts real worker processes,
@@ -68,6 +68,7 @@ on:
       - '.github/workflows/windows.yml'
   pull_request:
     branches: [ main, master ]
+    types: [ opened, reopened, synchronize, labeled ]
     paths: *paths
   workflow_dispatch:
   # The whole Windows suite once a week, Monday 04:17 UTC.
@@ -75,9 +76,12 @@ on:
     - cron: '17 4 * * 1'
 
 # A new push to a pull request cancels its older run. A run on main goes on to
-# its end, so quick merges cannot hide a failure.
+# its end, so quick merges cannot hide a failure. Another label than "Extra CI"
+# gets a group of its own, so that it cancels nothing.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: >-
+    ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled'
+    && github.event.label.name != 'Extra CI' && format('-other-label-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The jobs only read the repository. The `changes` job also reads the pull
@@ -89,6 +93,7 @@ permissions:
 jobs:
   changes:
     name: Detect Changed Parts
+    if: github.event.action != 'labeled' || github.event.label.name == 'Extra CI'
     runs-on: ubuntu-latest
     outputs:
       python: ${{ steps.filter.outputs.python }}
@@ -131,7 +136,8 @@ jobs:
     name: Run Windows Python Tests
     needs: changes
     if: >-
-      needs.changes.outputs.python == 'true'
+      (needs.changes.outputs.python == 'true'
+      && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'Extra CI')))
       || github.event_name == 'workflow_dispatch'
       || github.event_name == 'schedule'
     runs-on: windows-latest

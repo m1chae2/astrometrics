@@ -1,8 +1,9 @@
 """Purpose: Test which Python tests the Windows workflow runs, and when.
 
 Description: The "windows CI" workflow (``.github/workflows/windows.yml``)
-runs only the tests marked ``windows_sensitive`` on a pull request and a push
-to main, and the whole suite once a week and by hand. The root
+runs only the tests marked ``windows_sensitive`` on a push to main and on a
+pull request labeled "Extra CI", and the whole suite once a week and by hand.
+The root
 ``conftest.py`` adds the marker by reading each test file's text. These tests
 run on Linux and check that the workflow keeps a whole-suite run, that every
 other start runs only the marked tests, and that the marker picks the tests of

@@ -25,6 +25,10 @@ on:
       - 'tsconfig*.json'
       - '.github/actions/setup-python-env/**'
       - '.github/workflows/frontend.yml'
+      # Another package's test files cannot change what these tests see.
+      - '!astrometricslib/**/test_*.py'
+      - '!wayfindinglib/**/test_*.py'
+      - '!backend/**/test_*.py'
   pull_request:
     branches: [ main, master ]
     paths: *paths

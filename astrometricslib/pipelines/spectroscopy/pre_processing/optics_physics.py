@@ -67,7 +67,7 @@ Numeric = float | np.ndarray
 
 # Hydrogen Balmer series rest wavelengths, in nanometers. Fixed physical
 # constants (not configuration): used both to fit the grating distance
-# against a reference star's spectrum (calibration_tuner.py) and to draw
+# against a reference star's spectrum (the calibration script) and to draw
 # reference lines on a rendered spectrum plot (spectrum_overlay.py). A
 # single shared copy keeps those two consumers from drifting apart.
 BALMER_SERIES_NM: dict[str, float] = {

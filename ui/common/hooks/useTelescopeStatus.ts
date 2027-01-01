@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { AlignmentAttempt, PolarAlignmentStatus } from '../types/backendTypes';
+import { AlignmentAttempt } from '../types/backendTypes';
 import { useAstrometrics } from '../context/AstrometricsContext';
 
 /** Represents the telemetry data returned from the telescope. */
@@ -26,8 +26,6 @@ export interface TelescopeTelemetry {
     alignmentAttempts: AlignmentAttempt[];
     /** Whether an alignment run is currently in progress. */
     alignmentActive: boolean;
-    /** Current polar alignment assistant status. */
-    polarAlignment?: PolarAlignmentStatus | null;
     /** Current camera sensor temperature. */
     cameraTemperature?: string;
     /** Current camera exposure or idle status. */
@@ -65,7 +63,6 @@ export function useTelescopeStatus(): UseTelescopeStatusResult {
         guidingHistory: [],
         alignmentAttempts: [],
         alignmentActive: false,
-        polarAlignment: null,
     });
     const [telescopeConnection, setTelescopeConnection] = useState<boolean | null>(
         null
@@ -104,7 +101,6 @@ export function useTelescopeStatus(): UseTelescopeStatusResult {
             guidingHistory: guideHist,
             alignmentAttempts: telescope.alignment_attempts ?? [],
             alignmentActive: telescope.alignment_active ?? false,
-            polarAlignment: telescope.polar_alignment ?? null,
             cameraTemperature: telescope.camera_temperature ?? undefined,
             cameraStatus: telescope.camera_status ?? undefined,
             targetName: telescope.target_name ?? undefined,

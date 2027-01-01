@@ -124,6 +124,31 @@ export function readLinearMatrix(header: FitsHeaderCards): [number, number, numb
 }
 
 /**
+ * Undoes the gnomonic projection: turns a place on the plane that touches the sky at a point into
+ * a sky position. It holds everywhere, also beside and across a celestial pole.
+ *
+ * @param raDegrees Right ascension of the point the plane touches, in degrees.
+ * @param decDegrees Declination of that point, in degrees.
+ * @param eastDegrees How far east of the point, on the plane, in degrees.
+ * @param northDegrees How far north of the point, on the plane, in degrees.
+ * @returns The sky position.
+ */
+export function tangentPlaneToSky(
+  raDegrees: number, decDegrees: number, eastDegrees: number, northDegrees: number,
+): SkyPosition {
+  const sinDec = Math.sin(decDegrees * DEGREES_TO_RADIANS);
+  const cosDec = Math.cos(decDegrees * DEGREES_TO_RADIANS);
+  const xi = eastDegrees * DEGREES_TO_RADIANS;
+  const eta = northDegrees * DEGREES_TO_RADIANS;
+  const denominator = cosDec - eta * sinDec;
+  const ra = (raDegrees * DEGREES_TO_RADIANS + Math.atan2(xi, denominator)) * RADIANS_TO_DEGREES;
+  return {
+    raDegrees: ((ra % 360) + 360) % 360,
+    decDegrees: Math.atan2(sinDec + eta * cosDec, Math.hypot(denominator, xi)) * RADIANS_TO_DEGREES,
+  };
+}
+
+/**
  * Builds the function that turns pixels into sky positions, from a header with a plate solution.
  *
  * The steps follow the FITS standard: subtract the reference pixel, add the SIP correction,
@@ -154,26 +179,17 @@ export function createPixelToSky(header: FitsHeaderCards): PixelToSky | null {
 
   const sipTermsX = readSipTerms(header, 'A');
   const sipTermsY = readSipTerms(header, 'B');
-  const referenceRaRadians = referenceRa * DEGREES_TO_RADIANS;
-  const sinReferenceDec = Math.sin(referenceDec * DEGREES_TO_RADIANS);
-  const cosReferenceDec = Math.cos(referenceDec * DEGREES_TO_RADIANS);
 
   return (x: number, y: number): SkyPosition => {
     const u = x - referencePixelX;
     const v = y - referencePixelY;
     const correctedU = u + evaluateSip(sipTermsX, u, v);
     const correctedV = v + evaluateSip(sipTermsY, u, v);
-    // Position on the tangent plane, in radians: xi grows to the east, eta to the north.
-    const xi = (matrix[0] * correctedU + matrix[1] * correctedV) * DEGREES_TO_RADIANS;
-    const eta = (matrix[2] * correctedU + matrix[3] * correctedV) * DEGREES_TO_RADIANS;
-    const denominator = cosReferenceDec - eta * sinReferenceDec;
-    let raDegrees = (referenceRaRadians + Math.atan2(xi, denominator)) * RADIANS_TO_DEGREES;
-    raDegrees = ((raDegrees % 360) + 360) % 360;
-    const decDegrees = Math.atan2(
-      sinReferenceDec + eta * cosReferenceDec,
-      Math.hypot(denominator, xi),
-    ) * RADIANS_TO_DEGREES;
-    return { raDegrees, decDegrees };
+    return tangentPlaneToSky(
+      referenceRa, referenceDec,
+      matrix[0] * correctedU + matrix[1] * correctedV,
+      matrix[2] * correctedU + matrix[3] * correctedV,
+    );
   };
 }
 

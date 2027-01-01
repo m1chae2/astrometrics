@@ -179,7 +179,10 @@ def test_a_single_saved_light_is_the_stack(
         with open(output_pipe, "w") as pipe:
             pipe.write("status: success save\n")
             pipe.flush()
-            (work / "result_stacked.fits").write_bytes(b"stack")
+            # Siril needs seconds from the dark to the light. Here the file
+            # appears whole, so the first line cannot find it half written.
+            (work / "being_written.fits").write_bytes(b"stack")
+            (work / "being_written.fits").rename(work / "result_stacked.fits")
             pipe.write("status: success save\n")
 
     writer = threading.Thread(target=write_output, daemon=True)

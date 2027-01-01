@@ -83,12 +83,6 @@ GAIA_VARIABLE_CATALOG = "I/358/vclassre"
 GAIA_VARIABLE_COLUMNS = ["Source", "Class", "RA_ICRS", "DE_ICRS"]
 VSX_COLUMNS = ["Name", "RAJ2000", "DEJ2000", "Type", "max", "min", "f_min", "n_max", "n_min", "Period"]
 
-# How long each VizieR server may take to answer one field, in seconds. A
-# 1.1 degree VSX field answered in about 2 seconds on 2026-11-22; the rest is
-# a margin for a slow server. A server that does not answer in time is
-# treated as down and the other one is asked.
-FIELD_QUERY_TIMEOUT_SECONDS = 120.0
-
 # The most rows one field request may return. VizieR cuts an answer off
 # silently at its row limit, so an answer that reaches this limit is refused
 # (the field is treated as not asked) and never used as if it were complete.
@@ -286,9 +280,8 @@ def _ask_vizier_circle(
     Notes
     -----
     The question goes through the outside-service gateway: the preferred
-    VizieR server first, then the other one, with a rate limit and a pause
-    after repeated trouble. When this launch sends nothing off the computer,
-    the gateway raises `OfflineModeError`, a `ConnectionError`.
+    VizieR server, once, at its rate limit. When this launch sends nothing off
+    the computer, the gateway raises `OfflineModeError`, a `ConnectionError`.
     """
     results = outside_services.vizier_query_region(
         SkyCoord(center_ra_degrees, center_dec_degrees, unit="deg"),
@@ -297,7 +290,7 @@ def _ask_vizier_circle(
         columns=columns,
         column_filters=column_filters,
         row_limit=FIELD_ROW_LIMIT,
-        timeout_seconds=FIELD_QUERY_TIMEOUT_SECONDS,
+        timeout_seconds=outside_services.VIZIER.timeout_seconds,
     )
     if len(results) == 0:
         return Table(names=columns, dtype=[object] * len(columns))

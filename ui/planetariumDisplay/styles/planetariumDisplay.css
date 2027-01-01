@@ -301,29 +301,6 @@
   color: var(--status-cyan, var(--accent-sky));
 }
 
-/* Alignment Point Card variants of the shared info-card chrome */
-.planetarium-info-card--alignment {
-  width: 320px;
-  max-height: 88vh;
-  overflow-y: auto;
-}
-
-.planetarium-info-card__avatar--alignment {
-  border: 2px solid var(--success-green);
-  box-shadow: 0 0 10px color-mix(in srgb, var(--success-green) 40%, transparent);
-}
-
-.planetarium-info-card__star-dot--alignment {
-  background-color: var(--success-green);
-  transform: rotate(45deg);
-  border-radius: var(--radius-xs);
-}
-
-.planetarium-info-card__title--compact {
-  font-size: var(--control-font-size);
-  line-height: 1.2;
-}
-
 .planetarium-info-card__content--tight {
   padding-top: 10px;
 }
@@ -540,11 +517,6 @@
 .planetarium-info-card__title-group {
   display: flex;
   flex-direction: column;
-}
-
-.planetarium-info-card__divider {
-  margin: 0 6px;
-  color: var(--text-dimmest, var(--cmd-fg-dimmest));
 }
 
 /* Only the spacing; the look comes from Button. */

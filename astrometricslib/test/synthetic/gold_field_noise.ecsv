@@ -1,0 +1,28 @@
+# %ECSV 1.0
+# ---
+# datatype:
+# - {name: role, datatype: string}
+# - {name: source_id, datatype: int64}
+# - {name: class_noiseless, datatype: string}
+# - {name: class_noisy, datatype: string}
+# - {name: method_rms, datatype: float64}
+# - {name: pull_mean, datatype: float64}
+# - {name: pull_std, datatype: float64}
+# meta: !!omap
+# - {command: python -m astrometricslib.test.synthetic.repeat_study FOLDER --seeds 0-4 --noiseless N --publish}
+# - seeds: [0, 1, 2, 3, 4]
+# - {commit: 2381ec08f82596e45fb0a60c5f238d57e395e7ef}
+# - {generator_sha256: acd5a133eab7b98e7dfa66bc79878d5c9b296276f08c236dea9c9ca34c415b97}
+# - {siril: 1.4.6}
+# - {python: 3.15.3}
+# - packages: {astropy: 8.0.3, numpy: 2.5.5, photutils: 3.1.1, scipy: 1.18.1, specutils: 2.5.0}
+# schema: astropy-2.0
+role source_id class_noiseless class_noisy method_rms pull_mean pull_std
+a_planck 1978443325910675712 F0 F0 0.02365104128122232 -0.7953134317578958 1.454682534722972
+a_star 1978611654276233472 A A 0.02505504054457667 -0.10336479144118872 1.1571828565602171
+a_star 1978695904351262080 A A 0.05382107306144238 -0.21317540146484512 1.2149221195029989
+a_star 1978552830400569600 A A 0.049049380780328465 0.2060272394447161 0.9227981153374002
+emission 1978555647899068544 Ae Ae 0.023839623379599866 -0.5071094792471331 1.3340898334162568
+g_star 1978522009714007168 none G 0.06325127347524119 -0.8906033370014241 1.0642895034891695
+k_star 2170875933990745088 K2 K2 0.024216365094999342 0.3145208390528069 1.0038554545612384
+variable 1978634950173758976 B A 0.04895488544301507 -0.4307384962995008 1.3516732884922467

@@ -39,7 +39,7 @@ this file's rules and is checked against it.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.spatial import cKDTree
@@ -478,7 +478,7 @@ def _corner_area(x: np.ndarray, y: np.ndarray, radius: float) -> np.ndarray:
 
 def _exact_aperture_sums(
     window: np.ndarray, offset_x: np.ndarray, offset_y: np.ndarray, radius: float
-) -> np.ndarray:
+) -> tuple[np.ndarray, np.ndarray]:
     """Add up each star's pixels, weighted by their overlap with the circle.
 
     This is the "exact" aperture sum of `photutils`, in 64-bit arithmetic.
@@ -501,6 +501,8 @@ def _exact_aperture_sums(
     -------
     sums : `numpy.ndarray`
         One sum per star, in ADU.
+    squared_weights : `numpy.ndarray`
+        The sum of each star's squared pixel weights, for its noise.
     """
     x = offset_x[:, None, :]
     y = offset_y[:, :, None]
@@ -519,7 +521,7 @@ def _exact_aperture_sums(
         - _corner_area(left, top, radius)
         + _corner_area(right, top, radius)
     )
-    return np.einsum("ijk,ijk->i", window, weights)
+    return np.einsum("ijk,ijk->i", window, weights), np.einsum("ijk,ijk->i", weights, weights)
 
 
 def _refine_centroids(
@@ -529,6 +531,7 @@ def _refine_centroids(
     refine: np.ndarray,
     saturation_threshold_adu: float,
     geometry: ResolvedGeometry,
+    raw: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Re-center many stars on their brightness-weighted centroids.
 
@@ -545,9 +548,11 @@ def _refine_centroids(
     refine : `numpy.ndarray`
         `True` for the stars to re-center. The others keep their position.
     saturation_threshold_adu : `float`
-        A pixel at or above this counts as saturated.
+        A raw pixel at or above this counts as saturated.
     geometry : `ResolvedGeometry`
         The box and cutout sizes.
+    raw : `numpy.ndarray`
+        The raw frame, which the saturation test reads.
 
     Returns
     -------
@@ -581,7 +586,14 @@ def _refine_centroids(
             row[inside, None, None] + box_offsets[None, :, None],
             column[inside, None, None] + box_offsets[None, None, :],
         ]
-        survivor &= ~np.any(box >= saturation_threshold_adu, axis=(1, 2))
+        raw_box = box
+        if raw is not data:
+            raw_box = np.zeros_like(box)
+            raw_box[inside] = raw[
+                row[inside, None, None] + box_offsets[None, :, None],
+                column[inside, None, None] + box_offsets[None, None, :],
+            ]
+        survivor &= ~np.any(raw_box >= saturation_threshold_adu, axis=(1, 2))
         sky_level = np.zeros(len(alive))
         whole = (
             survivor
@@ -929,6 +941,8 @@ def _measure_chunk(
     detections: NeighborField | None,
     tree: cKDTree | None,
     geometry: ResolvedGeometry,
+    raw: np.ndarray,
+    flat: np.ndarray | None,
 ) -> dict[str, np.ndarray]:
     """Measure one chunk of stars.
 
@@ -950,6 +964,10 @@ def _measure_chunk(
         A search tree over the detections' positions.
     geometry : `ResolvedGeometry`
         The radii and window sizes.
+    raw : `numpy.ndarray`
+        The raw frame, for the peak and the saturation tests.
+    flat : `numpy.ndarray` or `None`
+        The flat the frame was divided by, for each star's gain.
 
     Returns
     -------
@@ -958,7 +976,9 @@ def _measure_chunk(
     """
     count = len(x)
     height, width = data.shape
-    center_x, center_y, refined = _refine_centroids(data, x, y, refine, saturation_threshold_adu, geometry)
+    center_x, center_y, refined = _refine_centroids(
+        data, x, y, refine, saturation_threshold_adu, geometry, raw
+    )
     fields = {
         "x": center_x,
         "y": center_y,
@@ -996,6 +1016,11 @@ def _measure_chunk(
 
     offsets = np.arange(-half, half + 1)
     window = data[iy[:, None, None] + offsets[None, :, None], ix[:, None, None] + offsets[None, None, :]]
+    raw_window = window
+    if raw is not data:
+        raw_window = raw[
+            iy[:, None, None] + offsets[None, :, None], ix[:, None, None] + offsets[None, None, :]
+        ]
     offset_x = (ix[:, None] + offsets[None, :]) - cx[:, None]
     offset_y = (iy[:, None] + offsets[None, :]) - cy[:, None]
     squared = offset_y[:, :, None] ** 2 + offset_x[:, None, :] ** 2
@@ -1007,14 +1032,28 @@ def _measure_chunk(
 
     aperture_half = geometry.aperture_half_width
     low, high = half - aperture_half, half + aperture_half + 1
-    flux_sum = _exact_aperture_sums(
+    flux_sum, squared_weights = _exact_aperture_sums(
         window[:, low:high, low:high], offset_x[:, low:high], offset_y[:, low:high], radius
     )
     area = math.pi * radius**2
 
+    # A flat-fielded ADU stands for more or fewer electrons where the flat
+    # dims or passes more light. The star's factor is the flat's mean over
+    # its own circle.
+    gain_factor = None
+    if flat is not None:
+        flat_window = flat[
+            iy[:, None, None] + offsets[None, low:high, None],
+            ix[:, None, None] + offsets[None, None, low:high],
+        ]
+        flat_window = np.where(np.isfinite(flat_window), flat_window, 1.0)
+        flat_sum, _ = _exact_aperture_sums(flat_window, offset_x[:, low:high], offset_y[:, low:high], radius)
+        gain_factor = flat_sum / area
+
     peak = np.where(in_circle, window, -np.inf).max(axis=(1, 2))
     circle_pixels = in_circle.sum(axis=(1, 2))
-    saturated_count = ((window >= saturation_threshold_adu) & in_circle).sum(axis=(1, 2))
+    saturated_count = ((raw_window >= saturation_threshold_adu) & in_circle).sum(axis=(1, 2))
+    raw_peak = peak if raw is data else np.where(in_circle, raw_window, -np.inf).max(axis=(1, 2))
     flag_threshold = resolve(DEFAULT_SATURATION_FLAG_THRESHOLD).value
     is_saturated = (circle_pixels > 0) & (saturated_count / np.maximum(circle_pixels, 1) >= flag_threshold)
 
@@ -1087,9 +1126,21 @@ def _measure_chunk(
             pixel_count[row] = 0.0
 
     net_flux = flux_sum - area * sky
+    if gain_factor is None:
+        star_noise = [noise] * stars
+    else:
+        star_noise = [
+            replace(noise, gain_e_per_adu=noise.gain_e_per_adu * float(factor)) for factor in gain_factor
+        ]
     flux_error = np.array([
         aperture_flux_error_adu(
-            float(net_flux[i]), float(sky[i]), area, float(pixel_count[i]), noise, dark_current_e_per_pixel
+            float(net_flux[i]),
+            float(sky[i]),
+            area,
+            float(pixel_count[i]),
+            star_noise[i],
+            dark_current_e_per_pixel,
+            float(squared_weights[i]),
         )
         for i in range(stars)
     ])
@@ -1114,7 +1165,7 @@ def _measure_chunk(
     fields["flux_error_adu"][chosen] = flux_error
     fields["sky_adu_per_pixel"][chosen] = sky
     fields["sky_sigma_adu"][chosen] = np.where(has_result, sky_sigma, np.nan)
-    fields["peak_adu"][chosen] = peak
+    fields["peak_adu"][chosen] = raw_peak
     fields["is_saturated"][chosen] = is_saturated
     fields["nearest_neighbor_distance_px"][chosen] = nearest_distance
     fields["nearest_neighbor_flux_ratio"][chosen] = ratio
@@ -1136,6 +1187,8 @@ def measure_frame_batch(
     radius: float | None = None,
     annulus_inner: float | None = None,
     annulus_outer: float | None = None,
+    raw: np.ndarray | None = None,
+    flat: np.ndarray | None = None,
 ) -> FrameBatchMeasurement:
     """Measure all the stars of one frame, on the CPU, in the order given.
 
@@ -1152,7 +1205,8 @@ def measure_frame_batch(
     ----------
     data : `numpy.ndarray`
         The frame, shape ``(ny, nx)``, in ADU, as 64-bit floats. A frame in
-        another type is converted.
+        another type is converted. A calibrated frame goes here, with its raw
+        frame in `raw`.
     x, y : `numpy.ndarray`
         Each star's position in pixels (0-based column and row): where the
         frame's sky map puts it.
@@ -1172,6 +1226,12 @@ def measure_frame_batch(
     radius, annulus_inner, annulus_outer : `float`, optional
         The circle's radius and the ring's radii, in pixels. By default the
         declared values (see `resolve_geometry`).
+    raw : `numpy.ndarray`, optional
+        The raw frame of a calibrated `data`. The peak and the saturation
+        tests read it. By default `data` is the raw frame.
+    flat : `numpy.ndarray`, optional
+        The flat `data` was divided by, shape ``(ny, nx)``. Each star's flux
+        error uses the gain times the flat's mean over its circle.
 
     Returns
     -------
@@ -1184,6 +1244,7 @@ def measure_frame_batch(
         If `x`, `y` and `refine_centroid` do not have one length.
     """
     frame = np.asarray(data, dtype=np.float64)
+    raw_frame = frame if raw is None else np.asarray(raw)
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     refine = np.asarray(refine_centroid, dtype=bool)
@@ -1206,6 +1267,8 @@ def measure_frame_batch(
             neighbors,
             tree,
             geometry,
+            raw_frame,
+            flat,
         )
         for start in range(0, len(x), stars_per_chunk)
     ]

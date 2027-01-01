@@ -42,7 +42,6 @@ vi.mock('../components/PlanetariumInfoCard', () => ({
 vi.mock('../components/FramingPanel', () => ({
   FramingPanel: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div data-testid="framing">framing</div> : null),
 }));
-vi.mock('../components/AlignmentPointCard', () => ({ AlignmentPointCard: () => null }));
 vi.mock('../components/PlanetariumToolbar', () => ({ PlanetariumToolbar: () => null }));
 vi.mock('../components/PlanetariumContextMenu', () => ({ PlanetariumContextMenu: () => null }));
 vi.mock('../components/PlanetariumDateTimeModal', () => ({ PlanetariumDateTimeModal: () => null }));
@@ -64,10 +63,9 @@ vi.mock('../../common/hooks/useEquipmentConfiguration', () => ({ useEquipmentCon
 vi.mock('../hooks/useAlignmentSessionData', () => ({
   useAlignmentSessionData: () => ({
     availableSessions: [], selectedSessionId: null, setSelectedSessionId: vi.fn(),
-    activeAlignmentTargets: [], activePolarAlignment: null,
+    activeAlignmentTargets: [],
   }),
 }));
-vi.mock('../hooks/useTrackingRiskMap', () => ({ useTrackingRiskMap: () => ({ trackingRisk: null }) }));
 
 /** A background (Hipparcos) G star and a library star with no spectrum, as the sky map gets them. */
 const backgroundStar = {

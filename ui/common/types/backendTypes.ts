@@ -119,6 +119,9 @@ export interface StackConfigurationRef {
  * is_default_configuration : `bool`
  * `True` when the stack was made with the default observatory
  * configuration.
+ * has_previous_stack : `bool`
+ * `True` when the stack it replaced is still kept, so the two can be
+ * compared.
  */
 export interface ListedStack {
   configuration_key: string;
@@ -131,6 +134,7 @@ export interface ListedStack {
   is_spectrum?: boolean;
   created_at?: string | null;
   is_default_configuration?: boolean;
+  has_previous_stack?: boolean;
 }
 
 /**
@@ -153,8 +157,6 @@ export interface TargetObject {
   position_angle_deg?: number | null;
   /** What the object is, in plain words. Absent when it is not known. */
   kind?: string | null;
-  /** The textbook section that explains the kind, when there is one. */
-  kind_link?: KindLink | null;
   stacks?: StackTransfer[];
   exposure_s?: number;
   frames?: FrameTransfer[];
@@ -189,6 +191,8 @@ export interface FileItem {
  * The camera that took the frame.
  * gain : `float` or `None`
  * The gain (or ISO) setting, or `None` when not known.
+ * offset : `float` or `None`
+ * The camera offset, or `None` when not known.
  * exposure_s : `float`
  * The exposure in seconds.
  * filter : `str`
@@ -204,6 +208,7 @@ export interface ListedFile {
   name: string;
   camera?: string;
   gain?: number | null;
+  offset?: number | null;
   exposure_s?: number;
   filter?: string;
   date?: string;
@@ -629,9 +634,7 @@ export interface FrameCopyPulse {
  * ``clouded``, ``trailed``, ``out_of_focus`` or ``off_field``. `None`
  * when none is recorded.
  * reason : `str`
- * The stacker's own words for a set-aside frame, or why a flagged
- * frame is flagged (its elongation, the warning level and the set-aside
- * threshold); empty otherwise.
+ * The stacker's own words for a set-aside frame; empty otherwise.
  * date : `str`
  * When the frame was taken, as ``YYYY-MM-DD HH:MM:SS``, or empty when
  * it is not known.
@@ -642,8 +645,8 @@ export interface FrameCopyPulse {
  * exposure_s : `float` or `None`
  * The exposure in seconds, or `None` when it is not known.
  * elongation : `float` or `None`
- * For a flagged frame, the elongation of its stars (long axis over
- * short axis); `None` otherwise.
+ * The stored elongation of the frame's stars (long axis over short
+ * axis), or `None` when none is stored and for a set-aside frame.
  * original_path : `str` or `None`
  * Where a set-aside frame was before it was moved.
  * restorable : `bool`
@@ -693,6 +696,28 @@ export interface GuidingVerdict {
 }
 
 /**
+ * What one stack made of one of the pictures of its setup and filter.
+ */
+export interface StackPicture {
+  /** "included", "left_out", "not_stacked" or "set_aside". */
+  state: string;
+  /** Why, when the library or the stacking job said. */
+  reason?: string;
+}
+
+/**
+ * What the backend adds to the library's frame statuses.
+ */
+export interface LiveFrameChecks {
+  /** By file path, for pictures in no stack yet that have a problem: "clouded", "trailed", "out_of_focus" or "drifting". */
+  live_verdicts?: Record<string, string>;
+  /** By file path: the camera offset of each set-aside picture that has one. */
+  set_aside_offsets?: Record<string, number>;
+  /** By stack file, then by frame path: the pictures of the stack's camera, optic and filter, and what that stack made of each. */
+  stack_pictures?: Record<string, Record<string, StackPicture>>;
+}
+
+/**
  * Something the user must act on, decided by the backend.
  *
  * The system state lists the alerts that are raised now, so the desktop app
@@ -724,6 +749,7 @@ export interface SessionActions {
   skip?: boolean;
   stop?: boolean;
   park?: boolean;
+  take_darks?: boolean;
 }
 
 /**
@@ -739,7 +765,9 @@ export interface SessionState {
   next_target_name?: string | null;
   message?: string | null;
   failed?: boolean;
+  refused?: boolean;
   step_label?: string | null;
+  step_is_held?: boolean;
   since?: string;
   can?: SessionActions;
   start_needs_daylight?: boolean;
@@ -813,8 +841,8 @@ export interface AlignmentTrackPoint {
  *
  * ``attempts`` holds the plate solves made on the target. ``time_series``
  * holds every measured offset: those solves, and the guide star's offsets
- * while the target was photographed. A gap of more than two hours starts a
- * new run.
+ * while the target was photographed. Each visit to the target is a run of
+ * its own; a gap of more than two hours also starts a new run.
  *
  * Jitter is the root-mean-square (RMS) scatter of the offsets around the
  * run's own average offset, so a deliberate framing offset is not counted
@@ -840,80 +868,12 @@ export interface Alignment {
   drift_dec_arcsec_per_min: number;
   start_time?: number | null;
   end_time?: number | null;
-  /** Time spent tracking, summed over runs (gaps excluded). */
+  /** Time spent tracking, summed over runs. The time between visits is not counted. */
   elapsed_s: number;
   /** Every offset, oldest first. */
   time_series?: AlignmentTrackPoint[];
   /** The plate solves, oldest first. */
   attempts?: AlignmentAttempt[];
-}
-
-/**
- * Decomposed geometric mount pointing model terms from plate solves.
- */
-export interface PointingModel {
-  sample_count: number;
-  raw_rms_arcsec: number;
-  residual_rms_arcsec: number;
-  improvement_pct?: number;
-  ih_arcsec?: number;
-  id_arcsec?: number;
-  me_arcsec?: number;
-  ma_arcsec?: number;
-  ch_arcsec?: number;
-  tf_arcsec?: number;
-  total_polar_error_arcsec?: number;
-  confidence?: string;
-  message?: string;
-}
-
-/**
- * How risky each part of the sky is for the mount's tracking.
- *
- * A grid of scores from 0 (safe) to 1 (likely to trail) over hour angle
- * (HA, west of the meridian positive) and declination. It is fixed to the
- * mount, so it holds all night. Scores combine a geometric prior (west of
- * the meridian, near the pole, low altitude) with the tracking jitter
- * measured on earlier targets near each point (see
- * `wayfindinglib.observatory.performance.pointing.tracking_risk`).
- *
- * Attributes
- * ----------
- * latitude_deg : `float`
- * Observer latitude the altitudes were worked out for.
- * ha_deg : `list` [`float`]
- * Grid hour angles, -180 to 180 degrees, evenly spaced.
- * dec_deg : `list` [`float`]
- * Grid declinations, -90 to 90 degrees, evenly spaced.
- * scores : `list` [`list` [`float`]]
- * ``scores[i][j]`` is the score at ``dec_deg[i]`` and ``ha_deg[j]``.
- * caution_score : `float`
- * Scores from here up are a caution.
- * high_score : `float`
- * Scores from here up are a high risk.
- * ideal_rms_arcsec : `float`
- * Jitter up to this keeps stars round (0.75 pixel).
- * trailing_rms_arcsec : `float`
- * Jitter above this trails stars (1.25 pixels).
- * plate_scale_arcsec_per_px : `float` or `None`
- * The camera plate scale the jitter limits came from, if known.
- * measured_target_count : `int`
- * Earlier targets whose measured jitter shaped the scores.
- * solve_count : `int`
- * Plate solves those targets were measured from.
- */
-export interface TrackingRiskMap {
-  latitude_deg: number;
-  ha_deg: number[];
-  dec_deg: number[];
-  scores: number[][];
-  caution_score: number;
-  high_score: number;
-  ideal_rms_arcsec: number;
-  trailing_rms_arcsec: number;
-  plate_scale_arcsec_per_px?: number | null;
-  measured_target_count?: number;
-  solve_count?: number;
 }
 
 /**
@@ -930,8 +890,6 @@ export interface EquipmentLimits {
   guiding_lost_fraction?: number | null;
   /** By filter name: focus again after the focuser temperature changed this many degrees C. Empty when nothing can be worked out. */
   refocus_interval_c?: Record<string, number>;
-  /** How risky each part of the sky is for tracking. */
-  tracking_risk?: TrackingRiskMap | null;
   /** What each limit rests on. */
   notes?: string[];
 }
@@ -952,8 +910,7 @@ export interface GuidingSpectrumPeak {
  * `id`/`telescope_id`/`schema_version` support this model's other use
  * (`Wayfinding_Library_Architecture.md` Section 6.7): as standing,
  * cross-night mount-mechanical Foundation state persisted via
- * `DiskButler`, refit cumulatively each time `guiding_log_ingestion.py`
- * processes a new guide log, the same status as
+ * `DiskButler`, kept as the same status as
  * `GuiderCalibration`/`FocusModel` (`Wayfinding_Library_Architecture.md`
  * Section 3.2). All
  * three default so existing ad hoc, non-persisted analysis results
@@ -1197,6 +1154,9 @@ export interface StretchParameters {
  * The automatic stretch the picture was drawn with (``black_point``,
  * ``white_point``, ``midtones``), or `None` when it was drawn without
  * one.
+ * tonight_until : `datetime.datetime` or `None`
+ * For the last picture (``images:last``): when its observing night ends,
+ * so a screen stops showing it then. `None` for every other picture.
  */
 export interface RenderedImage {
   id: string;
@@ -1206,6 +1166,7 @@ export interface RenderedImage {
   headers?: FitsHeaderEntry[];
   path: string | null;
   stretch_parameters?: StretchParameters | null;
+  tonight_until?: string | null;
 }
 
 /**
@@ -2025,7 +1986,8 @@ export interface RingNeighbor {
  * to 1, with a prior of 0.5. Detections below 0.05 are left out of the
  * star list, so a listed detection has at least that. It is 0.5 when the
  * detection could not be tested (``status`` says why). `None` when not
- * set.
+ * set. One status is the exception to the floor: a detection that a
+ * bright catalog star sits on stays listed however low this is.
  * qfit : `float` or `None`
  * The fit residual of the image's own star shape, relative to the flux
  * (photutils' ``qfit``). A star is small; an extended source is large.
@@ -2037,8 +1999,11 @@ export interface RingNeighbor {
  * The signal-to-noise ratio in an aperture, with the background and noise
  * read from a ring around the detection. `None` when not measured.
  * status : `str`
- * ``"tested"``, ``"saturated"`` (a saturated star is not tested) or
- * ``"untested"`` (the image had too few clean stars, or the fit failed).
+ * ``"tested"``, ``"saturated"`` (a saturated star is not tested),
+ * ``"untested"`` (the image had too few clean stars, or the fit failed)
+ * or ``"kept_bright_star"`` (the test called the image extended, but a
+ * catalog star too bright to be missed sits on it, so it is listed; its
+ * scores stay as a note).
  */
 export interface PointSourceScore {
   probability?: number | null;
@@ -2390,6 +2355,10 @@ export interface ObservationSchedule {
   /** Why it has this status, in one sentence. */
   reason?: string;
   observations?: Observation[];
+  /** The night's own calibration frames, which belong to no target: dark, flat and bias rows. They are taken after the targets, together with those of the observations, equal ones once: flats first, then darks and biases. */
+  calibration?: ExposureRequest[];
+  /** Of each row of `calibration`, in order, the frames taken: the library's frames of the night at its settings, at most its count. Worked out when the schedule is read and not stored, so `update` does not take it. `None` in a list of schedules. */
+  calibration_taken?: number[] | null;
   checklist?: ChecklistItem[];
   weather?: WeatherSample[];
   faults?: Fault[];
@@ -2416,9 +2385,9 @@ export interface ObservationSchedule {
   dark_ends_utc?: string | null;
   /** When the Sun rises after this night. */
   sunrise_utc?: string | null;
-  /** The dark frames of all observations, equal rows merged. */
+  /** The night's own calibration frames and those of its observations, equal rows merged, in the order they are taken: flats, then darks, then biases. */
   night_darks?: DarkRow[];
-  /** The night in running order: before each target its gap and setup, the darks last. */
+  /** The night in running order: before each target its gap and setup, the calibration frames last. */
   night_events?: NightEvent[];
 }
 
@@ -2440,6 +2409,8 @@ export interface CloudForecast {
 export interface ImageQuality {
   /** The picture's file, as Last Image reads it. */
   path: string;
+  /** Whether values can come. `False` for a picture that is no light frame, such as a dark, a bias or a test picture. */
+  is_measurable?: boolean;
   /** The width of the stars. */
   star_width_arcsec?: number | null;
   star_width_is_off?: boolean;
@@ -2452,6 +2423,13 @@ export interface ImageQuality {
   /** How much the camera's read noise adds to the noise. `None` when that noise was not measured at the frame's setting. */
   camera_noise_percent?: number | null;
   camera_noise_is_off?: boolean;
+  /** Whether the picture shows spectra. */
+  is_spectral?: boolean;
+  /** The brightest part of the main spectrum, in percent of the camera's limit. */
+  spectrum_brightness_percent?: number | null;
+  spectrum_brightness_is_off?: boolean;
+  /** How wide the main spectrum is across its length. */
+  spectrum_width_px?: number | null;
   /** "good", "clouded", "trailed", "out_of_focus" or "drifting". `None` when the picture was not judged. */
   verdict?: string | null;
 }
@@ -2576,7 +2554,8 @@ export interface Telescope {
 export interface ExposureRequest {
   frame_type: FrameType;
   filter?: FilterType;
-  exposure_s: number;
+  /** The exposure of one frame, in seconds. `None` only for a flat, whose exposure is then found automatically, and for a bias, which is taken with the camera's shortest. */
+  exposure_s: number | null;
   count: number;
   delay_s?: number;
   /** The camera's gain setting (a unitless index, not electrons per ADU). None: not set. */
@@ -2622,8 +2601,8 @@ export interface NightPerformance {
   guiding_runs?: GuidingRun[];
   /** How each target was pointed at and tracked. */
   alignments?: Alignment[];
-  /** How the mount's pointing is off over the sky. `None` with too few plate solves. */
-  pointing_model?: PointingModel | null;
+  /** How the telescope computer and its power did. `None` when nothing was read from it. */
+  health?: NightHealth | null;
 }
 
 /**
@@ -2822,8 +2801,8 @@ export interface JobQueryResult {
   count?: number | null;
   offset?: number | null;
   truncated?: boolean | null;
-  jobs?: JobSummary[] | null;
-  job?: JobSummary | null;
+  jobs?: AppJob[] | null;
+  job?: AppJob | null;
   log_lines?: JobLogLine[] | null;
   log_lines_total?: number | null;
   log_lines_shown?: number | null;
@@ -2909,6 +2888,37 @@ export interface JobSummary {
   parameters?: Record<string, any>;
   camera_profile?: AppliedCameraProfile | null;
   catalogs?: Record<string, string | null>;
+}
+
+/**
+ * A job as the apps show it.
+ */
+export interface AppJob {
+  id: string;
+  job_type: string;
+  target_id?: string | null;
+  status: string;
+  progress_done?: number;
+  progress_total?: number;
+  message?: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+  completed_at?: string | null;
+  is_active?: boolean;
+  looks_stale?: boolean;
+  idle_min?: number | null;
+  input_metrics?: Record<string, any> | null;
+  output_metrics?: Record<string, any> | null;
+  log_file_path?: string | null;
+  pipeline_version?: string | null;
+  library_version?: string | null;
+  parameters?: Record<string, any>;
+  camera_profile?: AppliedCameraProfile | null;
+  catalogs?: Record<string, string | null>;
+  kind?: string | null;
+  label?: string;
+  is_listed?: boolean;
+  error_detail?: string | null;
 }
 
 /**
@@ -3012,6 +3022,29 @@ export interface StackSummary {
   skipped_reasons?: Record<string, any>[];
   frames_set_aside_before_stacking?: number | null;
   exposure_groups?: Record<string, any>[];
+}
+
+/**
+ * What the app reads about one stack: the summary, groups and warnings.
+ */
+export interface StackSummaryAnswer {
+  target_id: string;
+  kind?: "imaging" | "spectral";
+  stack_path?: string | null;
+  job_id?: string | null;
+  made_at: string;
+  frames_submitted?: number | null;
+  frames_stacked: number;
+  frames_skipped?: number;
+  skipped_reasons?: Record<string, any>[];
+  frames_set_aside_before_stacking?: number | null;
+  exposure_groups?: Record<string, any>[];
+  /** A short name for each thing that is wrong with the stack. */
+  warnings?: string[];
+  /** The exposure groups, with their calibration. */
+  group_rows?: StackGroupRow[];
+  /** The stack's frames by exposure, the longest first. Empty when they are not known. */
+  frame_exposures?: FrameExposure[];
 }
 
 /**
@@ -3314,14 +3347,6 @@ export interface StarSpectroscopyTransfer {
 }
 
 /**
- * The textbook section that explains a kind of object.
- */
-export interface KindLink {
-  title: string;
-  url: string;
-}
-
-/**
  * One stacked image of a target, with the equipment it was made with.
  */
 export interface StackTransfer {
@@ -3357,13 +3382,25 @@ export interface FrameTransfer {
 export interface SystemState {
   telescope: TelescopeStatus;
   /** The jobs that run now. */
-  processing: JobSummary[];
+  processing: AppJob[];
   health: Record<string, any>;
   library: LibraryClaimStatus;
   /** What the user must act on now. `None` until the telescope was read. */
   alerts: SystemAlert[] | null;
   /** The observing session. `None` until it was read. */
   session: SessionState | null;
+}
+
+/**
+ * A blocked part of the sky, such as a tree line or a roof.
+ */
+export interface HorizonZone {
+  /** Where the zone starts. A zone may wrap past north. */
+  azimuth_start_deg: number;
+  /** Where the zone ends. */
+  azimuth_end_deg: number;
+  /** An object in the zone must be above this altitude. */
+  min_clear_altitude_deg: number;
 }
 
 /**
@@ -3506,7 +3543,6 @@ export interface TelescopeStatus {
   humidity?: string | null;
   tracking_status: string;
   connection_status: string;
-  parked?: boolean | null;
   track_mode?: string | null;
   pier_side?: string | null;
   target_name?: string | null;
@@ -3532,6 +3568,10 @@ export interface TelescopeStatus {
   frame_copy?: Record<string, any> | null;
   /** A stop of the tracking that nobody asked for. */
   unasked_stop?: UnaskedStop | null;
+  /** Words to show in place of "Not connected", such as "Connecting". */
+  connection_note?: string | null;
+  /** Words to show where there is no guiding error. */
+  guiding_note?: string | null;
 }
 
 /**
@@ -3591,6 +3631,42 @@ export interface ObservatoryConfigurationChoices {
 }
 
 /**
+ * What a change of the keep-out zones did.
+ */
+export interface HorizonZonesChange {
+  /** The zones as saved now. */
+  zones: HorizonZone[];
+  /** The zones before the change. */
+  previous: HorizonZone[];
+  /** The file that holds the previous zones, or null when there were none. */
+  backup: string | null;
+}
+
+/**
+ * The sky that trees and houses leave open, and the skyline scan.
+ */
+export interface SkylineMapAnswer {
+  /** Changes when the rest does; empty when there is nothing to draw. */
+  version: string;
+  /** Whether a scan is writing the map now. */
+  scanning: boolean;
+  /** How wide a spot or cell is. */
+  azimuth_step_deg: number;
+  /** How tall a spot or cell is. */
+  height_step_deg: number;
+  /** The whole sky above the horizon; empty when there is no skyline. */
+  cells: SkyCell[];
+  /** The lowest altitude the telescope points at; 0 with no limit. */
+  min_altitude_deg: number;
+  /** What the newest scan has saved, spot by spot. */
+  spots: SkylineSpot[];
+  /** Spots a running scan has still to look at. */
+  planned: SkylinePlace[];
+  /** The spot a running scan is looking at, or null. */
+  current: SkylinePlace | null;
+}
+
+/**
  * Which telescope the backend runs with, real or simulated.
  */
 export interface ObservatorySourceState {
@@ -3622,6 +3698,16 @@ export interface ObservatorySourceState {
 export interface SourceChange {
   restarting: boolean;
   source: string;
+}
+
+/**
+ * The step of the telescope computer's setup that needs your password.
+ */
+export interface ComputerSetup {
+  /** The line to run in a terminal, or null when no step is missing. */
+  command: string | null;
+  /** Whether the app can open a terminal with it on this computer. */
+  can_open_terminal: boolean;
 }
 
 /**
@@ -3682,6 +3768,8 @@ export interface StackingStart {
   job_id: string;
   expected_output: string;
   log_file: string;
+  /** The job of the spectra, when the Luminance is stacked first in ``job_id``. */
+  spectra_job_id?: string;
 }
 
 /**
@@ -3698,6 +3786,28 @@ export interface CancelProcessingResult {
  */
 export interface IsProcessing {
   processing: boolean;
+}
+
+/**
+ * The signal and exposure chart of one stack.
+ *
+ * Attributes
+ * ----------
+ * target_id : `str`
+ * The target.
+ * stack_path : `str`
+ * The stack's file.
+ * reason : `str`
+ * Why there is no chart. Empty when there is one, and for a stack that
+ * shows nothing at all, such as a color picture or a spectrum.
+ * chart : `StackingGainChart` or `None`
+ * What to draw.
+ */
+export interface StackingGain {
+  target_id: string;
+  stack_path: string;
+  reason?: string;
+  chart?: StackingGainChart | null;
 }
 
 /**
@@ -3859,6 +3969,16 @@ export interface PlacedTarget {
   minor_axis_arcmin?: number | null;
   /** The direction of the major axis, from north toward east. */
   position_angle_deg?: number | null;
+}
+
+/**
+ * Where the Sun stands against the stars at one moment.
+ */
+export interface SunPlace {
+  at_unix_ms: number;
+  /** Right ascension as a catalog gives a star's (J2000), in degrees. */
+  ra_deg: number;
+  dec_deg: number;
 }
 
 /**
@@ -4028,15 +4148,19 @@ export interface NightMoon {
 }
 
 /**
- * Dark frames the session takes after all the targets.
+ * Calibration frames the session takes after all the targets.
  */
 export interface DarkRow {
-  /** The exposure of one frame, in seconds. */
-  exposure_s: number;
+  /** The kind of frame. */
+  frame_type?: "DARK" | "FLAT" | "BIAS";
+  /** A flat's filter; none for the others. */
+  filter?: FilterType;
+  /** The exposure of one frame, in seconds. `None` for a bias, and for a flat whose exposure is found automatically. */
+  exposure_s: number | null;
   gain?: number | null;
   offset?: number | null;
   binning?: number | null;
-  /** Frames asked for: the largest count of any observation. */
+  /** Frames asked for: the largest count asked for this setting. */
   count: number;
   /** Frames taken tonight. */
   frames_taken: number;
@@ -4241,6 +4365,20 @@ export interface GuidingRun {
 }
 
 /**
+ * How the telescope computer and its power did during a night.
+ */
+export interface NightHealth {
+  /** Lowest supply voltage the power box read, in volts. */
+  lowest_voltage_v?: number | null;
+  /** Energy the power box gave out between its first and last reading. */
+  energy_used_wh?: number | null;
+  /** Highest temperature of the telescope computer's processor. */
+  highest_temperature_c?: number | null;
+  /** What went wrong, oldest first. `None` when the computer's log was not read. */
+  events?: HealthEvent[] | null;
+}
+
+/**
  * The full configured set of environmental safety rules.
  */
 export interface SafetyRuleSet {
@@ -4342,6 +4480,34 @@ export enum NoiseEvidenceStatus {
 export interface FrameConcern {
   path: string;
   reason: string;
+}
+
+/**
+ * One exposure group of a stack, with its calibration.
+ */
+export interface StackGroupRow {
+  /** The exposure of one picture, in seconds. */
+  exposure_s?: number | null;
+  /** How many of its pictures are in the stack. */
+  frames_used?: number | null;
+  /** How many pictures the group had. */
+  frames_given?: number | null;
+  /** `None` when not known. */
+  darks?: GroupCalibration | null;
+  /** `None` when not known. */
+  flats?: GroupCalibration | null;
+  /** `None` when not known. */
+  bias?: GroupCalibration | null;
+}
+
+/**
+ * How many frames of a stack have one exposure length.
+ */
+export interface FrameExposure {
+  /** The exposure of one frame, in seconds. */
+  exposure_s: number;
+  /** How many of the stack's frames have it. */
+  frames: number;
 }
 
 /**
@@ -4652,12 +4818,94 @@ export interface ObservatoryConfigurationChoice {
 }
 
 /**
+ * What is known of one patch of sky, around the point it names.
+ */
+export interface SkyCell {
+  azimuth_deg: number;
+  height_deg: number;
+  /** ``thin`` is sky seen through twigs; ``below_limit`` is sky wholly under the telescope's minimum altitude. */
+  state: "clear" | "thin" | "blocked" | "unknown" | "below_limit";
+  /** The share of the light lost, from 0 to 1, or null when not measured. */
+  loss: number | null;
+  /** The scan was not sure, or pictures were taken where it saw blocked. */
+  doubtful: boolean;
+  /** What the state comes from. */
+  source: "measured" | "zone" | "below_blocked" | "above_clear" | "picture" | "limit" | "none";
+  /** Nobody measured it: a rule or a picture decided the state. */
+  assumed: boolean;
+}
+
+/**
+ * A spot the skyline scan has saved.
+ */
+export interface SkylineSpot {
+  azimuth_deg: number;
+  height_deg: number;
+  /** ``thin`` is sky seen through twigs. */
+  state: "clear" | "thin" | "blocked" | "not_measured";
+  /** The pictures did not agree well enough to be sure. */
+  doubtful: boolean;
+}
+
+/**
+ * A spot of the sky as the skyline scan names it.
+ */
+export interface SkylinePlace {
+  azimuth_deg: number;
+  height_deg: number;
+}
+
+/**
  * What the app may command on a simulator.
  */
 export interface SourceCommands {
   allowed: string[];
   off: Record<string, string>;
   error: string | null;
+}
+
+/**
+ * What the chart draws. The words come with it.
+ *
+ * Attributes
+ * ----------
+ * x_label, y_label : `str`
+ * The axis titles.
+ * y_suffix : `str`
+ * What follows each number of the vertical axis, such as ``"%"``.
+ * x_max : `float`
+ * The right end of the chart, in frames.
+ * most_possible : `float` or `None`
+ * The level of the most this target can reach, which gets a level line:
+ * 100. `None` when there is no such limit.
+ * most_possible_label : `str`
+ * The name of that line. Empty when there is none.
+ * curve_label : `str`
+ * Words on the curve. Empty, or ``"At best"`` when the part of the noise
+ * that stays is not known.
+ * now_label, exposure_target_label : `str`
+ * The names of the marks, with their percent when there is a limit.
+ * now : `StackingGainPoint`
+ * Today's stack.
+ * exposure_target : `StackingGainPoint` or `None`
+ * From here on, one more hour makes faint stars less than 5% clearer.
+ * Left of today's point when that is already so.
+ * forecast : `list` [`StackingGainPoint`]
+ * The curve from stored numbers.
+ */
+export interface StackingGainChart {
+  x_label: string;
+  y_label: string;
+  y_suffix: string;
+  x_max: number;
+  most_possible?: number | null;
+  most_possible_label?: string;
+  curve_label?: string;
+  now_label: string;
+  exposure_target_label: string;
+  now: StackingGainPoint;
+  exposure_target?: StackingGainPoint | null;
+  forecast?: StackingGainPoint[];
 }
 
 /**
@@ -4774,6 +5022,18 @@ export interface RemainingExposure {
 }
 
 /**
+ * Something that went wrong on the telescope computer during a night.
+ */
+export interface HealthEvent {
+  /** When it happened. */
+  time: string;
+  /** What happened. */
+  kind: "low_voltage" | "device_lost" | "computer_restart" | "kstars_restart" | "phd2_restart";
+  /** For a lost device, which one, such as ``Guide camera``. */
+  device?: string | null;
+}
+
+/**
  * One environmental threshold the safety monitor evaluates.
  *
  * `comparison` names how `unsafe_threshold` is applied to the named
@@ -4824,6 +5084,16 @@ export interface CapabilityDelegation {
 }
 
 /**
+ * The calibration frames of one kind that fit one exposure group.
+ */
+export interface GroupCalibration {
+  /** How many the stacker would use; 0 when none fits. */
+  count: number;
+  /** Whether they were taken at another setting than the pictures. */
+  near?: boolean;
+}
+
+/**
  * What was measured on one stacked image.
  *
  * A number that could not be measured is `None`, and ``not_measured`` says
@@ -4869,6 +5139,23 @@ export interface CameraNoiseNumber {
   status: string;
   kind: string;
   source: string;
+}
+
+/**
+ * One point of the chart.
+ *
+ * Attributes
+ * ----------
+ * frames : `float`
+ * The exposure, counted in frames of the stack's usual length.
+ * signal_to_noise : `float`
+ * How clear faint stars are, in the units of the vertical axis: percent
+ * of the most possible, or a multiple of today's stack when there is no
+ * such limit.
+ */
+export interface StackingGainPoint {
+  frames: number;
+  signal_to_noise: number;
 }
 
 /**
@@ -5005,6 +5292,7 @@ export const RPC_METHODS = [
   "telescope:sync",
   "telescope:is_syncing",
   "telescope:unpark",
+  "telescope:warm_camera",
   "telescope:indi_devices",
   "telescope:indi_properties",
   "telescope:set_indi_property",
@@ -5018,8 +5306,14 @@ export const RPC_METHODS = [
   "observatory:set_active_camera",
   "observatory:get_active_telescope",
   "observatory:set_active_telescope",
+  "observatory:get_horizon_zones",
+  "observatory:set_horizon_zones",
+  "observatory:clear_horizon_zones",
+  "observatory:get_skyline_map",
   "observatory:get_source",
   "observatory:set_source",
+  "observatory:get_computer_setup",
+  "observatory:open_computer_setup",
   "observatory:enter_monitoring_mode",
   "observatory:enter_controller_mode",
   "ingestion:start",
@@ -5029,12 +5323,12 @@ export const RPC_METHODS = [
   "ingestion:list_files",
   "ingestion:reindex",
   "processing:stack",
-  "processing:siril_open",
   "processing:cancel",
   "processing:status",
   "processing:stack_summary",
   "processing:remake_preview",
   "processing:check_stack",
+  "processing:stacking_gain",
   "quality:set_aside_frames",
   "quality:choose_blink_pair",
   "quality:measure_stack",
@@ -5071,6 +5365,7 @@ export const RPC_METHODS = [
   "planetarium:get_sources",
   "planetarium:get_targets",
   "planetarium:get_visibility",
+  "planetarium:get_sun",
   "planetarium:get_observer_location",
   "planetarium:get_catalog_sources",
   "planetarium:get_deep_catalog_status",
@@ -5114,6 +5409,8 @@ export const RPC_METHODS = [
   "sequencer:skip",
   "sequencer:stop",
   "sequencer:status",
+  "sequencer:take_darks",
+  "sequencer:finish",
 ] as const;
 
 /** The name of one RPC method the backend serves. */
@@ -5128,8 +5425,12 @@ export const UI_EVENTS = {
   "catalog:changed": "catalog:changed",
   /** A frame measurement job stored new quality rows. The payload is {target_id, frames_measured, observing_night_ids}. */
   "quality:measured": "quality:measured",
-  /** A frame sync (the Download Frames button, an automatic download or an AI tool) copied new frames into the library, before they are measured. The payload is {target_id, frames_added, is_calibration}, where is_calibration is true when the sync was of a calibration folder (bias, dark or flat) and not a target. */
+  /** A new picture was copied while a frame sync still runs, before it is measured. Last Image reads again. The payload is empty. */
+  "library:picture_arrived": "library:picture_arrived",
+  /** A frame sync (the Download Frames button, an automatic download or an AI tool) ended, with new frames in the library and measured. The payload is {target_id, frames_added, is_calibration}, where is_calibration is true when the sync was of a calibration folder (bias, dark or flat) and not a target. */
   "library:frames_updated": "library:frames_updated",
+  /** The skyline scan wrote its map or stopped writing it, or new pictures showed more open sky. The Planetarium reads the map again. The payload is empty. */
+  "skyline:map_changed": "skyline:map_changed",
   /** A guide log sync (the sync button or the automatic download) stored guiding samples. The payload is {night_ids, samples_stored}, where night_ids lists the observing nights the samples belong to. Past-night guiding views read again. */
   "library:guiding_updated": "library:guiding_updated",
   /** A write changed a night's schedule. The payload is {schedule_id, revision, changed}, where revision is the revision now stored and changed lists the kind of each change. */
@@ -5283,6 +5584,8 @@ export interface RpcInputs {
   "telescope:is_syncing": { object_id: string };
   /** Command the telescope to unpark via the high-level interface. */
   "telescope:unpark": Record<string, never>;
+  /** Warm the camera slowly, then switch its cooler off. */
+  "telescope:warm_camera": Record<string, never>;
   /** List connected INDI device names. */
   "telescope:indi_devices": Record<string, never>;
   /** List all registered properties for an INDI device. */
@@ -5309,10 +5612,22 @@ export interface RpcInputs {
   "observatory:get_active_telescope": Record<string, never>;
   /** Choose the active telescope, and optionally save its safety limits. */
   "observatory:set_active_telescope": { telescope_id: string; limits?: Record<string, number | boolean> | null };
+  /** Read the keep-out zones of the equipment in use. */
+  "observatory:get_horizon_zones": Record<string, never>;
+  /** Replace the keep-out zones of the equipment in use. */
+  "observatory:set_horizon_zones": { zones: HorizonZone[] };
+  /** Remove the keep-out zones of the equipment in use. */
+  "observatory:clear_horizon_zones": Record<string, never>;
+  /** Give the whole sky, and what a running scan is doing. */
+  "observatory:get_skyline_map": { view?: "even" | "raw" };
   /** Describe the observatory source for the settings and the header. */
   "observatory:get_source": Record<string, never>;
   /** Save a new source and end the backend for the launcher. */
   "observatory:set_source": { source: string };
+  /** Say which command the setup needs you to run, if any. */
+  "observatory:get_computer_setup": Record<string, never>;
+  /** Open a terminal with the command of the missing step. */
+  "observatory:open_computer_setup": Record<string, never>;
   /** Hand every capability back to the outside software, to watch only. */
   "observatory:enter_monitoring_mode": { reason?: string };
   /** Let this app drive every capability it is allowed to drive. */
@@ -5331,8 +5646,6 @@ export interface RpcInputs {
   "ingestion:reindex": Record<string, never>;
   /** Start a background stacking job for a target. */
   "processing:stack": { target_id: string; image_files?: string[] | null; kind?: "imaging" | "spectral" | null; filter_name?: string | null; first_file?: string | null; last_file?: string | null; since?: string | null; until?: string | null; camera_id?: string | null; focal_length_mm?: number | null; force?: boolean; denoise?: boolean | null; denoise_strength?: number | null; star_toning?: boolean | null };
-  /** Open the Siril GUI for the specified target's stacked image. */
-  "processing:siril_open": { target_id: string };
   /** Cancel active stacking jobs and picture remakes for a target. */
   "processing:cancel": { target_id: string };
   /** Verify if a target has any running stacking jobs. */
@@ -5343,6 +5656,8 @@ export interface RpcInputs {
   "processing:remake_preview": { target_id: string; kind?: "imaging" | "spectral"; denoise?: boolean | null; denoise_strength?: number | null; star_toning?: boolean | null; stack_path?: string | null; camera_id?: string | null; focal_length_mm?: number | null };
   /** Check what a stack would do with its frames, as a background job. */
   "processing:check_stack": { target_id: string; image_files?: string[] | null; kind?: "imaging" | "spectral" | null; filter_name?: string | null; first_file?: string | null; last_file?: string | null; since?: string | null; until?: string | null; camera_id?: string | null; focal_length_mm?: number | null };
+  /** Give the signal and exposure chart of one stack. */
+  "processing:stacking_gain": { target_id: string; stack_path: string };
   /** List the frames the stacker set aside for a target, with reasons. */
   "quality:set_aside_frames": { target: string };
   /** Pick a typical frame and a reference star to blink a frame against. */
@@ -5415,6 +5730,8 @@ export interface RpcInputs {
   "planetarium:get_targets": Record<string, never>;
   /** Say where objects are in the sky, for the Planetarium's details. */
   "planetarium:get_visibility": { objects: Record<string, any>[]; time?: string | null; until?: string | null; include?: string[] | null };
+  /** Say where the Sun stands around a moment, for the Planetarium. */
+  "planetarium:get_sun": { time?: string | null };
   /** Return where the observatory is. */
   "planetarium:get_observer_location": Record<string, never>;
   /** List the stars the enabled online catalog drivers find in a region. */
@@ -5453,7 +5770,7 @@ export interface RpcInputs {
   "images:measure_detections": { path: string };
   /** Delete frame files of a target, or list what would go. */
   "images:delete": { paths: string[]; target_id: string; token?: string | null };
-  /** Find the most recently created FITS file and draw it. */
+  /** Draw tonight's most recently created FITS file. */
   "images:last": { stretch?: boolean };
   /** Say how good the newest picture is, the one `get_last_image` draws. */
   "images:last_quality": Record<string, never>;
@@ -5463,8 +5780,8 @@ export interface RpcInputs {
   "mosaic:preview": { center_ra: number; center_dec: number; grid: Record<string, any>; rotation_deg?: number };
   /** Read tonight's schedule for the apps, at once after a start. */
   "plan:current_schedule": Record<string, never>;
-  /** Reorder a schedule, or take observations out, and announce it. */
-  "plan:edit_schedule": { night: string; observation_ids: string[]; expected_revision?: number | null };
+  /** Reorder a schedule, take observations out or set its calibration. */
+  "plan:edit_schedule": { night?: string | null; observation_ids?: string[] | null; expected_revision?: number | null; calibration?: ExposureRequest[] | null };
   /** Put an observation at the end of tonight's schedule. */
   "plan:add_to_tonight": { observation_id: string };
   /** Sort tonight's schedule for the least air mass, or build it. */
@@ -5475,10 +5792,10 @@ export interface RpcInputs {
   "plan:list_observations": { status?: string | string[] | null; target?: string | null; night?: string | null; order_by?: "newest" | "time" | "gain" | null; limit?: number | null };
   /** Plan a target and announce it. */
   "plan:create_observation": { target: string; exposures?: ExposureRequest[] | null; dither?: DitherConfig | null; minimum_altitude_deg?: number | null; timing?: ObservationTiming | null; timing_at?: string | null; framing?: Framing | null; notes?: string | null };
-  /** Plan a target again, with the plan of an earlier observation. */
+  /** Plan a target again, with the plan and note of an earlier one. */
   "plan:plan_again": { observation_id: string };
   /** Change or delete an observation and announce it. */
-  "plan:edit_observation": { observation_id: string; exposures?: ExposureRequest[] | null; dither?: DitherConfig | null; minimum_altitude_deg?: number | null; timing?: ObservationTiming | null; timing_at?: string | null; framing?: Framing | null; notes?: string | null; status?: "planned" | "dismissed" | "suggested" | null; delete?: boolean; expected_revision?: number | null };
+  "plan:edit_observation": { observation_id: string; exposures?: ExposureRequest[] | null; dither?: DitherConfig | null; minimum_altitude_deg?: number | null; timing?: ObservationTiming | null; timing_at?: string | null; framing?: Framing | null; notes?: string | null; status?: "planned" | "dismissed" | "suggested" | "complete" | null; delete?: boolean; expected_revision?: number | null };
   /** List the newest nights, without the points of their alignments. */
   "performance:query": { limit?: number };
   /** Read one night. */
@@ -5501,6 +5818,10 @@ export interface RpcInputs {
   "sequencer:stop": { park?: boolean };
   /** Give the state of the session without waiting for the telescope. */
   "sequencer:status": Record<string, never>;
+  /** End the night, park, and hold the missing calibration for you. */
+  "sequencer:take_darks": Record<string, never>;
+  /** Mark one observation of tonight finished. */
+  "sequencer:finish": { observation_id: string };
 }
 
 /** What each RPC method answers, read from its handler in the backend. */
@@ -5549,6 +5870,7 @@ export interface RpcAnswers {
   "telescope:sync": TelescopeSync;
   "telescope:is_syncing": boolean;
   "telescope:unpark": boolean;
+  "telescope:warm_camera": boolean;
   "telescope:indi_devices": string[];
   "telescope:indi_properties": Record<string, any>;
   "telescope:set_indi_property": boolean;
@@ -5562,8 +5884,14 @@ export interface RpcAnswers {
   "observatory:set_active_camera": boolean;
   "observatory:get_active_telescope": Telescope | null;
   "observatory:set_active_telescope": boolean;
+  "observatory:get_horizon_zones": HorizonZone[];
+  "observatory:set_horizon_zones": HorizonZonesChange;
+  "observatory:clear_horizon_zones": HorizonZonesChange;
+  "observatory:get_skyline_map": SkylineMapAnswer;
   "observatory:get_source": ObservatorySourceState;
   "observatory:set_source": SourceChange;
+  "observatory:get_computer_setup": ComputerSetup;
+  "observatory:open_computer_setup": ComputerSetup;
   "observatory:enter_monitoring_mode": SafetyModeResult;
   "observatory:enter_controller_mode": SafetyModeResult;
   "ingestion:start": StartedJob;
@@ -5573,12 +5901,12 @@ export interface RpcAnswers {
   "ingestion:list_files": RemoteFiles;
   "ingestion:reindex": string;
   "processing:stack": StackingStart;
-  "processing:siril_open": boolean;
   "processing:cancel": CancelProcessingResult;
   "processing:status": IsProcessing;
-  "processing:stack_summary": StackSummary;
+  "processing:stack_summary": StackSummaryAnswer;
   "processing:remake_preview": StackReviewStart;
   "processing:check_stack": StackReviewStart;
+  "processing:stacking_gain": StackingGain;
   "quality:set_aside_frames": SetAsideFrameTransfer[];
   "quality:choose_blink_pair": BlinkPair;
   "quality:measure_stack": StackReviewStart;
@@ -5599,7 +5927,7 @@ export interface RpcAnswers {
   "target:send_to_phone": SentPicture;
   "target:refresh": null;
   "target:get_files": TargetFileList;
-  "target:get_frame_statuses": FrameStatusReport;
+  "target:get_frame_statuses": (FrameStatusReport & LiveFrameChecks);
   "target:put_back_frames": RestoredFrames;
   "target:get_camera_index": TargetCameraIndex;
   "target:get_frames_grouped": FrameGroup[];
@@ -5615,6 +5943,7 @@ export interface RpcAnswers {
   "planetarium:get_sources": SkySource[];
   "planetarium:get_targets": PlacedTarget[];
   "planetarium:get_visibility": ObjectVisibility[];
+  "planetarium:get_sun": SunPlace[];
   "planetarium:get_observer_location": ObserverLocation | null;
   "planetarium:get_catalog_sources": CatalogSourcesResult;
   "planetarium:get_deep_catalog_status": DeepCatalogStatus;
@@ -5658,4 +5987,6 @@ export interface RpcAnswers {
   "sequencer:skip": SessionState;
   "sequencer:stop": SessionState;
   "sequencer:status": SessionState;
+  "sequencer:take_darks": SessionState;
+  "sequencer:finish": SessionState;
 }

@@ -108,8 +108,8 @@ DEFAULT_HEALPIX_LEVEL = 4
 # from ESA under concurrent use.
 DEFAULT_REQUEST_DELAY_SECONDS = 2.0
 
-# How many times one chunk is tried before it is given up on and skipped.
-# Matches DEFAULT_MAX_ATTEMPTS in astrometricslib's catalog_seeding.py.
+# How many times one chunk is tried before it is given up on and skipped. This
+# is a download a person starts by hand and may carry on, so it does try again.
 DEFAULT_MAX_ATTEMPTS = 3
 
 # Seconds to wait between attempts is this number times the attempt number.

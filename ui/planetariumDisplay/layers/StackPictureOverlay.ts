@@ -9,6 +9,10 @@
  * that sends the picture triangle onto the screen triangle. So the picture follows zoom, pan
  * and sky rotation, and stays right near the pole, with no projection math of its own.
  *
+ * To keep a drag smooth, a picture outside the view is skipped before any of its points is
+ * projected, and only the points the mesh needs are projected: fewer while the view moves, and
+ * fewer for a picture that is small on screen.
+ *
  * It is drawn on the 2D canvas after the background and before the grid, constellation lines,
  * markers and labels, and the star field (which is on its own canvas above), so all of those
  * stay on top of it.
@@ -17,6 +21,8 @@
 import type { StackSkyPicture } from '../../common/types/planetariumTypes';
 import type { PlanetariumOverlay, ProjectionContext } from './overlayTypes';
 import type { PictureDrawable } from '../hooks/useStackPictures';
+import { pixelsPerDegree } from '../utils/projectionMath';
+import { capAround, unitVectorFromRaDec, type SkyCap, type UnitVector } from '../utils/viewCull';
 
 /** A projected grid point: its screen position, or null when it is off the visible side of the sky. */
 type ScreenPoint = { x: number; y: number } | null;
@@ -58,46 +64,112 @@ const USABLE_POINT_CANVAS_SIZES = 20;
 export const COARSE_MESH_CELLS_PER_SIDE = 4;
 
 /**
+ * A standing picture whose side is at most this many pixels on screen is drawn with the coarse
+ * mesh, and one up to twice that with twice as many cells; a larger one with its full grid. A cell
+ * is then at most 32 pixels, across which the map's projection bends by far less than a pixel. A
+ * full mesh is 512 triangles, each a separate clip and draw on the canvas, and at a wide view
+ * dozens of pictures are on screen, each a few pixels across.
+ */
+export const COARSE_PICTURE_SIDE_PX = 128;
+
+/**
  * Picks how many grid cells to merge into one while the view is moving.
  *
  * The step must divide the cell count, so the coarse cells still end exactly on the picture's
- * far edge. It is the smallest divisor that leaves at most COARSE_MESH_CELLS_PER_SIDE cells.
+ * far edge. It is the smallest divisor that leaves at most the wanted number of cells.
  *
  * @param {number} cellsPerSide The picture's grid cells along one side.
+ * @param {number} [maximumCells] The most mesh cells wanted along a side.
  * @returns {number} The step, 1 when the grid is already coarse.
  */
-export function coarseMeshStride(cellsPerSide: number): number {
+export function coarseMeshStride(cellsPerSide: number, maximumCells: number = COARSE_MESH_CELLS_PER_SIDE): number {
   for (let stride = 1; stride < cellsPerSide; stride += 1) {
-    if (cellsPerSide % stride === 0 && cellsPerSide / stride <= COARSE_MESH_CELLS_PER_SIDE) return stride;
+    if (cellsPerSide % stride === 0 && cellsPerSide / stride <= maximumCells) return stride;
   }
   return Math.max(1, cellsPerSide);
 }
 
 /**
- * Projects every grid point of a picture.
+ * Picks how many grid cells to merge into one for a picture of a given size on screen.
+ *
+ * @param {number} cellsPerSide The picture's grid cells along one side.
+ * @param {number} sidePx The length of the picture's side on screen, in pixels.
+ * @param {boolean} viewInMotion Whether the view is being panned or zoomed.
+ * @returns {number} The step between the grid points to use.
+ */
+export function meshStride(cellsPerSide: number, sidePx: number, viewInMotion: boolean): number {
+  if (viewInMotion || sidePx <= COARSE_PICTURE_SIDE_PX) return coarseMeshStride(cellsPerSide);
+  if (sidePx <= 2 * COARSE_PICTURE_SIDE_PX) return coarseMeshStride(cellsPerSide, 2 * COARSE_MESH_CELLS_PER_SIDE);
+  return 1;
+}
+
+/** What is worked out once for a picture's grid: each point's direction and a circle around them. */
+export interface GridGeometry {
+  directions: UnitVector[];
+  cap: SkyCap;
+}
+
+/** The geometry of each grid seen so far; a new picture list brings new grids. */
+const gridGeometries = new WeakMap<StackSkyPicture['grid'], GridGeometry>();
+
+/**
+ * Gives where a picture's grid points are in the sky, working it out the first time only.
+ *
+ * @param {StackSkyPicture} picture The picture and its sky grid.
+ * @returns {GridGeometry} The directions of the points and the patch of sky they cover.
+ */
+export function gridGeometry(picture: StackSkyPicture): GridGeometry {
+  let geometry = gridGeometries.get(picture.grid);
+  if (!geometry) {
+    const directions = picture.grid.map(([ra, dec]) => unitVectorFromRaDec(ra, dec));
+    geometry = { directions, cap: capAround(directions[Math.floor(directions.length / 2)], directions) };
+    gridGeometries.set(picture.grid, geometry);
+  }
+  return geometry;
+}
+
+/** How projectGrid may save work. */
+export interface GridProjectionOptions {
+  /** Project only every stride-th point of every stride-th row, the ones a coarse mesh uses. */
+  stride?: number;
+  /** The map's projection of directions, which needs no trigonometry (see ProjectionContext). */
+  projectDirection?: ProjectionContext['projectDirection'];
+}
+
+/**
+ * Projects the grid points of a picture.
  *
  * @param {StackSkyPicture} picture The picture and its sky grid.
  * @param {ProjectionContext['projectCoords']} projectCoords The sky map's projection.
  * @param {number} [width] The canvas width, to judge how far out a point may be.
  * @param {number} [height] The canvas height.
+ * @param {GridProjectionOptions} [options] How to save work.
  * @returns {ScreenPoint[]} One screen point per grid point, in grid order; null for a point
- *   toward the back of the sky.
+ *   toward the back of the sky, and for one the stride leaves out.
  */
 export function projectGrid(
   picture: StackSkyPicture,
   projectCoords: ProjectionContext['projectCoords'],
   width: number = Infinity,
   height: number = Infinity,
+  { stride = 1, projectDirection }: GridProjectionOptions = {},
 ): ScreenPoint[] {
   const reach = USABLE_POINT_CANVAS_SIZES * Math.max(width, height);
-  return picture.grid.map(([ra, dec]) => {
-    const point = projectCoords(ra, dec);
-    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
+  const size = picture.grid_size;
+  const directions = projectDirection ? gridGeometry(picture).directions : null;
+  const screen: ScreenPoint[] = new Array(picture.grid.length).fill(null);
+  for (let index = 0; index < screen.length; index += 1) {
+    if (stride > 1 && (index % size % stride !== 0 || Math.floor(index / size) % stride !== 0)) continue;
+    const point = directions && projectDirection
+      ? projectDirection(directions[index])
+      : projectCoords(picture.grid[index][0], picture.grid[index][1]);
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
     // Off-screen points are kept (a triangle reaching past the edge needs them) unless they
     // are so far out that they lie toward the back of the sky.
-    if (!point.visible && (Math.abs(point.x) > reach || Math.abs(point.y) > reach)) return null;
-    return { x: point.x, y: point.y };
-  });
+    if (!point.visible && (Math.abs(point.x) > reach || Math.abs(point.y) > reach)) continue;
+    screen[index] = { x: point.x, y: point.y };
+  }
+  return screen;
 }
 
 /**
@@ -403,9 +475,16 @@ export class StackPictureOverlay implements PlanetariumOverlay {
     // default (low) quality just blends the nearest four and aliases point-like stars.
     context.imageSmoothingQuality = 'high';
     const pixelRatio = context.getTransform?.().a || 1;
+    const { width, height, fov, projectCoords, projectDirection, isSkyPatchOnScreen, viewInMotion } = projectionContext;
+    const scalePxPerDeg = pixelsPerDegree(width, height, fov);
     for (const picture of layer.pictures) {
-      const screen = projectGrid(picture, projectionContext.projectCoords, projectionContext.width, projectionContext.height);
-      if (!isGridInView(screen, projectionContext.width, projectionContext.height)) continue;
+      const { cap } = gridGeometry(picture);
+      if (isSkyPatchOnScreen && !isSkyPatchOnScreen(cap)) continue;
+      // The patch reaches from the middle to the corners, half a diagonal; a side is that times the root of 2.
+      const sidePx = ((cap.radius * 180) / Math.PI) * Math.SQRT2 * scalePxPerDeg;
+      const stride = meshStride(picture.grid_size - 1, sidePx, !!viewInMotion);
+      const screen = projectGrid(picture, projectCoords, width, height, { stride, projectDirection });
+      if (!isGridInView(screen, width, height)) continue;
       const center = picture.grid[Math.floor(picture.grid.length / 2)];
       const corner = picture.grid[0];
       // The picture's size on the sky, roughly, from its center to a corner and back.
@@ -417,7 +496,6 @@ export class StackPictureOverlay implements PlanetariumOverlay {
       const drawable = layer.getDrawable(picture, wantFull);
       if (!drawable) continue;
       const baseScale = drawableWidth(drawable) / picture.width;
-      const stride = projectionContext.viewInMotion ? coarseMeshStride(picture.grid_size - 1) : 1;
       const triangles = buildMesh(picture, screen, stride);
       // On-screen size of one drawable pixel, from the first triangle (the picture is drawn
       // at one scale; the zoom changes it, the slow sky motion does not change the copy).

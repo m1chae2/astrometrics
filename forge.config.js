@@ -71,6 +71,11 @@ export default {
       /^\/documentation($|\/)/,
       /^\/scripts($|\/)/,
       /^\/temp_ingest($|\/)/,
+      // Data and a stand-in program that only the CI picture check reads. The
+      // data is under its own licenses (THIRD_PARTY_NOTICES.md).
+      /^\/astrometricslib\/test\/notebook_run($|\/)/,
+      // The Lean proofs, which only GitHub and developers check.
+      /^\/astrometricslib\/test\/equations($|\/)/,
       /^\/submodules($|\/)/,
       // PyInstaller Optimization: Ignore venv and source
       /^\/\.venv($|\/)/,

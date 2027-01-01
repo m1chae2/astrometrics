@@ -50,13 +50,18 @@ COMMAND_TOOL_CLASSES = frozenset({"actuate", "safe-stop"})
 included because the stops (`mount.stop`, `guiding.stop`) are commands the
 user wants refused in monitor mode (decision of 2026-10-24, issue #95)."""
 
-ALLOWED_IN_MONITOR_MODE = frozenset({"observatory_equipment_connect"})
+ALLOWED_IN_MONITOR_MODE = frozenset({
+    "observatory_equipment_connect_after_start",
+})
 """Commands that are not refused in monitor mode.
 
 The app sends nothing at all in monitor mode, not even a device setting or a
 stop (owner's decision of 2026-12-22, issue #185, which replaced the one of
-2026-10-24). Connect is not refused, but it only opens the connection to
-listen and switches no device on (see `test_indi_reads_send_nothing.py`).
+2026-10-24). Connecting the drivers only opens the connection to listen and
+switches no device on (see `test_indi_reads_send_nothing.py`).
+Connecting after a start is not refused either, because it then only returns:
+it is asked every few seconds, and monitor mode is not an error
+(`observation/execution/test/test_ekos_auto_connect.py`).
 """
 
 ALLOWED_RPC_IN_MONITOR_MODE: frozenset[str] = frozenset()
@@ -75,7 +80,6 @@ this list is empty. The test
 
 PRIVATE_REFUSED_COMMANDS = (
     "observatory_guiding_pulse",
-    "observatory_guiding_run_exposure_test",
     "observatory_mount_sync",
 )
 """Commands that are private methods now (issue #134), so no tool offers
@@ -94,12 +98,13 @@ COMMAND_DRIVER_METHODS = frozenset({
     "pulse_guide",
     "expose",
     "abort_exposure",
+    "set_temperature",
+    "set_ramp_slope",
+    "set_cooler",
     "move_relative",
     "set_position",
     "open",
     "close",
-    "set_switch_state",
-    "set_variable_value",
 })
 """Driver methods that move something or take a picture. Reads such as
 `get_status` and `get_position` are not on the list."""
@@ -113,7 +118,6 @@ SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
     },
     "observatory_guiding_capture": {"exposure_s": 1.0},
     "observatory_guiding_pulse": {"direction": "north", "duration_ms": 100.0},
-    "observatory_guiding_run_exposure_test": {},
     "observatory_guiding_start": {},
     "observatory_guiding_stop": {},
     "observatory_imaging_capture": {"exposure_s": 1.0},
@@ -121,6 +125,7 @@ SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
     "observatory_imaging_refocus": {},
     "observatory_imaging_set_filter": {"filter": "L"},
     "observatory_imaging_stop": {},
+    "observatory_imaging_warm_camera": {},
     "observatory_mount_stop": {},
     "observatory_mount_move": {"direction": "north"},
     "observatory_mount_park": {},
@@ -135,6 +140,9 @@ SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
         "plan": ObservationSchedule(id="night", night="2026-12-22", configuration_id="", status="planned")
     },
     "observatory_stop": {},
+    "observatory_take_darks": {
+        "plan": ObservationSchedule(id="night", night="2026-12-22", configuration_id="", status="planned")
+    },
 }
 """Sample arguments for each command a test calls."""
 
@@ -211,7 +219,8 @@ def resolve_tool(wayfinder: Any, tool_name: str) -> Any:
     KeyError
         If the name matches no child of `observatory`.
     """
-    if tool_name in ("observatory_start", "observatory_pause", "observatory_skip", "observatory_stop"):
+    on_the_root = ("start", "pause", "skip", "stop", "take_darks")
+    if tool_name.removeprefix("observatory_") in on_the_root:
         return getattr(wayfinder.observatory, tool_name.removeprefix("observatory_"))
     for child in CHILD_PREFIXES:
         prefix = f"observatory_{child}_"
@@ -326,7 +335,6 @@ class RecordingDrivers:
         self.indi_session.set_property.return_value = True
         self.indi_session.status = {}
         self.indi_session.get_device_names.return_value = []
-        self.indi_session.get_polar_alignment_status.return_value = {"status": "idle"}
         self.indi_session.get_weather_readings.return_value = {}
         self._previous = {name: getattr(context, name) for name in self.REPLACED_ATTRIBUTES}
         self.context._mount_driver = self.drivers["mount"]
@@ -362,27 +370,6 @@ class RecordingDrivers:
         """Put the real drivers back on a context other tests share."""
         for name, value in self._previous.items():
             setattr(self.context, name, value)
-
-    def make_guide_exposure_test_reachable(self, monkeypatch: Any) -> None:
-        """Let `run_exposure_test` get past its set-up checks.
-
-        The test first checks that the telescope computer answers and that
-        a guide camera with guide optics is configured. A test machine has
-        neither, so those checks are answered here. The command guard
-        under test comes after them.
-
-        Parameters
-        ----------
-        monkeypatch : `pytest.MonkeyPatch`
-            Undoes the changes after the test.
-        """
-        from types import SimpleNamespace
-
-        from wayfindinglib.observatory.control import remote_transfer_tasks
-
-        monkeypatch.setattr(remote_transfer_tasks, "check_remote_connection", lambda context: True)
-        monkeypatch.setattr(self.context, "active_guide_camera", lambda: SimpleNamespace(name="Guider"))
-        monkeypatch.setattr(self.context, "guider_plate_scale_arcsec_per_px", lambda: 1.0)
 
     def commands_sent(self) -> list[str]:
         """List the commands and device settings that were sent.

@@ -48,7 +48,12 @@ class MountControlStatus(BaseModel):
     temperature: str = Field(default="-", description="Ambient temperature the equipment reports, or a dash.")
     humidity: str = Field(default="-", description="Ambient humidity the equipment reports, or a dash.")
     tracking_status: str = Field(
-        alias="trackingStatus", description='Such as "Tracking", "Slewing", "Idle" or "Parked".'
+        alias="trackingStatus",
+        description=(
+            'Such as "Tracking", "Slewing", "Idle", "Parking", "Parked" or "Parked elsewhere": the mount '
+            "says it is parked, but its motors stand away from the park position. A mount whose position "
+            'cannot be checked (no motor step counts) reads "Parked" when it says so.'
+        ),
     )
     connection_status: str = Field(default="Disconnected", alias="connectionStatus")
     target_name: str | None = Field(
@@ -57,7 +62,6 @@ class MountControlStatus(BaseModel):
     pier_side: str | None = Field(
         default=None, alias="pierSide", description="``EAST`` or ``WEST``, or `None` if not reported."
     )
-    parked: bool | None = Field(default=None, description="Whether the mount is parked.")
     track_mode: str | None = Field(
         default=None, alias="trackMode", description="The tracking rate, such as ``SIDEREAL``."
     )
@@ -171,6 +175,11 @@ class RemoteStatus(BaseModel):
 
     reachable: bool = Field(description="Whether the computer answers.")
     reason: str = Field(default="", description="Why it cannot be reached. Empty when it can.")
+    clock_difference_s: float | None = Field(
+        default=None,
+        description="The telescope computer's clock minus this computer's, in seconds. `None` when it "
+        "cannot be read. That computer says its time to the whole second.",
+    )
 
 
 class ObservatoryStatus(BaseModel):

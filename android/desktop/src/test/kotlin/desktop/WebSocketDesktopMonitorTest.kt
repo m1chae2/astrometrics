@@ -19,7 +19,7 @@ import mockwebserver3.RecordedRequest
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import org.astrometrics.remote.desktop.wire.JobSummary
+import org.astrometrics.remote.desktop.wire.AppJob
 import org.astrometrics.remote.desktop.wire.SystemAlert
 import org.astrometrics.remote.mount.CommandsOffKind
 import org.astrometrics.remote.mount.Direction
@@ -38,11 +38,11 @@ private const val PATIENCE_MILLIS = 5_000L
 private const val REPEAT_MILLIS = 40L
 
 /** A report of the desktop as it pushes it, which is always whole. */
-private fun report(processing: List<JobSummary> = emptyList(), alerts: List<SystemAlert>? = null, session: String = "null") =
+private fun report(processing: List<AppJob> = emptyList(), alerts: List<SystemAlert>? = null, session: String = "null") =
     """{"type":"UI_EVENT","action":"system_state_update",
     "payload":${changed(json(systemState(processing, alerts)), """{"session":$session}""")}}"""
 
-private fun jobEnded(job: JobSummary) = """{"type":"UI_EVENT","action":"job:ended","payload":${json(job)}}"""
+private fun jobEnded(job: AppJob) = """{"type":"UI_EVENT","action":"job:ended","payload":${json(job)}}"""
 
 private val MAY_COMMAND = json(safety("MOUNT_CONTROL", "CAPTURE_ORCHESTRATION", "PLATE_SOLVE_ALIGNMENT"))
 
@@ -412,6 +412,8 @@ class WebSocketDesktopMonitorTest {
         assertNull(nextCall(200))
         send(jobEnded(job("stacking", "completed")))
         assertEquals("""images:list_pictures {"target_id":"M 1"}""", nextCall())
+        // The same work has succeeded, so its failure is gone.
+        assertNull(link.processing.state.await { it?.problem == null }?.problem)
     }
 
     /** A job that failed while the link was down is asked about once, as that is not said again. */

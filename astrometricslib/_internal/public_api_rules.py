@@ -53,7 +53,7 @@ VERBS = frozenset({
 ``find_stars`` is allowed as a whole name, not ``find`` as a verb."""
 
 VERB_FORMS = re.compile(
-    r"(get|plot|record|measure|predict|map|render|set|query|create|update|check|download|move)_[a-z0-9_]+"
+    r"(get|plot|record|measure|predict|map|render|set|query|create|update|check|download|move|warm)_[a-z0-9_]+"
 )
 """The verb forms that take a noun, a field or a setting after the verb."""
 

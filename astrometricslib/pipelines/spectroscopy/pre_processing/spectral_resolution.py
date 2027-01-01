@@ -27,6 +27,20 @@ same as the width across it. Multiplied by how many Angstroms one pixel
 covers, that gives the resolution element for this spectrum, on this night,
 with this focus. When no trail width is available, a fixed fallback is used.
 
+That assumption does not hold on this equipment. The grating sits in a
+converging beam, so the best focus across the trail and along it differ
+(astigmatism). Measured on 2026-12-30 on gam Cas, a Be star with a bright
+H-alpha emission line: with the camera at the star focus the trail was 27 A
+wide and the line 64 A, and at the focus for spectra the trail was 59 A wide
+and the line 46 A. A focus sweep on the same star (2026-12-29) agrees: 40
+focuser steps below the star focus the trail was 4.9 px wide against 3.5 and
+the line 38 A against 41. So a wider trail can come with a sharper spectrum,
+and the number here is only a rough estimate of the blur along the
+dispersion. A fixed 45 A for every spectrum was tried on 1826 stored spectra
+(2026-12-30) and gave no better types (220 right against 223, 98 untyped
+against 90), so the trail width is still used. Only emission lines measure
+the blur along the dispersion, and few stars have them.
+
 The scalar is one typical number for the whole spectrum. The blur is not
 quite the same everywhere along Vega's trail: the blue half gives 41 A, the
 middle 38 A and the red half 52 A. `ResolutionProfile` keeps that variation:

@@ -1,7 +1,8 @@
 """Purpose: Test `TargetCatalog.resolve` and the stacks kept by configuration.
 
 Description: `resolve` looks a name up in the library's targets, then its
-stars, then SIMBAD, and says which one knew it. A stack records the
+stars, then the catalogs on the disk, then SIMBAD, and says which one knew
+it. A stack records the
 observatory configuration its frames share.
 """
 
@@ -19,7 +20,7 @@ from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.observatory_configuration import Camera, ObservatoryConfiguration, Telescope
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import FrameCapture, FrameRecord, Target
-from astrometricslib.pipelines.shared import target_records
+from astrometricslib.pipelines.shared import name_resolution, target_records
 from astrometricslib.pipelines.stacking import stage as stacking_stage
 
 
@@ -88,10 +89,27 @@ def test_a_library_star_comes_next(monkeypatch: pytest.MonkeyPatch) -> None:
     assert (found.ra_deg, found.dec_deg) == pytest.approx((279.23, 38.78))
 
 
+def test_a_catalog_on_the_disk_answers_before_simbad(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A name the disk knows needs no SIMBAD, which may be out of reach."""
+    simbad = _Simbad()
+    catalog = _catalog([], [], simbad)
+    monkeypatch.setattr(target_records, "list_targets", lambda api: [])
+    monkeypatch.setattr(
+        name_resolution, "_offline_object", lambda name: SimpleNamespace(ra_deg=89.88, dec_deg=44.95)
+    )
+
+    found = catalog.resolve("Menkalinan")
+
+    assert found is not None and found.source == "catalog" and found.name == "Menkalinan"
+    assert (found.ra_deg, found.dec_deg) == pytest.approx((89.88, 44.95))
+    assert simbad.calls == []
+
+
 def test_simbad_answers_last_and_an_unknown_name_gives_none(monkeypatch: pytest.MonkeyPatch) -> None:
     """SIMBAD answers a name the library lacks; an unknown name gives None."""
     catalog = _catalog([], [], _Simbad())
     monkeypatch.setattr(target_records, "list_targets", lambda api: [])
+    monkeypatch.setattr(name_resolution, "_offline_object", lambda name: None)
 
     found = catalog.resolve("M 57")
 

@@ -17,7 +17,7 @@ from astropy.table import Table
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.astrometry import runner
-from astrometricslib.pipelines.shared import target_position
+from astrometricslib.pipelines.shared import name_resolution, target_position
 from astrometricslib.pipelines.shared.target_position import (
     FILL_CATALOG,
     FILL_FRAME_CENTER,
@@ -365,3 +365,57 @@ def test_format_position_writes_text_without_a_numpy_warning() -> None:
         warnings.simplefilter("error", RuntimeWarning)
         written = format_position(SkyCoord(250.42 * units.deg, 36.46 * units.deg))
     assert written == ("16 41 40.80", "+36 27 36.00")
+
+
+def _on_disk(monkeypatch: pytest.MonkeyPatch, places: dict[str, tuple[float, float]]) -> None:
+    """Make the catalogs on the disk hold these names at these places."""
+
+    def offline(name: str) -> Any:
+        """Give the object of a held name, else `None`.
+
+        Returns
+        -------
+        found : `types.SimpleNamespace` or `None`
+            With ``ra_deg`` and ``dec_deg``.
+        """
+        if name not in places:
+            return None
+        return SimpleNamespace(ra_deg=places[name][0], dec_deg=places[name][1])
+
+    monkeypatch.setattr(name_resolution, "_offline_object", offline)
+
+
+def test_the_catalogs_on_the_disk_give_the_position_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    """SIMBAD is asked once, only for the type the disk does not hold."""
+    _on_disk(monkeypatch, {"M 57": (RING_RA_DEG, RING_DEC_DEG)})
+    simbad = FakeSimbad({"M 57": (RING_RA_DEG, RING_DEC_DEG)}, object_type="PN")
+    target = Target(id="M 57")
+
+    assert fill_target_position(target, simbad, OFFSET_FRAME_CENTER) == FILL_CATALOG
+
+    assert not target.sky_unverified
+    assert catalog_object_type(target) == "PN"
+    assert simbad.asked == ["M 57"]
+
+
+def test_a_position_on_the_disk_needs_no_simbad(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With SIMBAD down the disk still sets the position, after one try."""
+    _on_disk(monkeypatch, {"M 57": (RING_RA_DEG, RING_DEC_DEG)})
+    simbad = FakeSimbad({}, fail=True)
+    target = Target(id="M 57")
+
+    assert fill_target_position(target, simbad, OFFSET_FRAME_CENTER) == FILL_CATALOG
+
+    assert not target.sky_unverified
+    assert simbad.asked == ["M 57"]
+
+
+def test_names_that_disagree_on_the_disk_are_not_asked_online(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The disagreement is the answer: the frame center stands in."""
+    _on_disk(monkeypatch, {"M 57": (RING_RA_DEG, RING_DEC_DEG), "Bubble Nebula": (350.2, 61.2)})
+    simbad = FakeSimbad({})
+    target = Target(id="M 57", name="Bubble Nebula")
+
+    assert fill_target_position(target, simbad, OFFSET_FRAME_CENTER) == FILL_FRAME_CENTER
+
+    assert simbad.asked == []

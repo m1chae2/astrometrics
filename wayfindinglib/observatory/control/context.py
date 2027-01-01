@@ -31,6 +31,7 @@ from wayfindinglib.data_access.delegation_policy_reader import get_delegation_po
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.session.correction_config import CorrectionConfig
+from wayfindinglib.observatory.control.camera_warm_up import CameraWarmUp
 from wayfindinglib.observatory.control.capture_runs import CaptureRuns
 from wayfindinglib.observatory.control.external_alignment import ExternalRecorder, store_external_records
 from wayfindinglib.observatory.control.live_guiding import LiveGuidingMonitor
@@ -52,7 +53,6 @@ if TYPE_CHECKING:
     from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver
     from wayfindinglib.drivers.interfaces.mount_driver import MountDriver
     from wayfindinglib.drivers.interfaces.remote_transfer_driver import RemoteTransferDriver
-    from wayfindinglib.drivers.interfaces.switch_driver import SwitchDriver
     from wayfindinglib.drivers.interfaces.weather_driver import WeatherDriver
     from wayfindinglib.drivers.phd2.phd2_client import PHD2Client
     from wayfindinglib.drivers.ssh_port_forward import SshPortForward
@@ -164,6 +164,8 @@ class ControlContext:
         self.safety_monitor = SafetyMonitor()
         self.live_guiding = LiveGuidingMonitor()
         self.capture_runs = CaptureRuns()
+        self.camera_warm_up = CameraWarmUp()
+        """The warm-up of the camera this app has going, if any."""
         self.night_session = SessionMemory()
         logs = getattr(config, "get_logs_db_path", None)
         if logs is not None:
@@ -197,7 +199,6 @@ class ControlContext:
         self._camera_driver: CameraDriver | None = None
         self._guide_camera_driver: CameraDriver | None = None
         self._enclosure_driver: EnclosureDriver | None = None
-        self._switch_driver: SwitchDriver | None = None
         self._weather_driver: WeatherDriver | None = None
         self._remote_transfer_driver: RemoteTransferDriver | None = None
         # The (driver name, host, pictures path) the cached remote transfer
@@ -507,26 +508,6 @@ class ControlContext:
         self._enclosure_driver = enclosure_driver
 
     @property
-    def switch_driver(self) -> SwitchDriver:
-        """The power switch driver. Always INDI today.
-
-        Returns
-        -------
-        switch_driver : `SwitchDriver`
-            The active power switch driver.
-        """
-        if self._switch_driver is None:
-            from wayfindinglib.drivers.interfaces.registry import build_switch_driver_registry
-
-            self._switch_driver = self._build_protocol_driver(build_switch_driver_registry(), "indi")
-        return self._switch_driver
-
-    @switch_driver.setter
-    def switch_driver(self, switch_driver: SwitchDriver) -> None:
-        """Set the power switch driver."""
-        self._switch_driver = switch_driver
-
-    @property
     def weather_driver(self) -> WeatherDriver:
         """The weather sensor driver. Always INDI today.
 
@@ -787,6 +768,8 @@ class ControlContext:
         run of a schedule. Safe to call more than once.
         """
         self.capture_runs.request_stop()
+        # The driver's ramp goes on by itself; only the following of it ends.
+        self.camera_warm_up.close()
         self.external_recorder.close()
         with self._guiding_driver_lock:
             guiding_driver = self._guiding_driver
@@ -1007,57 +990,6 @@ class ControlContext:
         from wayfindinglib.observatory.control import hardware_operations
 
         return hardware_operations.observer_location(self)
-
-    def observer_latitude_deg(self) -> float:
-        """Return the observer latitude.
-
-        Returns
-        -------
-        latitude_deg : `float`
-            Latitude in degrees.
-
-        Notes
-        -----
-        Raises `ConfigurationError` if neither the mount nor the
-        configuration gives a site.
-        """
-        return self._required_location()["latitude"]
-
-    def observer_longitude_deg(self) -> float:
-        """Return the observer longitude.
-
-        Returns
-        -------
-        longitude_deg : `float`
-            Longitude in degrees, east positive.
-
-        Notes
-        -----
-        Raises `ConfigurationError` if neither the mount nor the
-        configuration gives a site.
-        """
-        return self._required_location()["longitude"]
-
-    def _required_location(self) -> dict[str, float]:
-        """Return the observer location, or refuse when there is none.
-
-        Returns
-        -------
-        location : `dict` [`str`, `float`]
-            As `observer_location` gives it.
-
-        Raises
-        ------
-        ConfigurationError
-            If neither the mount nor the configuration gives a site.
-        """
-        location = self.observer_location()
-        if not location:
-            from astrometricslib.exceptions import ConfigurationError
-            from wayfindinglib.data_access.site_profile_reader import SITE_NOT_SET
-
-            raise ConfigurationError(SITE_NOT_SET)
-        return location
 
     def ekos_log_directory(self) -> str:
         """Return the local folder that holds downloaded Ekos logs.

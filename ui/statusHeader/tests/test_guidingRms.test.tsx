@@ -92,4 +92,29 @@ describe('StatusHeader guiding RMS', () => {
     expect(screen.getByText('Not connected')).toBeTruthy();
     expect(screen.queryByText('Unknown')).toBeNull();
   });
+
+  /** While the devices are connected after a switch-on, the backend's words stand there. */
+  it('shows the words of the backend in place of Not connected', () => {
+    vi.mocked(useStatusData).mockReturnValueOnce({
+      telemetry: { altitude: '-', azimuth: '-', temperature: '-', humidity: '-', ra: '-', dec: '-' },
+      connected: true,
+      trackingStatus: 'Unknown',
+      telescopeConnection: false,
+      selectedMode: 'Image Viewer',
+      chooseMode: vi.fn(),
+    });
+    setGuiding({ connection_note: 'Connecting' });
+    render(<StatusHeader />);
+    expect(screen.getByText('Connecting')).toBeTruthy();
+    expect(screen.queryByText('Not connected')).toBeNull();
+  });
+
+  /** A guider that did not connect says so where the error would be. */
+  it('shows the words about the guider in place of the dash', () => {
+    setGuiding({ guiding_note: 'PHD2 not connected' });
+    render(<StatusHeader />);
+    const value = screen.getByTestId('guiding-rms-value');
+    expect(value.textContent).toBe('PHD2 not connected');
+    expect((value.parentElement as HTMLElement).getAttribute('aria-label')).toBe('Guiding RMS PHD2 not connected');
+  });
 });

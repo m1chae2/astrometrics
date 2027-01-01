@@ -25,6 +25,9 @@ from wayfindinglib.api.test.capture_night_helpers import (
     record_good_history,
 )
 from wayfindinglib.api.test.guiding_night_helpers import FIRST_NIGHT, record_guiding_night
+from wayfindinglib.drivers.control_record_store import POLAR_FROM_EKOS_ASSISTANT
+from wayfindinglib.models.equipment_and_site.equipment_limits import EquipmentLimits
+from wayfindinglib.models.equipment_and_site.performance_envelope import PerformanceEnvelope
 from wayfindinglib.models.session.ekos_session import EkosAutofocusRun, EkosSessionContext
 from wayfindinglib.models.session.equipment_performance import NightPerformance, ObservationPerformance
 from wayfindinglib.observatory.performance.nights import night_analysis, performance_records
@@ -99,6 +102,7 @@ def test_a_night_joins_guiding_solves_and_captures(observatory: Observatory, lib
         "timestamp": FIRST_NIGHT,
         "status": "aligned",
         "total_error_arcsec": 90.0,
+        "source": POLAR_FROM_EKOS_ASSISTANT,
     })
 
     result = observatory.performance.get(night)
@@ -113,7 +117,6 @@ def test_a_night_joins_guiding_solves_and_captures(observatory: Observatory, lib
     # 30 frames of 30 s, one a minute: 29 pauses of 30 s.
     assert result.time_lost_s == pytest.approx(29 * 30.0)
     assert result.target_ids == ["Target"]
-    assert result.pointing_model is None
     (run,) = result.guiding_runs
     assert run.guiding_rms_arcsec == analysis.performance.runs[0].rms_per_axis_arcsec
     assert (run.dec_rate_arcsec_per_s, run.written_by_ekos) == (7.5, True)
@@ -240,6 +243,23 @@ def test_a_finished_night_is_worked_out_again_only_when_its_data_change(
     assert built_by(lambda: record_guiding_night(observatory, 1, sigma=2.0)) == [*old, tonight]
 
 
+def test_limits_stored_with_a_tracking_risk_map_still_load() -> None:
+    """A record written while the limits held a risk map loads without it."""
+    old_map = {"ha_deg": [-180.0, 180.0], "dec_deg": [-90.0, 90.0], "scores": [[0.1, 0.2], [0.3, 0.4]]}
+
+    limits = EquipmentLimits.model_validate({"trailing_arcsec": 1.5, "tracking_risk": old_map})
+    envelope = PerformanceEnvelope.model_validate({
+        "equipmentFingerprint": "telescope=a",
+        "blurToleranceFraction": 0.1,
+        "trackingRisk": old_map,
+    })
+
+    assert limits.trailing_arcsec == pytest.approx(1.5)
+    assert "tracking_risk" not in limits.model_dump()
+    assert envelope.equipment_fingerprint == "telescope=a"
+    assert "tracking_risk" not in envelope.model_dump()
+
+
 def test_the_limits_are_those_of_the_envelope(observatory: Observatory, library: Library) -> None:
     """Each limit has the envelope's value, and a note says what it means."""
     record_good_history(observatory, library)
@@ -253,7 +273,6 @@ def test_the_limits_are_those_of_the_envelope(observatory: Observatory, library:
     assert limits.trailing_arcsec == envelope.value("trailing_limit")
     assert limits.guide_excursion_arcsec == envelope.value("guide_excursion_limit")
     assert limits.guiding_lost_fraction == envelope.value("guide_lost_fraction_high_limit")
-    assert limits.tracking_risk == envelope.tracking_risk
     # No night shows one yet, so it is worked out from the equipment.
     assert set(limits.refocus_interval_c) == {"None"}
     assert [note.split(":")[0] for note in limits.notes[:5]] == [
@@ -421,3 +440,17 @@ def test_a_measured_refocus_amount_needs_three_nights(
 
     assert limits == {"Luminance": pytest.approx(0.7 if expected == "measured" else 1.6)}
     assert ("2 nights so far" in notes[0]) == (expected == "optics")
+
+
+def test_a_night_written_with_a_pointing_model_is_still_read() -> None:
+    """A night a script saved from an older version loads without it."""
+    saved = (
+        '{"night": "2026-09-24", "pointing_error_arcsec": 60.0, "alignments": [], '
+        '"pointing_model": {"sample_count": 12, "raw_rms_arcsec": 41.2, "residual_rms_arcsec": 2.1, '
+        '"me_arcsec": 60.0, "confidence": "high"}, "health": null}'
+    )
+
+    night = NightPerformance.model_validate_json(saved)
+
+    assert (night.night, night.pointing_error_arcsec) == ("2026-09-24", 60.0)
+    assert "pointing_model" not in night.model_dump()

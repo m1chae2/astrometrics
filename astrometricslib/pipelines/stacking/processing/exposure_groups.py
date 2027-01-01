@@ -45,7 +45,7 @@ The fix here has three parts:
 The work is spread over five modules in this folder:
 
 - `exposure_groups` (this file): sorting frames into groups, by exposure
-  length and by night.
+  length and by night, and naming the groups of a stack.
 - `group_gains`: the brightness scale of each group, measured on
   mid-range pixels, and the saturation mask.
 - `group_star_gains`: the same scale measured on isolated stars.
@@ -653,6 +653,103 @@ def split_groups_by_night(
             members = sorted(large[night], key=lambda frame: position[id(frame)])
             result.append(ExposureGroup(group.exposure_s, members, night.isoformat(), group.gain))
     return result
+
+
+@dataclass(frozen=True)
+class ExposureGroupName:
+    """What one group of a stack is called, in file names and in log lines.
+
+    Attributes
+    ----------
+    file_tag : `str`
+        What the group's files add to the combined stack's name, such as
+        ``exp300s_offset10``. No two groups of one stack share it.
+    label : `str`
+        The group's length for a log line, such as ``300 s (offset 10)``.
+    """
+
+    file_tag: str
+    label: str
+
+
+def _places_of_repeated_values(values: list[str]) -> list[list[int]]:
+    """Find the values that occur more than once.
+
+    Returns
+    -------
+    places : `list` [`list` [`int`]]
+        For each repeated value, the places in `values` that hold it.
+    """
+    places: dict[str, list[int]] = defaultdict(list)
+    for place, value in enumerate(values):
+        places[value].append(place)
+    return [found for found in places.values() if len(found) > 1]
+
+
+def name_exposure_groups(groups: list[ExposureGroup]) -> list[ExposureGroupName]:
+    """Name the groups of one stack so that no two share a name.
+
+    Each group's stack is a file, so two groups with one name would overwrite
+    each other (two 300 s groups of NGC 2403, taken at camera offsets 0 and
+    10). A group is named by its exposure length, then by its ISO when the
+    groups' ISOs differ, then by its night when it was split by night. Groups
+    that would still share a name add their camera offset, when their offsets
+    differ, and after that a counter. A name that no other group has gets
+    nothing added.
+
+    Parameters
+    ----------
+    groups : `list` [`ExposureGroup`]
+        The groups of one stack, in the order they are stacked.
+
+    Returns
+    -------
+    names : `list` [`ExposureGroupName`]
+        One name for each group, in the same order.
+    """
+    mixed_isos = len({group.gain for group in groups}) > 1
+    lengths = [f"{group.exposure_s:g}" for group in groups]
+    # What sets each group apart, as (text in the file name, words).
+    extras: list[list[tuple[str, str]]] = []
+    for group in groups:
+        extra = []
+        if mixed_isos and group.gain is not None:
+            extra.append((f"iso{group.gain:g}", f"ISO {group.gain:g}"))
+        if group.night is not None:
+            extra.append((group.night, group.night))
+        extras.append(extra)
+
+    def file_tags() -> list[str]:
+        """Give each group's file tag from what sets it apart so far.
+
+        Returns
+        -------
+        tags : `list` [`str`]
+            One tag for each group.
+        """
+        return [
+            "_".join([f"exp{length}s", *(in_name for in_name, _ in extra)]).replace(".", "p")
+            for length, extra in zip(lengths, extras, strict=True)
+        ]
+
+    for places in _places_of_repeated_values(file_tags()):
+        # The frames of each of several groups share one offset.
+        offsets = [_frame_offset(groups[place].frames[0]) for place in places]
+        if len(set(offsets)) > 1:
+            for place, offset in zip(places, offsets, strict=True):
+                extras[place].append((f"offset{offset}", f"offset {offset}"))
+    for places in _places_of_repeated_values(file_tags()):
+        for number, place in enumerate(places, start=1):
+            extras[place].append((f"{number}", f"number {number}"))
+
+    repeated_lengths = {lengths[places[0]] for places in _places_of_repeated_values(lengths)}
+    names = []
+    for length, extra, tag in zip(lengths, extras, file_tags(), strict=True):
+        label = f"{length} s"
+        if length in repeated_lengths and extra:
+            label += f" ({', '.join(words for _, words in extra)})"
+        names.append(ExposureGroupName(tag, label))
+    return names
 
 
 def exposure_group_iso(frames: list[Any]) -> float | None:

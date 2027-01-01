@@ -52,6 +52,10 @@ class PyIndiStub:
             """
             return True
 
+        def setBLOBMode(self, mode: int, device: str, property: str | None = None) -> None:
+            """Choose whether pictures are received (no-op stub)."""
+            pass
+
         def isServerConnected(self) -> bool:
             """Report that the stub server is never connected.
 
@@ -118,6 +122,8 @@ class PyIndiStub:
     IPS_OK = 1
     IPS_BUSY = 2
     IPS_ALERT = 3
+
+    INDI_BLOB = 4
 
 
 try:

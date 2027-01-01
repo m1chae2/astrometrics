@@ -772,10 +772,11 @@ def identify_session_stars(
         plate solver's fit residual and matched-star count when the map
         came from a fresh solve and the solver reported them.
     """
+    # The header first: the star search reads it to know a spectrum image.
+    star_identifier.use_image_header(getattr(reference_image, "header", None))
     data, unique_sources, sources_detected = _detect_and_limit_session_sources(
         reference_image, star_identifier, max_detections
     )
-    star_identifier.use_image_header(getattr(reference_image, "header", None))
 
     stellar_objects = star_identifier._build_stellar_objects_from_sources(unique_sources)
 

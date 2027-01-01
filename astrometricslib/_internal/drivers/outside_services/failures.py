@@ -5,7 +5,9 @@ ways: a refused connection, a timeout, an HTTP error with a status and maybe a
 ``Retry-After`` header, or only a text message. `classify_failure` reads any of
 them, through the chain of errors that caused it, and returns one `Failure`.
 The gateway decides from it whether to ask another host, wait and ask again, or
-pause the host.
+pause the host. Some replies would be the same however often the question was
+asked: a redirect loop, a failed TLS handshake, or a web page instead of a
+table. They are `FailureKind.UNUSABLE`.
 """
 
 import contextlib
@@ -14,12 +16,14 @@ import enum
 import http.client
 import re
 import socket
+import ssl
 import time
+import urllib.error
 from dataclasses import dataclass
 
-from pyvo.dal.exceptions import DALQueryError, DALServiceError
+from pyvo.dal.exceptions import DALFormatError, DALQueryError, DALServiceError
 from requests.exceptions import ConnectionError as RequestsConnectionError
-from requests.exceptions import HTTPError, Timeout
+from requests.exceptions import HTTPError, SSLError, Timeout, TooManyRedirects
 
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.offline import OfflineModeError
@@ -52,6 +56,21 @@ class ServicePausedError(ExternalServiceError):
     log_level = "WARNING"
 
 
+class ServiceSilencedError(ServicePausedError):
+    """The service failed earlier in this run, so nothing was sent.
+
+    Like a pause, it is a status, not a fault: callers use a stored answer or
+    carry on without one. A later run asks again.
+    """
+
+
+class NotATableError(ExternalServiceError):
+    """The server sent something other than the table asked for.
+
+    Usually a web page or an empty reply, from a service that is down.
+    """
+
+
 class ServiceBudgetSpentError(ServicePausedError):
     """The run used up the time it allows for the service, so nothing was sent.
 
@@ -72,6 +91,10 @@ class FailureKind(enum.Enum):
     ENDPOINT_MISSING = "endpoint missing"
     TIMEOUT = "timeout"
     CONNECTION = "connection"  # refused, reset, no route, name not found
+    # A redirect loop, a failed TLS handshake or a web page instead of a
+    # table: asking again gives the same, so the gateway pauses the host at
+    # once.
+    UNUSABLE = "unusable reply"
     OTHER = "other"  # the server answered and the answer was bad
 
 
@@ -179,11 +202,29 @@ def treat_missing_as_answer(failure: Failure) -> Failure:
     return failure
 
 
+def _never_succeeds_on_repetition(error: BaseException) -> bool:
+    """Say whether an error means the same question would fail the same way.
+
+    Returns
+    -------
+    unusable : `bool`
+        `True` for a redirect loop, a failed TLS handshake, or a reply that is
+        not the table asked for.
+    """
+    if isinstance(error, TooManyRedirects | SSLError | ssl.SSLError | NotATableError | DALFormatError):
+        return True
+    if isinstance(error, urllib.error.HTTPError):
+        # urllib gives a redirect loop as the last redirect's own status.
+        return 300 <= error.code < 400
+    return isinstance(error, urllib.error.URLError) and isinstance(error.reason, ssl.SSLError)
+
+
 def classify_failure(error: BaseException) -> Failure:
     """Work out what kind of trouble an error means.
 
     The error and its causes are read in turn, and the most specific finding
-    wins: an HTTP status first, then a timeout, then a refused connection.
+    wins: an HTTP status first, then a reply that no repeat can change, then a
+    timeout, then a refused connection.
 
     Parameters
     ----------
@@ -200,6 +241,7 @@ def classify_failure(error: BaseException) -> Failure:
     status: int | None = None
     retry_after: float | None = None
     kind: FailureKind | None = None
+    unusable = False
     while current is not None and id(current) not in seen:
         seen.add(id(current))
         response = getattr(current, "response", None)
@@ -209,6 +251,7 @@ def classify_failure(error: BaseException) -> Failure:
                 status = code
                 headers = getattr(response, "headers", None) or {}
                 retry_after = parse_retry_after(headers.get("Retry-After"))
+        unusable = unusable or _never_succeeds_on_repetition(current)
         if isinstance(current, DALQueryError) and "too busy" in str(current).lower():
             kind = kind or FailureKind.BUSY
         if isinstance(current, ServiceTimeoutError | Timeout | TimeoutError):
@@ -231,4 +274,6 @@ def classify_failure(error: BaseException) -> Failure:
                 status = int(match.group(1))
         current = current.__cause__ or current.__context__
     from_status = _kind_for_status(status) if status is not None else None
+    if unusable:
+        kind = FailureKind.UNUSABLE
     return Failure(from_status or kind or FailureKind.OTHER, status, retry_after)

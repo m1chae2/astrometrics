@@ -1,13 +1,14 @@
-"""Purpose: Tests for the order of Gaia services and the shallower retries.
+"""Purpose: Tests for the order of Gaia services, with one try of each.
 
 Description: On 2026-10-10 the ESA Gaia archive timed out on the pipeline's
 G < 18 query for M 13 while VizieR returned the same stars in 10 s, and every
-remote lookup of 22 of 23 targets had failed. Each Gaia sky tile is now asked
-of the ESA archive first, VizieR second, and VizieR again at brighter limits
-(`gaia_tile_queries.make_gaia_tile_fetcher`). These tests check that order,
-that the depth actually fetched is the one reported, how a run counts
-failures and notes a gateway pause, and that VizieR's columns are mapped to
-the archive's. They use fake services, so no network is needed.
+remote lookup of 22 of 23 targets had failed. Each Gaia sky tile is asked of
+the ESA archive first and VizieR second
+(`gaia_tile_queries.make_gaia_tile_fetcher`), once each and at one depth; a
+service that fails is not asked again in the run. These tests check that
+order, how a run counts failures and notes a silent service, and that
+VizieR's columns are mapped to the archive's. They use fake services, so no
+network is needed.
 """
 
 import sys
@@ -19,13 +20,18 @@ import numpy as np
 import pytest
 from astropy.table import Table
 
-from astrometricslib._internal.drivers import gaia_cone_driver
+from astrometricslib._internal.drivers import gaia_cone_driver, outside_services
 from astrometricslib._internal.drivers.gaia_cone_driver import (
     query_gaia_cone_vizier as real_query_gaia_cone_vizier,
 )
+from astrometricslib._internal.drivers.gaia_cone_driver import (
+    query_gaia_tile_esa as real_query_gaia_tile_esa,
+)
 from astrometricslib._internal.drivers.outside_services import ServicePausedError
+from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.errors import ExternalServiceError
-from astrometricslib.pipelines.astrometry.processing import gaia_tile_queries
+from astrometricslib.foundation.service_run import service_run, silent_services
+from astrometricslib.pipelines.astrometry.processing import gaia_field_stars, gaia_tile_queries
 
 CENTRE_RA_DEG = 250.445
 CENTRE_DEC_DEG = 36.157
@@ -164,27 +170,12 @@ def test_vizier_answers_when_the_archive_fails_and_no_failure_counts(services: d
     assert not statistics["circuit_breaker_tripped"]
 
 
-def test_a_failure_at_full_depth_asks_for_the_brighter_limit(services: dict[str, Any]) -> None:
-    """After ESA and VizieR fail at G < 18, VizieR is asked again at G < 17.
-
-    The gateway pauses a host that keeps failing, so the repeat costs no wait
-    once that happens.
-    """
-    services["answers"]["vizier", 17.0] = _stars()
-
-    table = _fetch()
-
-    assert table is not None
-    assert services["calls"] == [("esa", 18.0), ("vizier", 18.0), ("vizier", 17.0)]
-    assert table.complete_to_g == pytest.approx(17.0)
-
-
 def test_every_failure_gives_none_and_counts_once(services: dict[str, Any]) -> None:
     """When every attempt fails, the answer is None and one failure counts."""
     table = _fetch()
 
     assert table is None
-    assert services["calls"] == [("esa", 18.0), ("vizier", 18.0), ("vizier", 17.0), ("vizier", 16.0)]
+    assert services["calls"] == [("esa", 18.0), ("vizier", 18.0)]
     statistics = gaia_tile_queries.get_gaia_query_statistics()
     assert statistics["attempted"] == 1
     assert statistics["failed"] == 1
@@ -203,7 +194,7 @@ def test_a_gateway_pause_is_noted_for_the_run(services: dict[str, Any]) -> None:
     assert statistics["failed"] == 1
     fetch, reason = gaia_tile_queries.make_gaia_tile_fetcher()
     assert fetch is None
-    assert "paused" in reason
+    assert "not asked again" in reason
 
 
 def test_an_ordinary_failure_does_not_set_the_pause_flag(services: dict[str, Any]) -> None:
@@ -263,3 +254,95 @@ def test_vizier_columns_are_mapped_to_the_archive_names(monkeypatch: pytest.Monk
     assert table["phot_g_mean_mag"][0] == pytest.approx(9.5)
     assert np.isnan(table["pmra"][0])
     assert table["pmdec"][0] == pytest.approx(-27.855)
+
+
+def test_once_both_services_failed_the_rest_are_not_asked(services: dict[str, Any]) -> None:
+    """With both silent in the run, further tiles fail with no request."""
+    fetch, _ = gaia_tile_queries.make_gaia_tile_fetcher()
+    assert fetch is not None
+
+    with service_run():
+        silent = silent_services()
+        assert silent is not None
+        silent.update({outside_services.ESA_GAIA.name, outside_services.VIZIER.name})
+        for _ in range(20):
+            with pytest.raises(ExternalServiceError, match="Not asked"):
+                fetch(7, TILE, 0.0, 18.0)
+
+    assert services["calls"] == []
+    statistics = gaia_tile_queries.get_gaia_query_statistics()
+    assert statistics["failed"] == 20
+    assert statistics["circuit_breaker_tripped"]
+
+
+def test_one_silent_service_leaves_the_other_to_be_asked(services: dict[str, Any]) -> None:
+    """The archive being silent does not stop VizieR."""
+    services["answers"]["vizier", 18.0] = _stars()
+    with service_run():
+        silent = silent_services()
+        assert silent is not None
+        silent.add(outside_services.ESA_GAIA.name)
+        assert _fetch() is not None
+
+    assert ("vizier", 18.0) in services["calls"]
+
+
+class _Unreachable:
+    """A VizieR client and Gaia archive that record a request and fail."""
+
+    def __init__(self, sent: list[str]) -> None:
+        """Keep the list the requests are added to."""
+        self.sent = sent
+
+    def vizier(self, **_options: object) -> SimpleNamespace:
+        """Build a VizieR client whose questions fail.
+
+        Returns
+        -------
+        client : `types.SimpleNamespace`
+            With ``query_region``.
+        """
+        return SimpleNamespace(query_region=lambda *_a, **_k: self._fail("VizieR"))
+
+    def launch_job(self, _query: str, **_keywords: object) -> None:
+        """Fail an archive query."""
+        self._fail("ESA")
+
+    def _fail(self, name: str) -> None:
+        """Record the request and fail as a dropped connection does.
+
+        Raises
+        ------
+        ConnectionError
+            Always.
+        """
+        self.sent.append(name)
+        raise ConnectionError(f"{name} is down")
+
+
+def test_a_run_over_many_tiles_sends_one_request_to_each_service(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Through the real gate: one try each, one line each, and one count."""
+    sent: list[str] = []
+    fake = _Unreachable(sent)
+    monkeypatch.setitem(sys.modules, "astroquery.vizier", SimpleNamespace(Vizier=fake.vizier))
+    monkeypatch.setitem(
+        sys.modules, "astroquery.gaia", SimpleNamespace(Gaia=SimpleNamespace(launch_job=fake.launch_job))
+    )
+    monkeypatch.setattr(gaia_cone_driver, "query_gaia_cone_vizier", real_query_gaia_cone_vizier)
+    monkeypatch.setattr(gaia_cone_driver, "query_gaia_tile_esa", real_query_gaia_tile_esa)
+    gaia_tile_queries.reset_gaia_query_statistics()
+    fetch, _ = gaia_tile_queries.make_gaia_tile_fetcher()
+    assert fetch is not None
+
+    with caplog.at_level("WARNING"):
+        tiles = [TILE, TILE + 1, TILE + 2]
+        failed, _ = gaia_field_stars.fill_field_tiles(get_configuration(), tiles, 18.0, fetch)
+
+    assert sent == ["ESA", "VizieR"]
+    assert failed == [TILE, TILE + 1, TILE + 2]
+    messages = [record.getMessage() for record in caplog.records]
+    assert len([text for text in messages if "not asked again in this run" in text]) == 2
+    assert len([text for text in messages if "3 Gaia tile(s) could not be downloaded" in text]) == 1
+    gaia_tile_queries.reset_gaia_query_statistics()

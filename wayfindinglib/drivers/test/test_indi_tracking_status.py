@@ -8,6 +8,8 @@ INDI server is needed.
 
 from types import SimpleNamespace
 
+import pytest
+
 from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
 from wayfindinglib.drivers.indi_interface import IndiInterface
 
@@ -127,7 +129,7 @@ def test_a_mount_on_its_way_to_park_is_not_parked_yet() -> None:
     mount = _fake_mount({"TELESCOPE_PARK": [("PARK", True), ("UNPARK", False)]})
     mount.getSwitch("TELESCOPE_PARK").state = PyIndi.IPS_BUSY
     client = IndiInterface.__new__(IndiInterface)
-    assert IndiInterface._read_tracking_status(mount) == "Slewing"
+    assert IndiInterface._read_tracking_status(mount) == "Parking"
     assert IndiInterface._read_mount_switches(client, mount)["PARKED"] is False
 
 
@@ -156,3 +158,32 @@ def test_no_track_state_busy_light_is_idle() -> None:
 def test_no_track_state_and_no_lights_is_idle() -> None:
     """A mount that reports neither property reads as Idle."""
     assert IndiInterface._read_tracking_status(_fake_mount({})) == "Idle"
+
+
+@pytest.mark.parametrize(
+    ("stands", "word"),
+    [(False, "Parked elsewhere"), (True, "Parked"), (None, "Parked")],
+    ids=["motors elsewhere", "motors at park", "cannot be checked"],
+)
+def test_a_parked_mount_is_parked_only_at_its_park_position(
+    monkeypatch: pytest.MonkeyPatch, stands: bool | None, word: str
+) -> None:
+    """The driver's switch alone does not say where the mount stands."""
+    on = SimpleNamespace(getState=lambda: PyIndi.ISS_ON)
+    device = SimpleNamespace(
+        getDeviceName=lambda: "Mount",
+        getSwitch=lambda name: [on] if name == "CONNECTION" else None,
+        getNumber=lambda name: None,
+    )
+    client = IndiInterface.__new__(IndiInterface)
+    client.status, client._has_initialized_defaults = {}, True
+    client.motion_gate = SimpleNamespace(stands_at_park=lambda name: stands)
+    monkeypatch.setattr(client, "_ensure_connection", lambda: None)
+    monkeypatch.setattr(client, "isServerConnected", lambda: True)
+    monkeypatch.setattr(client, "_find_telescope_device", lambda: device)
+    monkeypatch.setattr(client, "_read_mount_switches", lambda device: {})
+    monkeypatch.setattr(IndiInterface, "_read_tracking_status", staticmethod(lambda device: "Parked"))
+
+    client.read_telescope()
+
+    assert client.status["TRACKING_STATUS"] == word

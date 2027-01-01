@@ -26,7 +26,6 @@ vi.mock('../../common/services/imaging/processingService', () => ({
     fetchJobs: vi.fn(async () => []),
     fetchJobLogTail: vi.fn(async () => []),
     streamJobLog: vi.fn(async () => vi.fn()),
-    openSiril: vi.fn(),
 }));
 vi.mock('../../common/services/targetService', () => ({ requestFrameStatsGrouped: vi.fn(async () => []) }));
 vi.mock('../../common/utils/emitToast', () => ({ emitToast: vi.fn() }));

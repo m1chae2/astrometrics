@@ -22,6 +22,7 @@ from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read
 from astrometricslib.foundation.errors import AstrometricsError, ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
+from astrometricslib.foundation.service_run import service_run
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     ParameterRole,
@@ -87,12 +88,6 @@ def default_deduplication_separation_degrees() -> float:
 # rate that drew HTTP 500s from the TAP service under six-way
 # concurrency.
 DEFAULT_REQUEST_DELAY_SECONDS = 2.0
-
-# Matches the retry pattern `plate_solver._call_with_transient_retry`
-# already uses for the same class of problem (a transient remote
-# failure), so both remote services behave the same way under a blip.
-DEFAULT_MAX_ATTEMPTS = 3
-_RETRY_BACKOFF_BASE_SECONDS = 2.0
 
 
 def _coordinate_from_header(header: Any) -> tuple[float, float] | None:
@@ -294,12 +289,12 @@ def derive_field_centers(
     return field_centers
 
 
+@service_run()
 def seed_local_gaia_catalog(
     targets: list[Any],
     radius_degrees: float | None = None,
     magnitude_limit: float | None = None,
     request_delay_seconds: float = DEFAULT_REQUEST_DELAY_SECONDS,
-    max_attempts: int = DEFAULT_MAX_ATTEMPTS,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Go through the list of spots and download the stars for each one.
@@ -320,8 +315,6 @@ def seed_local_gaia_catalog(
         depth (``gaia_depth`` of `derive_field_centers`).
     request_delay_seconds : `float`, optional
         How long to wait between downloads so we don't overwhelm the server.
-    max_attempts : `int`, optional
-        How many times to retry if the server gives us an error.
     progress_callback : `Callable`, optional
         A function we can call to update a loading bar on the screen.
 
@@ -351,7 +344,7 @@ def seed_local_gaia_catalog(
 
     for field_index, field_center in enumerate(field_centers):
         depth = field_center.get("gaia_depth") if magnitude_limit is None else magnitude_limit
-        field_result = _seed_one_field(field_center, radius_degrees, depth, max_attempts)
+        field_result = _seed_one_field(field_center, radius_degrees, depth)
 
         if field_result["status"] == "seeded":
             report["fields_seeded"] += 1
@@ -430,9 +423,8 @@ def _seed_one_field(
     field_center: dict[str, Any],
     radius_degrees: float,
     magnitude_limit: float | None,
-    max_attempts: int,
 ) -> dict[str, Any]:
-    """Try to seed the Gaia cache for one field, retrying on failure.
+    """Try once to seed the Gaia cache for one field.
 
     Returns
     -------
@@ -451,18 +443,15 @@ def _seed_one_field(
         "error": None,
     }
 
-    for attempt_number in range(1, max_attempts + 1):
-        try:
-            cached_count = seed_field_tiles(
-                right_ascension_degrees, declination_deg, radius_degrees, magnitude_limit
-            )
-            field_result["status"] = "seeded"
-            field_result["sources"] = int(cached_count or 0)
-            break
-        except (AstrometricsError, sqlite3.Error, *ONLINE_QUERY_ERRORS) as seeding_error:
-            field_result["error"] = str(seeding_error)
-            if attempt_number < max_attempts:
-                time.sleep(_RETRY_BACKOFF_BASE_SECONDS * attempt_number)
+    try:
+        cached_count = seed_field_tiles(
+            right_ascension_degrees, declination_deg, radius_degrees, magnitude_limit
+        )
+    except (AstrometricsError, sqlite3.Error, *ONLINE_QUERY_ERRORS) as seeding_error:
+        field_result["error"] = str(seeding_error)
+    else:
+        field_result["status"] = "seeded"
+        field_result["sources"] = int(cached_count or 0)
 
     if field_result["status"] != "seeded":
         logger.warning(

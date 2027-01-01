@@ -32,6 +32,10 @@ has (step 6). The steps are:
    same SIMBAD record), the closer keeps the name and the other is
    ``Unnamed star`` too. Its Gaia star is then not listed as catalog-only
    either, since a detection lies within the match radius of it.
+   A bright star whose core is clipped flat is matched by the core instead:
+   when the star lies inside the clipped area under a detection, that
+   detection takes its name and moves to the middle of the area (see
+   `catalog_matching.bright_stars_in_cores`). Spectrum stacks skip this.
 5. **Catalog stars with no detection.** Gaia stars inside the stack that are
    one magnitude brighter than the predicted detection limit (where nearly
    every isolated star is found), but have no detection within the match
@@ -85,9 +89,12 @@ from astrometricslib.foundation.errors import AstrometricsError, InvalidArgument
 from astrometricslib.foundation.offline import network_is_offline
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
+from astrometricslib.models.quality.detections import StarDetection
 from astrometricslib.models.quality.quality_summary import ASTROMETRY_PIPELINE_VERSION
 from astrometricslib.models.stack_identification import NamedDetection, StackIdentification
 from astrometricslib.pipelines.astrometry.processing.catalog_matching import (
+    bright_stars_in_cores,
+    label_saturated_cores,
     nearest_catalog_entries,
     pixels_to_sky,
 )
@@ -112,7 +119,11 @@ from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import (
 from astrometricslib.pipelines.astrometry.processing.gaia_tile_queries import (
     make_gaia_tile_fetcher,
 )
-from astrometricslib.pipelines.astrometry.processing.simbad_matching import naming_circle, simbad_time_budget
+from astrometricslib.pipelines.astrometry.processing.simbad_matching import (
+    LOCAL_GAIA_MAGNITUDE_TOLERANCE,
+    naming_circle,
+    simbad_time_budget,
+)
 from astrometricslib.pipelines.astrometry.processing.star_identifier import StarIdentifier
 from astrometricslib.pipelines.shared.catalog_star_identity import (
     CATALOG_MATCH_RADIUS_ARCSEC,
@@ -123,7 +134,11 @@ from astrometricslib.pipelines.shared.catalog_star_identity import (
     set_aliases,
 )
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
-from astrometricslib.pipelines.shared.local_star_names import local_stars_in_circle
+from astrometricslib.pipelines.shared.local_star_names import (
+    epoch_of,
+    local_stars_in_circle,
+    without_unresolved_companions,
+)
 from astrometricslib.pipelines.shared.session_identification import (
     SOLUTION_CHECK_RADIUS_FACTOR,
     chance_concentration,
@@ -662,7 +677,15 @@ def _local_names(
         The id, name and aliases of each (`_LocalStarNames`), in the order of
         `coords`.
     """
-    answers = local_stars_in_circle(center_ra, center_dec, radius_deg, identifier.local_catalog_folder)
+    answers = without_unresolved_companions(
+        local_stars_in_circle(
+            center_ra,
+            center_dec,
+            radius_deg,
+            identifier.local_catalog_folder,
+            epoch_of(identifier.stack_mid_time or identifier.observation_time),
+        )
+    )
     if not answers:
         return None, []
     answers.sort(key=lambda answer: (answer.ra_deg, answer.dec_deg))
@@ -715,10 +738,14 @@ def _simbad_names(
         return coords, names, note
     if coords is None:
         return local_coords, local_names, note
+    # A star with a large proper motion stands elsewhere in SIMBAD (J2000) than
+    # in the local answer (the date of the stack), so its id decides too.
+    local_ids = {local.record_id for local in local_names}
     keep = [
         index
         for index, separation in enumerate(coords.separation(local_coords[:, None]).arcsec.min(axis=0))
         if separation >= float(resolve(CATALOG_MATCH_RADIUS_ARCSEC).value)
+        and names[index].record_id not in local_ids
     ]
     merged_coords = SkyCoord(
         ra=[*local_coords.ra.deg, *(coords.ra.deg[keep])] * u.deg,
@@ -801,6 +828,112 @@ def _asked_simbad_names(
         dec=[position[1] for _, position, _ in ordered] * u.deg,
     )
     return sorted_coords, names, ""
+
+
+def _stack_cores(stack_path: str, header: Any) -> np.ndarray | None:
+    """Label the clipped star cores of an imaging stack.
+
+    Parameters
+    ----------
+    stack_path : `str`
+        The stack.
+    header : `astropy.io.fits.Header`
+        The stack's header.
+
+    Returns
+    -------
+    cores : `numpy.ndarray` [`int`] or `None`
+        The numbered cores (see `catalog_matching.label_saturated_cores`).
+        `None` for a spectrum stack, whose clipped areas are streaks.
+    """
+    if filter_is_spectral(str(header.get("FILTER", ""))):
+        return None
+    data = np.asarray(AstrometricsImage(stack_path).data)
+    return label_saturated_cores(np.asarray(collapse_to_2d(data) if data.ndim == 3 else data, dtype=float))
+
+
+def _name_saturated_cores(
+    detections: list[Any],
+    match: Callable[[list[Any]], list[NamedDetection]],
+    cores: np.ndarray | None,
+    wcs: WCS,
+    folder: str | None,
+    epoch: float | None = None,
+) -> list[NamedDetection]:
+    """Match the detections, giving each clipped star core its bright star.
+
+    When no detection on a core took its bright star by distance (see
+    `catalog_matching.bright_stars_in_cores`), the brightest detection of the
+    core moves to the middle of the core, the detections are matched again,
+    and that detection takes the star's name. When the core holds no
+    detection, the one that had the name moves in; with none at all, a
+    detection is added at the middle of the core. So it takes the Gaia star at
+    the middle of the core, as an astrometry run does, unless that star is
+    much fainter than the catalog star (`LOCAL_GAIA_MAGNITUDE_TOLERANCE`). A
+    detection off the core that had taken the star's name loses it.
+
+    Parameters
+    ----------
+    detections : `list`
+        The stack's detected stars (1-based ``x`` and ``y``), brightest first.
+    match : `Callable`
+        Matches a list of detections to the catalogs (see `_match`).
+    cores : `numpy.ndarray` [`int`] or `None`
+        The stack's numbered cores.
+    wcs : `astropy.wcs.WCS`
+        The stack's plate solution.
+    folder : `str` or `None`
+        The catalogs folder; `None` is the app's folder.
+    epoch : `float`, optional
+        The date of the stack, as a Julian year.
+
+    Returns
+    -------
+    stars : `list` [`NamedDetection`]
+        One per detection, in the detections' order, then one for each core
+        that had none.
+    """
+    stars = match(detections)
+    positions = ([star.x - 1.0 for star in stars], [star.y - 1.0 for star in stars])
+    missed = []
+    for core in bright_stars_in_cores(cores, *positions, wcs, folder, epoch):
+        names = name_simbad_star(core.answer.hd_id, core.answer.identifiers)
+        if not any(stars[index].name == names.name for index in core.members):
+            missed.append((core, names))
+    if not missed:
+        return stars
+
+    moved = list(detections)
+    places = []
+    for core, names in missed:
+        movable = [*core.members, *(n for n, star in enumerate(stars) if star.name == names.name)]
+        middle = {"x": core.x + 1.0, "y": core.y + 1.0}
+        if movable:
+            moved[movable[0]] = moved[movable[0]].model_copy(update=middle)
+            places.append(movable[0])
+        else:
+            # A clipped star's flux cannot be measured, and nothing was found.
+            places.append(len(moved))
+            moved.append(StarDetection(flux=math.nan, **middle))
+    stars = match(moved)
+    tolerance = float(resolve(LOCAL_GAIA_MAGNITUDE_TOLERANCE).value)
+    for (core, names), place in zip(missed, places, strict=True):
+        star = stars[place]
+        for other in stars:
+            if other is star or other.name != names.name:
+                continue
+            gaia = other.gaia_source_id
+            other.name = gaia_record_id(gaia) if gaia else UNNAMED_STAR
+            other.name_source, other.kind = ("gaia", "matched") if gaia else ("none", "unmatched")
+            other.aliases, other.library_id = [], _library_id(gaia, None)
+        keeps_gaia = star.g_mag is not None and star.g_mag - core.answer.magnitude <= tolerance
+        if not keeps_gaia:
+            star.gaia_source_id, star.g_mag = None, None
+            star.ra_deg, star.dec_deg = core.answer.ra_deg, core.answer.dec_deg
+        star.name, star.name_source, star.kind = names.name, "local", "matched"
+        star.aliases = list(names.aliases)
+        star.library_id = _library_id(star.gaia_source_id, None if keeps_gaia else names.record_id)
+    return stars
 
 
 def _record_simbad_aliases(
@@ -1143,10 +1276,16 @@ def identify_stack_stars(
     _check(should_stop)
 
     notes: list[str] = []
-    if field.missing_tiles:
-        why = field.skipped_reason or "their download failed"
+    why = field.skipped_reason or "their download failed"
+    if field.shallow_tiles:
         notes.append(
-            f"{len(field.missing_tiles)} of {len(field.tiles)} Gaia sky tiles are not in the cache ({why}); "
+            f"{len(field.shallow_tiles)} of {len(field.tiles)} Gaia sky tiles have no stars fainter than the "
+            f"downloaded catalog's limit ({why}); only fainter stars there are not named from Gaia."
+        )
+    empty_count = len(field.missing_tiles) - len(field.shallow_tiles)
+    if empty_count:
+        notes.append(
+            f"{empty_count} of {len(field.tiles)} Gaia sky tiles are not in the cache ({why}); "
             "stars there are not named from Gaia."
         )
 
@@ -1181,7 +1320,14 @@ def identify_stack_stars(
     _check(should_stop)
     _report(progress, _PROGRESS_SIMBAD_DONE, "Matching the detections to the catalogs")
 
-    stars = _match(detections, wcs, gaia_table, gaia_coords, simbad_coords, simbad_names)
+    stars = _name_saturated_cores(
+        detections,
+        lambda found: _match(found, wcs, gaia_table, gaia_coords, simbad_coords, simbad_names),
+        identifier.saturated_cores if reuse_run_catalogs else _stack_cores(stack_path, header),
+        wcs,
+        identifier.local_catalog_folder,
+        epoch_of(identifier.stack_mid_time or identifier.observation_time),
+    )
     match_radius = float(resolve(CATALOG_MATCH_RADIUS_ARCSEC).value)
     if simbad_note:
         kept_names = _carry_over_stored_names(stars, _read_previous_stars(stack_path), match_radius)

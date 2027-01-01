@@ -7,19 +7,23 @@ pointing error of each new plate-solved frame. This service only runs a
 frame sync on a background thread (so ``telescope:is_syncing`` can report
 it) and passes the log sync on, keeping the reply the app shows. A log sync
 can also start on a background thread, one at a time, for the automatic
-download.
+download. A copy the app starts by itself is marked in its job record, so the
+job list shows it only when it failed.
 """
 
+import contextlib
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib import Target
 from astrometricslib.exceptions import AstrometricsError, NotFoundError
+from astrometricslib.jobs import report_started_jobs
 from backend.rpc_answers import LogSync, TelescopeSync
 from backend.services.infrastructure import thread_management
 from backend.services.infrastructure.background_logging import background_log_context
+from backend.services.processing.job_words import AUTOMATIC_KEY
 
 if TYPE_CHECKING:
     from backend.services.processing.quality_measurement_service import MeasurementAnnouncer
@@ -31,6 +35,10 @@ CALIBRATION_FOLDERS = frozenset({"Bias", "Dark", "Flat"})
 
 CALIBRATION_FOLDER_NAMES = frozenset(name.lower() for name in CALIBRATION_FOLDERS)
 """The same names in lower case, to compare without regard to case."""
+
+PICTURE_LOOK_SECONDS = 1.0
+"""Seconds between two looks for a new picture while a sync runs. One look
+takes about 0.03 seconds."""
 
 
 def _plain(result: Any) -> Any:
@@ -49,6 +57,24 @@ def _plain(result: Any) -> Any:
     return result.model_dump(mode="json") if hasattr(result, "model_dump") else result
 
 
+def _jobs_marked(automatic: bool) -> contextlib.AbstractContextManager[None]:
+    """Mark the jobs of the enclosed work as started by the app itself.
+
+    Parameters
+    ----------
+    automatic : `bool`
+        Whether the app started the work itself. Nothing is marked else.
+
+    Returns
+    -------
+    marking : `contextlib.AbstractContextManager`
+        The block whose jobs are marked.
+    """
+    if not automatic:
+        return contextlib.nullcontext()
+    return report_started_jobs(lambda job: job.keep_result({AUTOMATIC_KEY: True}))
+
+
 class SyncService:
     """Run frame syncs in the background and pass log syncs on."""
 
@@ -59,6 +85,7 @@ class SyncService:
         suggestion_trigger: Callable[[list[str]], None] | None = None,
         socket_manager: Any = None,
         targets: Any = None,
+        newest_picture: Callable[[], str | None] | None = None,
     ) -> None:
         """Keep the observatory.
 
@@ -81,8 +108,12 @@ class SyncService:
         targets : `TargetCatalog`, optional
             ``astrometrics.targets``, which turns the id the UI sends into
             the `Target` the library copies frames for.
+        newest_picture : `Callable` [[], `str` or `None`], optional
+            Gives the file of the newest picture. While a sync runs, the app
+            is told as soon as it changes. None tells nothing.
         """
         self._targets = targets
+        self._newest_picture = newest_picture
         self._observatory = observatory_api
         self._measurement_announcer = measurement_announcer
         self._suggestion_trigger = suggestion_trigger
@@ -151,6 +182,40 @@ class SyncService:
             plan = self._sync_frames(object_id, dry_run=True)
             return {"started": False, "target_id": object_id, "dry_run": True, "plan": _plain(plan)}
 
+        return self._start_frame_sync(object_id, on_finished, automatic=False)
+
+    def start_automatic_sync(
+        self, object_id: str, on_finished: Callable[[str, Any], None] | None = None
+    ) -> TelescopeSync:
+        """Start a copy the app decided on by itself.
+
+        It works like `start_sync`, but its job is marked as automatic.
+
+        Parameters
+        ----------
+        object_id : `str`
+            The target, or ``Bias``, ``Dark`` or ``Flat``.
+        on_finished : `Callable` [[`str`, `Any`], `None`], optional
+            As for `start_sync`.
+
+        Returns
+        -------
+        result : `dict`
+            As for `start_sync`.
+        """
+        return self._start_frame_sync(object_id, on_finished, automatic=True)
+
+    def _start_frame_sync(
+        self, object_id: str, on_finished: Callable[[str, Any], None] | None, *, automatic: bool
+    ) -> TelescopeSync:
+        """Start the copy thread, unless the target is already being copied.
+
+        Returns
+        -------
+        result : `dict`
+            As for `start_sync`.
+        """
+
         def run() -> None:
             """Copy the frames in a background log context; top of a thread."""
             with background_log_context("sync", target_id=object_id):
@@ -160,7 +225,8 @@ class SyncService:
             """Copy the frames, tell the app and call the finish listener."""
             result = None
             try:
-                result = self._sync_frames(object_id)
+                with self._new_pictures_announced(), _jobs_marked(automatic):
+                    result = self._sync_frames(object_id)
                 added = getattr(result, "transferred", None) or 0
                 if added:
                     self._announce_frames_updated(object_id, added)
@@ -191,6 +257,39 @@ class SyncService:
             thread_management._syncing[object_id] = sync_thread
             sync_thread.start()
         return {"started": True, "target_id": object_id}
+
+    @contextlib.contextmanager
+    def _new_pictures_announced(self) -> Generator[None]:
+        """Tell the app of each new picture while frames are copied.
+
+        A sync also measures its frames, which can take longer than the copy.
+        The picture is shown without waiting for that.
+        """
+        look, manager = self._newest_picture, self._socket_manager
+        if look is None or manager is None:
+            yield
+            return
+        is_done = threading.Event()
+
+        def watch() -> None:
+            """Look for a newer picture until the sync ends."""
+            try:
+                shown = look()
+                while not is_done.wait(PICTURE_LOOK_SECONDS):
+                    newest = look()
+                    if newest is not None and newest != shown:
+                        shown = newest
+                        manager.broadcast_ui_event_sync("library:picture_arrived", {})
+            except Exception:  # the picture is also announced when the sync ends
+                logger.warning("New pictures could not be announced during the sync", exc_info=True)
+
+        watcher = threading.Thread(target=watch, name="new-pictures", daemon=True)
+        watcher.start()
+        try:
+            yield
+        finally:
+            is_done.set()
+            watcher.join(timeout=PICTURE_LOOK_SECONDS)
 
     def _announce_frames_updated(self, object_id: str, frames_added: int) -> None:
         """Tell the app that frames were added, so its frame lists reload.
@@ -271,7 +370,9 @@ class SyncService:
         sync_ids : `list` [`str`]
             The ids currently being synced.
         """
-        return list(thread_management._syncing.keys())
+        # A finished copy stays listed until somebody asks about its target.
+        with thread_management.syncing_lock:
+            return [name for name in list(thread_management._syncing) if thread_management.is_syncing(name)]
 
     def is_syncing(self, object_id: str) -> bool:
         """Return whether `object_id` has a sync running.
@@ -296,7 +397,21 @@ class SyncService:
             thread = self._log_sync_thread
         return thread is not None and thread.is_alive()
 
-    def start_log_sync(self, on_finished: Callable[[Any], None] | None = None) -> dict[str, Any]:
+    def start_automatic_log_sync(self) -> dict[str, Any]:
+        """Start a log copy the app decided on by itself.
+
+        Its job is marked as automatic, else it works like `start_log_sync`.
+
+        Returns
+        -------
+        result : `dict`
+            As for `start_log_sync`.
+        """
+        return self.start_log_sync(automatic=True)
+
+    def start_log_sync(
+        self, on_finished: Callable[[Any], None] | None = None, *, automatic: bool = False
+    ) -> dict[str, Any]:
         """Start copying the guide and Ekos logs on a background thread.
 
         Only one log sync runs at a time. The check and the start share one
@@ -309,6 +424,8 @@ class SyncService:
             Called on the sync thread when the sync ends, with the summary
             `sync_telescope_logs` returned (`None` when the sync failed). It
             must not raise; a failure is logged here.
+        automatic : `bool`, optional
+            Whether the app started the copy by itself.
 
         Returns
         -------
@@ -327,7 +444,8 @@ class SyncService:
             """Copy the logs, then call the finish listener."""
             summary = None
             try:
-                summary = self.sync_telescope_logs()
+                with _jobs_marked(automatic):
+                    summary = self.sync_telescope_logs()
             except AstrometricsError as error:
                 logger.warning("Guide log sync failed (%s): %s", error.code, error.message)
             except Exception as error:  # the top of a background thread: log it, never lose it

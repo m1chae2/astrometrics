@@ -14,6 +14,7 @@ __all__ = [
     "exposure_group_zero_order_reason",
     "flat_calibration_issue_reason",
     "frames_moved_to_excluded_reason",
+    "nights_left_out_reason",
     "put_back_frames_kept_reason",
     "quality_assumed_reason",
     "single_frame_stack_reason",
@@ -39,6 +40,28 @@ def frames_moved_to_excluded_reason(frame_count: int) -> str:
     if in_unsaved_run():
         return f"{frame_count} frame(s) with clouds or trailed stars left out; their files were not moved"
     return f"{frame_count} frame(s) with clouds or trailed stars moved to the _excluded folder"
+
+
+def nights_left_out_reason(nights: list[tuple[str, int, list[tuple[str, int]]]]) -> str:
+    """Write the sentence for nights with no frame in the stack.
+
+    Parameters
+    ----------
+    nights : `list` [`tuple`]
+        For each night, its date (``YYYY-MM-DD``), how many of its frames
+        were chosen for the stack, and each cause that left frames out with
+        the number of frames it left out.
+
+    Returns
+    -------
+    reason : `str`
+        One part for each night.
+    """
+    return "; ".join(
+        f"no frame of the night of {night} is in this stack ({frame_count} frame(s) chosen): "
+        + ", ".join(f"{cause} ({count})" for cause, count in causes)
+        for night, frame_count, causes in nights
+    )
 
 
 def put_back_frames_kept_reason(notes: list[str]) -> str:

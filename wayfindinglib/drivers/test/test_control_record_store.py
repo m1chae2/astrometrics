@@ -7,6 +7,7 @@ and source filters, keeps one row per alignment attempt when the same
 attempt is recorded again, and removes repeated rows only on request.
 """
 
+import contextlib
 import json
 import sqlite3
 from datetime import datetime
@@ -20,7 +21,11 @@ from astrometricslib._internal.parameters import parameter_context, record_basis
 from astrometricslib.exceptions import InvalidArgumentError, StorageError
 from astrometricslib.models.target import FrameCapture
 from astrometricslib.parameters import RunBasis, resolve_parameter
-from wayfindinglib.drivers.control_record_store import SPURIOUS_ALIGNMENT_ERROR_ARCSEC, ControlRecordStore
+from wayfindinglib.drivers.control_record_store import (
+    POLAR_FROM_EKOS_ASSISTANT,
+    SPURIOUS_ALIGNMENT_ERROR_ARCSEC,
+    ControlRecordStore,
+)
 
 
 @pytest.fixture
@@ -290,20 +295,48 @@ def test_replacing_guiding_samples_rejects_mixed_sources(store: ControlRecordSto
 
 def test_polar_alignment_runs_round_trip_with_their_points(store: ControlRecordStore) -> None:
     """Verify a polar alignment run is stored and its points read back."""
-    store.record_polar_alignment({
+    run_of_ekos = {
         "session_id": "2026-09-24",
         "timestamp": 1700000000.0,
         "status": "warning",
         "total_error_arcsec": 90.0,
         "paa_points": [{"ra": 1.0, "dec": 89.0}],
+        "source": POLAR_FROM_EKOS_ASSISTANT,
+    }
+    store.record_polar_alignment(run_of_ekos)
+    store.record_polar_alignment({
+        "session_id": "2026-09-25",
+        "timestamp": 1700090000.0,
+        "source": POLAR_FROM_EKOS_ASSISTANT,
     })
-    store.record_polar_alignment({"session_id": "2026-09-25", "timestamp": 1700090000.0})
 
     (run,) = store.get_polar_alignments(session_id="2026-09-24")
     assert run["status"] == "warning"
     assert run["paa_points"] == [{"ra": 1.0, "dec": 89.0}]
     assert [row["session_id"] for row in store.get_polar_alignments()] == ["2026-09-25", "2026-09-24"]
     assert store.get_polar_alignments()[0]["paa_points"] == []
+
+
+def test_a_polar_run_read_again_keeps_one_row(store: ControlRecordStore) -> None:
+    """A log is read again each time the logs are copied."""
+    run = {"timestamp": 1700000000.0, "total_error_arcsec": 90.0, "source": POLAR_FROM_EKOS_ASSISTANT}
+    store.record_polar_alignment(run)
+    before = store.data_versions(("polar_alignments",))
+    store.record_polar_alignment(run)
+    assert store.data_versions(("polar_alignments",)) == before
+
+    store.record_polar_alignment({**run, "total_error_arcsec": 16.0})
+
+    assert [row["total_error_arcsec"] for row in store.get_polar_alignments()] == [16.0]
+
+
+def test_a_polar_run_of_no_source_stays_in_the_file_unread(store: ControlRecordStore) -> None:
+    """Older rows hold the mount driver's estimate, which is no measurement."""
+    store.record_polar_alignment({"timestamp": 1700000000.0, "total_error_arcsec": 25000.0})
+
+    assert store.get_polar_alignments() == []
+    with contextlib.closing(sqlite3.connect(store.db_path)) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM polar_alignments").fetchone() == (1,)
 
 
 def test_a_night_runs_from_noon_to_noon(store: ControlRecordStore) -> None:
@@ -343,6 +376,87 @@ def test_target_telemetry_uses_guiding_samples_near_the_frames(store: ControlRec
     guided = [attempt for attempt in attempts if attempt["targetName"] == "M 13"]
     assert [attempt["pointingErrorArcsec"] for attempt in guided] == [pytest.approx(5.0)]
     assert [attempt["deltaRaArcsec"] for attempt in attempts if attempt["targetName"] == "M 92"] == [0.0]
+
+
+def test_target_telemetry_gives_each_target_its_own_guiding(store: ControlRecordStore) -> None:
+    """A target visited twice gets no sample of what was guided in between."""
+    from astrometricslib import FrameRecord, Target
+
+    start = 1700000000.0
+
+    def target(target_id: str, *offsets: float) -> Target:
+        """Build a target with a frame at each offset from the start.
+
+        Returns
+        -------
+        target : `Target`
+            The target.
+        """
+        return Target(
+            id=target_id,
+            sky=SkyCoord("4h 35m 55s", "+16d 30m 33s", unit=("hourangle", "deg")),
+            frames=[
+                FrameRecord(path=f"{target_id}{offset}.fits", capture=FrameCapture(started_at=start + offset))
+                for offset in offsets
+            ],
+        )
+
+    named = [(0.0, "Aldebaran"), (30.0, "Aldebaran"), (600.0, "M45"), (630.0, None), (5400.0, "Aldebaran")]
+    store.record_guiding_samples([
+        {"timestamp": start + offset, "dra": 1.0, "ddec": 1.0, "target_name": name} for offset, name in named
+    ])
+
+    attempts = store.get_session_target_telemetry(
+        "all", [target("Aldebaran", 0.0, 5400.0), target("M 45", 600.0)]
+    )
+
+    def times(target_id: str) -> list[float]:
+        """List when a target's readings were taken, from the start.
+
+        Returns
+        -------
+        times : `list` [`float`]
+            Seconds after the start.
+        """
+        return [a["timestamp"] - start for a in attempts if a["targetName"] == target_id]
+
+    assert times("Aldebaran") == [0.0, 30.0, 5400.0]
+    # The spelling "M45" matches, and the unnamed sample is in that visit.
+    assert times("M 45") == [600.0, 630.0]
+
+
+def test_target_telemetry_splits_unnamed_guiding_into_visits(store: ControlRecordStore) -> None:
+    """Samples with no name between two visits belong to neither."""
+    from astrometricslib import FrameRecord, Target
+
+    start = 1700000000.0
+
+    def target(target_id: str, *offsets: float) -> Target:
+        """Build a target with a frame at each offset from the start.
+
+        Returns
+        -------
+        target : `Target`
+            The target.
+        """
+        return Target(
+            id=target_id,
+            sky=SkyCoord("4h 35m 55s", "+16d 30m 33s", unit=("hourangle", "deg")),
+            frames=[
+                FrameRecord(path=f"{target_id}{offset}.fits", capture=FrameCapture(started_at=start + offset))
+                for offset in offsets
+            ],
+        )
+
+    store.record_guiding_samples([
+        {"timestamp": start + offset, "dra": 1.0, "ddec": 1.0} for offset in (30.0, 3000.0, 5430.0)
+    ])
+
+    attempts = store.get_session_target_telemetry(
+        "all", [target("Aldebaran", 0.0, 5400.0), target("M 45", 600.0)]
+    )
+
+    assert [a["timestamp"] - start for a in attempts if a["targetName"] == "Aldebaran"] == [30.0, 5430.0]
 
 
 def _frame_attempt(**changes: Any) -> dict[str, Any]:
@@ -429,40 +543,6 @@ def test_an_older_database_gets_the_frame_column(tmp_path: Path) -> None:
 
     (row,) = store.get_alignment_attempts()
     assert row["source_frame"] is None
-
-
-def test_repeated_attempts_are_reported_and_removed_only_on_request(tmp_path: Path) -> None:
-    """The cleanup reports first, deletes only with apply, keeps newest."""
-    import sqlite3
-
-    store = ControlRecordStore(db_path=str(tmp_path / "repeats.db"))
-    store.open_for_writing()
-    # Rows as an older version wrote them: no frame name, no repeat check.
-    connection = sqlite3.connect(store.db_path)
-    rows = [
-        ("NGC 6888", 1722853334.0, 1290.61),
-        ("NGC 6888", 1722853334.0, 1277.01),
-        ("M 81", 1706780004.0, -1861.31),
-        ("M 81", 1706780004.0, -1861.31),
-        ("M 81", 1706790000.0, -1800.00),
-    ]
-    connection.executemany(
-        "INSERT INTO alignment_attempts (target_name, timestamp, status, delta_ra_arcsec) "
-        "VALUES (?, ?, 'warning', ?)",
-        rows,
-    )
-    connection.commit()
-    connection.close()
-
-    report = store.remove_repeated_alignment_attempts()
-    assert report == {"groups": 2, "repeated_ids": [1, 3], "removed": 0}
-    assert len(store.get_alignment_attempts()) == 5
-
-    report = store.remove_repeated_alignment_attempts(apply=True)
-    assert report["removed"] == 2
-    kept = {(row["target_name"], row["delta_ra_arcsec"]) for row in store.get_alignment_attempts()}
-    assert kept == {("NGC 6888", 1277.01), ("M 81", -1861.31), ("M 81", -1800.00)}
-    assert store.remove_repeated_alignment_attempts()["groups"] == 0
 
 
 def test_data_versions_change_when_a_guiding_sample_is_added(store: ControlRecordStore) -> None:

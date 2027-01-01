@@ -14,6 +14,11 @@ and turns the answers into the stack's gates:
 - ``light_temperature_spread``: lights whose sensor temperature moved by more
   than the dark temperature tolerance inside one exposure group.
 
+The gates speak of the lights in the stack (definition version 2). A light
+that was left out is not counted and widens no temperature spread, and a dark
+that no stacked light could use is not judged. Version 1 covered every light
+the run was given.
+
 A gate only warns. A stack never stops because of them. The number each gate
 measures is stored with the gate, and none of the numbers depends on the limit
 (the level, noise and light leak are written in value steps or ratios), so a
@@ -206,12 +211,12 @@ def _frame_batches(target_frames: Sequence[Any]) -> dict[float, list[Any]]:
 def _dark_missing_gate(
     batches: Mapping[float, list[Any]], dark_exposures: Sequence[float], applied_dark: bool | None
 ) -> GateResult:
-    """Judge whether every batch of lights had a dark at its exposure.
+    """Judge whether every batch of stacked lights had a dark at its exposure.
 
     Parameters
     ----------
     batches : `Mapping` [`float`, `list`]
-        The lights by exposure.
+        The lights in the stack, by exposure.
     dark_exposures : `Sequence` [`float`]
         The exposures of the darks the stack used.
     applied_dark : `bool` or `None`
@@ -266,7 +271,7 @@ def _temperature_spread_gate(batches: Mapping[float, list[Any]], used_dark: bool
     Parameters
     ----------
     batches : `Mapping` [`float`, `list`]
-        The lights by exposure.
+        The lights in the stack, by exposure.
     used_dark : `bool`
         Whether the stack applied a dark. Without one the spread does not
         matter.
@@ -421,7 +426,8 @@ def assess_stack_calibration(
         (``dark_frame_paths`` and ``bias_frame_paths``) and
         ``calibration_applied``.
     target_frames : `Sequence`
-        The light frame records of the stack.
+        The light frame records of the frames in the stack. The counts of
+        lights and the choice of darks to judge concern these alone.
     library : `CalibrationLibrary` or `None`
         The calibration library, for the settings of each set. `None` leaves
         every gate ``not_checked``.
@@ -449,6 +455,14 @@ def assess_stack_calibration(
         calibration_set.exposure_s
         for calibration_set, _ in dark_sets
         if calibration_set.exposure_s is not None
+    ]
+    # A dark staged only for frames that are not in the stack is not judged.
+    match_seconds = resolve(DARK_EXPOSURE_MATCH_SECONDS).value
+    dark_sets = [
+        (calibration_set, used)
+        for calibration_set, used in dark_sets
+        if calibration_set.exposure_s is None
+        or any(abs(exposure - calibration_set.exposure_s) < match_seconds for exposure in batches)
     ]
     health = StackCalibrationHealth()
     judgements: dict[str, list[tuple[str, SetJudgement]]] = {"dark": [], "bias": []}

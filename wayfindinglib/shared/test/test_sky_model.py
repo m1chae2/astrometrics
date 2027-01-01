@@ -78,6 +78,8 @@ def test_airmass_follows_kasten_young() -> None:
     None below the horizon.
     """
     assert sg.airmass_from_altitude(90.0) == pytest.approx(1.0, abs=0.001)
+    # Never below 1, which the records of a night refuse.
+    assert min(sg.airmass_from_altitude(altitude) for altitude in (88.0, 89.0, 89.9, 90.0)) >= 1.0
     assert sg.airmass_from_altitude(30.0) == pytest.approx(1.99, abs=0.01)
     assert sg.airmass_from_altitude(0.0) is None
     assert sg.airmass_from_altitude(-5.0) is None

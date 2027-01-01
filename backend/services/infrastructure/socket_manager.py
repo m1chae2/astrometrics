@@ -7,7 +7,26 @@ from collections.abc import Callable
 
 from fastapi import WebSocket, WebSocketDisconnect
 
+from backend.services.rpc_protocol import serialize_rpc_result
+
 logger = logging.getLogger(__name__)
+
+
+def event_text(event: dict) -> str:
+    """Write an event as JSON that every app can read.
+
+    Python writes a value that is not a number as ``NaN``, which is not JSON:
+    a window then drops the whole event. Such a value is sent as ``null``.
+
+    Returns
+    -------
+    text : `str`
+        The JSON text.
+    """
+    try:
+        return json.dumps(event, allow_nan=False)
+    except ValueError:
+        return json.dumps(serialize_rpc_result(event), allow_nan=False)
 
 
 class SocketManager:
@@ -53,7 +72,7 @@ class SocketManager:
 
     async def broadcast(self, message: dict) -> None:
         """Broadcast a JSON message to all connected clients."""
-        payload = json.dumps(message)
+        payload = event_text(message)
         dead_connections = []
 
         for listener in self._listeners:

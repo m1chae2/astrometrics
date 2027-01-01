@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any
 
 import astropy.units as u
-import numpy as np
 import pytest
 from astropy.coordinates import SkyCoord
 
@@ -23,12 +22,6 @@ from astrometricslib.api.test.star_library_support import (
     save_stars,
 )
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.models.stellar_spectrum import (
-    SpectrumClassification,
-    SpectrumQuality,
-    build_stellar_spectrum,
-)
 
 
 @pytest.fixture
@@ -133,26 +126,3 @@ def test_spectral_class_filter(catalog: StellarCatalog) -> None:
     assert catalog.query(spectral_class="K").total == 0
     with pytest.raises(InvalidArgumentError, match="spectral_class must"):
         catalog.query(spectral_class="Z")
-
-
-def test_analysis_detail_returns_short_records_not_raw_arrays() -> None:
-    """A star's analysis record holds no wavelength list."""
-    from astrometricslib.pipelines.shared.star_analysis import summarize_star
-
-    spectrum = build_stellar_spectrum(
-        np.array([4000.0, 5000.0, 6000.0]),
-        np.array([1.0, 2.0, 3.0]),
-        np.array([0.1, 0.1, 0.1]),
-        target_id="T 1",
-        configuration_id="c",
-        filter="x",
-        job_id="j",
-        classification=SpectrumClassification(spectral_type="A3V"),
-        quality=SpectrumQuality(classification_rms=0.06),
-    )
-    star = StellarObject(id="S1", spectra=[spectrum])
-    summary = summarize_star(star)
-    assert summary["spectrum"]["points"] == 3
-    assert summary["spectrum"]["own_type_percent_off"] == pytest.approx(6.0)
-    assert "no_good_match" not in summary["spectrum"]
-    assert "wavelengths" not in str(summary)

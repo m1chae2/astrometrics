@@ -57,10 +57,11 @@ What the zero point is, in this library:
   `differential_frame_estimates` also fits the slope of offset against B-V.
   Gaia G stars carry no color in this library, so their sessions have no
   slope.
-* **A central region only.** Photometry measures frames that are not
-  flat-fielded, so vignetting dims stars near the corners. Only stars within
+* **A central region only without a flat.** A frame with no flat field keeps
+  its vignetting, which dims stars near the corners, so only stars within
   `CENTRAL_RADIUS_HALF_DIAGONAL_FRACTION` of the half-diagonal from the frame
-  center are used.
+  center are used. A session whose frames are all flat-fielded uses stars
+  from the whole frame.
 * **No bright stars.** A star whose brightest aperture pixel lies above the
   camera profile's photometric linearity limit is left out, because the
   sensor no longer answers in proportion to the light there. Without a limit
@@ -95,9 +96,9 @@ from astrometricslib.pipelines.shared.quality.frame_statistics import (
 
 logger = logging.getLogger(__name__)
 
-# A star must be within this fraction of the frame's half-diagonal from the
-# frame center. Photometry does not flat-field its frames, so a star near a
-# corner is dimmed by vignetting that the zero point would then absorb. The
+# Without a flat field, a star must be within this fraction of the frame's
+# half-diagonal from the frame center. A star near a corner is then dimmed by
+# vignetting that the zero point would absorb. The
 # Apertura 75Q at f/5.4 is a short refractor with a flattener; its vignetting
 # at the corner has not been measured on these frames, so 0.5 is a design
 # estimate. A circle of this radius covers pi/8, about 39 percent, of a
@@ -109,7 +110,7 @@ CENTRAL_RADIUS_HALF_DIAGONAL_FRACTION = TunedParameter(
     unit="fraction",
     description=(
         "How far from the frame center, as a share of the half-diagonal, a star may be and still "
-        "set the zero point."
+        "set the zero point of frames with no flat field."
     ),
     role=ParameterRole.EXCLUSION_CRITERIA,
     source=ParameterSource.HARDCODED,
@@ -406,7 +407,7 @@ def catalog_band_of(band: str | None) -> CatalogBand | None:
 
 
 def central_candidates_by_band(
-    columns: StarCatalogColumns, frame_shape: tuple[int, int]
+    columns: StarCatalogColumns, frame_shape: tuple[int, int], *, whole_frame: bool = False
 ) -> tuple[dict[CatalogBand, list[int]], str]:
     """List the stars that could join a band's set, before any frame is read.
 
@@ -421,6 +422,8 @@ def central_candidates_by_band(
         The session's stars.
     frame_shape : `tuple` [`int`, `int`]
         ``(height, width)`` of the reference frame, in pixels.
+    whole_frame : `bool`, optional
+        Take stars from anywhere in the frame, because it is flat-fielded.
 
     Returns
     -------
@@ -429,10 +432,10 @@ def central_candidates_by_band(
     summary : `str`
         How many stars each filter left, for a reason text.
     """
-    central_radius_half_diagonal_fraction = resolve(CENTRAL_RADIUS_HALF_DIAGONAL_FRACTION).value
     height, width = frame_shape
     center_x, center_y = (width - 1) / 2.0, (height - 1) / 2.0
-    radius_px = central_radius_half_diagonal_fraction * math.hypot(width, height) / 2.0
+    share = 1.0 if whole_frame else resolve(CENTRAL_RADIUS_HALF_DIAGONAL_FRACTION).value
+    radius_px = share * math.hypot(width, height) / 2.0
     members: dict[CatalogBand, list[int]] = {band: [] for band in CatalogBand}
     with_magnitude = with_band = unambiguous = 0
     for index in range(len(columns.band)):
@@ -456,8 +459,8 @@ def central_candidates_by_band(
     summary = (
         f"{with_magnitude} stars have a catalog magnitude, {with_band} of them a recorded catalog source, "
         f"{unambiguous} of those an unambiguous match, and {len(members[CatalogBand.GAIA_G])} Gaia G and "
-        f"{len(members[CatalogBand.SIMBAD_V])} SIMBAD V of those lie in the central region "
-        f"({radius_px:.0f} px from the center)"
+        f"{len(members[CatalogBand.SIMBAD_V])} SIMBAD V of those lie in "
+        + ("the frame" if whole_frame else f"the central region ({radius_px:.0f} px from the center)")
     )
     return members, summary
 
@@ -696,6 +699,7 @@ def session_zero_points(
     *,
     photometric_linearity_limit_adu: float | None,
     gain_e_per_adu: float | None = None,
+    whole_frame: bool = False,
 ) -> SessionZeroPoints:
     """Find the zero point of every frame of a session.
 
@@ -724,6 +728,8 @@ def session_zero_points(
     gain_e_per_adu : `float` or `None`, optional
         The camera's gain. It is carried to the record step, which turns the
         zero point into the frame's sensitivity.
+    whole_frame : `bool`, optional
+        Take stars from the whole frame, because every frame is flat-fielded.
 
     Returns
     -------
@@ -753,7 +759,7 @@ def session_zero_points(
     band: CatalogBand | None = None
     band_reason = ""
     star_set_size = 0
-    candidates, candidate_summary = central_candidates_by_band(columns, frame_shape)
+    candidates, candidate_summary = central_candidates_by_band(columns, frame_shape, whole_frame=whole_frame)
     if photometric_linearity_limit_adu is None:
         band_reason = (
             "the camera profile gives no photometric linearity limit, so stars in the nonlinear range "
@@ -783,8 +789,9 @@ def session_zero_points(
                 )
                 break
         if band is None:
+            searched = "frame" if whole_frame else "central region"
             band_reason = (
-                f"{NO_BAND_REASON_PREFIX}: of the stars in the central region, {counts[CatalogBand.GAIA_G]} "
+                f"{NO_BAND_REASON_PREFIX}: of the stars in the {searched}, {counts[CatalogBand.GAIA_G]} "
                 f"Gaia G and {counts[CatalogBand.SIMBAD_V]} SIMBAD V passed the cuts in at least "
                 f"{session_star_frame_share:.0%} of the frames, and {minimum_stars_for_zero_point} are "
                 f"needed ({candidate_summary})"

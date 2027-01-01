@@ -7,8 +7,10 @@ well the mount tracked each one:
 - **Grouping.** Solves with the same target name form one group. A solve
   without a name joins the group whose first solve lies within 0.5 degrees
   of it, or starts a new group.
-- **Runs.** Inside a group, a gap of more than two hours starts a new run,
-  so two nights on one target are not counted as one long exposure.
+- **Runs.** Inside a group, a new run starts when the telescope was on
+  another target in between, and after a gap of more than two hours. So the
+  time between two visits is not counted as tracking, and two nights on one
+  target are not counted as one long exposure.
 - **Jitter.** Coarse solves (status ``warning``, or more than 120
   arcseconds off) are slews, not tracking, and are left out when there are
   others. In a run of three or more solves, the first is the settling
@@ -29,6 +31,7 @@ an import cycle with it.
 
 from __future__ import annotations
 
+import bisect
 import itertools
 import math
 from collections.abc import Sequence
@@ -249,24 +252,34 @@ def _group_by_target(attempts: list[AlignmentAttempt]) -> list[list[AlignmentAtt
     return list(groups.values())
 
 
-def _split_runs(attempts: list[AlignmentAttempt]) -> list[list[AlignmentAttempt]]:
-    """Split one target's solves into runs at gaps of more than two hours.
+def _split_runs(
+    attempts: list[AlignmentAttempt], elsewhere: Sequence[float] = ()
+) -> list[list[AlignmentAttempt]]:
+    """Split one target's solves into runs: one for each visit to it.
 
     Parameters
     ----------
     attempts : `list` [`AlignmentAttempt`]
         One target's solves, oldest first. Must not be empty.
+    elsewhere : `~collections.abc.Sequence` [`float`], optional
+        When the telescope was on another target, oldest first.
 
     Returns
     -------
     runs : `list` [`list` [`AlignmentAttempt`]]
-        The runs, oldest first.
+        The runs, oldest first. A new one starts after a visit to another
+        target, and after a gap of more than two hours.
     """
     longest_gap = resolve_parameter(RUN_GAP_SECONDS).value
     runs = [[attempts[0]]]
     for previous, current in itertools.pairwise(attempts):
-        gap = (current.timestamp or 0.0) - (previous.timestamp or 0.0)
-        if previous.timestamp is not None and current.timestamp is not None and gap > longest_gap:
+        start_new = False
+        if previous.timestamp is not None and current.timestamp is not None:
+            between = bisect.bisect_right(elsewhere, previous.timestamp)
+            start_new = current.timestamp - previous.timestamp > longest_gap or (
+                between < len(elsewhere) and elsewhere[between] < current.timestamp
+            )
+        if start_new:
             runs.append([current])
         else:
             runs[-1].append(current)
@@ -344,7 +357,7 @@ def drift_rates(
     return significant_slope(minutes, ra_offsets, sigmas), significant_slope(minutes, dec_offsets, sigmas)
 
 
-def _summarize(group: list[AlignmentAttempt], index: int) -> Alignment:
+def _summarize(group: list[AlignmentAttempt], index: int, elsewhere: Sequence[float]) -> Alignment:
     """Work out one target's statistics.
 
     Parameters
@@ -353,6 +366,8 @@ def _summarize(group: list[AlignmentAttempt], index: int) -> Alignment:
         The target's solves, oldest first.
     index : `int`
         The group's position, used in its id and in names for unnamed targets.
+    elsewhere : `~collections.abc.Sequence` [`float`]
+        When the telescope was on another target, oldest first.
 
     Returns
     -------
@@ -365,7 +380,7 @@ def _summarize(group: list[AlignmentAttempt], index: int) -> Alignment:
 
     slew_error = resolve_parameter(SLEW_ERROR_ARCSEC).value
     tracking = [a for a in group if a.status != "warning" and _total_error(a) <= slew_error]
-    elapsed, rms_ra, rms_dec = _jitter(_split_runs(tracking or group))
+    elapsed, rms_ra, rms_dec = _jitter(_split_runs(tracking or group, elsewhere))
     if elapsed <= 0:
         elapsed = (len(group) - 1) * resolve_parameter(ASSUMED_CADENCE_SECONDS).value
 
@@ -427,4 +442,8 @@ def group_alignment_attempts(attempts: list[AlignmentAttempt]) -> list[Alignment
         when no solve has a position.
     """
     groups = _group_by_target(_usable(attempts))
-    return [_summarize(group, index) for index, group in enumerate(groups)]
+    times = [[a.timestamp for a in group if a.timestamp is not None] for group in groups]
+    return [
+        _summarize(group, index, sorted(t for other, own in enumerate(times) if other != index for t in own))
+        for index, group in enumerate(groups)
+    ]

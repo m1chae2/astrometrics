@@ -4,7 +4,7 @@ This folder reads the settings that describe the observatory: its equipment, its
 
 Terms are defined in the [glossary](../../documentation/Glossary.md).
 
-A missing setting is never taken as permission. Without a delegation policy, Ekos keeps control of every device. Without safety rules, the safety status is unknown.
+A new installation has no delegation policy yet, and the app may then command the telescope, until you turn that off. A missing safety setting is never taken as permission: without safety rules, the safety status is unknown.
 
 ## Files
 
@@ -16,6 +16,8 @@ A missing setting is never taken as permission. Without a delegation policy, Eko
 | `safety_policy_reader.py` | Reads the weather and safety rules |
 | `site_profile_reader.py` | Reads the latitude, longitude and elevation of the observatory |
 | `telescope_options.py` | Keeps what the telescope last said, such as the filters in its wheel |
+| `ekos_start_record.py` | Keeps what the app did since the telescope's software started, so that it connects the devices only once |
+| `camera_warm_up_record.py` | Keeps what a warm-up of the camera changed, so that it is put back even if the app closes meanwhile |
 
 ## Related pages
 

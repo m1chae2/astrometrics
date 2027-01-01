@@ -12,6 +12,8 @@ export interface OpticFrame {
   path: string;
   camera?: string;
   focal_length_mm?: number | null;
+  /** When the frame was taken, as "YYYY-MM-DD HH:MM:SS" (or with a "T"), or '' when unknown. */
+  date?: string;
 }
 
 /** One choice in the Optic picker. */
@@ -89,26 +91,51 @@ export const filterFilesByOptic = <T extends OpticFrame>(files: T[], selectedOpt
 };
 
 /**
- * Pick the optic to select by default: the one with the most frames for the camera.
+ * Find which focal lengths the newest frames were taken with.
+ *
+ * @param files - The frames to look at. Frames with no focal length or no date are skipped.
+ * @returns The focal lengths of the frames with the latest date (usually one). Empty when
+ *   no frame has both a date and a focal length.
+ */
+const findNewestFocalLengths = (files: OpticFrame[]): number[] => {
+  let newestDate = '';
+  let focalLengths: number[] = [];
+  files.forEach(file => {
+    const focalLength = roundFocalLength(file.focal_length_mm);
+    // With the "T" replaced, both date forms put in time order as plain text.
+    const date = /^\d{4}-\d{2}-\d{2}/.test(file.date ?? '') ? String(file.date).replace('T', ' ') : '';
+    if (focalLength === null || !date || date < newestDate) return;
+    if (date > newestDate) {
+      newestDate = date;
+      focalLengths = [];
+    }
+    focalLengths.push(focalLength);
+  });
+  return focalLengths;
+};
+
+/**
+ * Pick the optic to select by default: the one the camera's newest frame was taken
+ * with, so the latest pictures are listed first. When no frame has a date, it is the
+ * one with the most frames.
  *
  * @param files - Every frame of the target.
- * @param camera - The selected camera, or 'All' to count every camera.
+ * @param camera - The selected camera, or 'All' to look at every camera.
  * @returns The focal length as text, or '' when that camera's frames have
  *   fewer than two optics (then no choice is needed).
  */
 export const chooseDefaultOptic = (files: OpticFrame[], camera: string = 'All'): string => {
   const framesOfCamera = camera === 'All' ? files : files.filter(file => file.camera === camera);
   if (buildOpticOptions(framesOfCamera).length === 0) return '';
-  let bestFocalLength: number | null = null;
-  let bestCount = 0;
-  countFramesByFocalLength(framesOfCamera).forEach((count, focalLength) => {
-    // On a tie the smaller focal length wins, so the answer does not depend on frame order.
-    if (count > bestCount || (count === bestCount && bestFocalLength !== null && focalLength < bestFocalLength)) {
-      bestFocalLength = focalLength;
-      bestCount = count;
-    }
-  });
-  return bestFocalLength === null ? '' : String(bestFocalLength);
+  const counts = countFramesByFocalLength(framesOfCamera);
+  const newest = findNewestFocalLengths(framesOfCamera);
+  const candidates = newest.length > 0 ? newest : Array.from(counts.keys());
+  // Among the candidates the most frames wins, then the smaller focal length, so the
+  // answer does not depend on frame order.
+  const [best] = candidates.sort(
+    (first, second) => (counts.get(second) ?? 0) - (counts.get(first) ?? 0) || first - second,
+  );
+  return String(best);
 };
 
 /**

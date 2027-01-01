@@ -17,6 +17,7 @@ extend-exclude = [
 [per-file-target-version]
 # Runs with the Python of the telescope computer (Debian 12: 3.11).
 "build/agent_tools/telescope_capture/on_telescope.py" = "py39"
+"wayfindinglib/drivers/telescope_setup/pi_setup.py" = "py311"
 
 [lint]
 select = [
@@ -118,6 +119,10 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "wayfindinglib/drivers/ekos/test/test_plan_files.py" = ["suspicious-xml-etree-import", "suspicious-xml-element-tree-usage"] # parses the files the code under test just wrote
 "astrometricslib/scripts/check_drive_integrity.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
 "astrometricslib/scripts/upload_library.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
+# The gold field starts its runs as sandboxed processes, with list-form arguments.
+"astrometricslib/test/synthetic/gold_sandbox.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
+"astrometricslib/test/synthetic/test_gold_run.py" = ["assert", "subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
+"documentation/notebooks/astrometrics/scripts/validation_reader.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # starts the program that makes the notebook's data
 "build/documentation/svg_pdf_converter.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # list-form rsvg-convert on the diagram files of the repository, for the PDF build
 "build/linux/record_performance.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
 "astrometricslib/models/test/test_astropy_fields.py" = ["suspicious-subprocess-import", "subprocess-without-shell-equals-true"] # runs a fresh Python to check that importing astrometricslib does not import specutils
@@ -128,6 +133,13 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "build/tpm/setup_fingerprint.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form args only; reads power, display and GPU facts
 "build/tpm/record_phd2_contract.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # list-form calls of bwrap, indiserver, xvfb-run, PHD2 and indi_setprop, inside a sealed network
 "simulator/test/test_phd2_contract.py" = ["print"] # with `-s` it reports what real PHD2 sends beyond the stand-in
+"simulator/device_dropout.py" = ["print", "start-process-with-partial-path", "subprocess-without-shell-equals-true", "suspicious-subprocess-import", "suspicious-xml-element-tree-usage", "suspicious-xml-etree-import"] # runs indi_setprop on this computer; the XML is the simulated driver's own file
+"simulator/test/test_integration_faults_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "print"] # asks KStars with busctl in list form; with `-s` it reports the run
+"simulator/test/test_integration_night_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "print"] # starts the app's backend and busctl in list form; with `-s` it reports the evening
+"simulator/test/test_evening_helpers.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "hardcoded-password-func-arg"] # starts a small sleeping program in list form; "token" is a delete list's
+"simulator/test/evening_isolation.py" = ["assert", "print"] # guards of the evening test; with `-s` it reports the check
+"simulator/test/evening_record.py" = ["print"] # says the memory peaks in the output of the evening test
+"simulator/test/evening_processing.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "assert", "print"] # list-form flatpak and catalog-loader calls; helpers of the evening test
 "simulator/guiding_operator.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # list-form indi_getprop call against 127.0.0.1 only, read only
 "simulator/exposure_driver.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "print"] # list-form indi_setprop and indi_getprop calls against 127.0.0.1 only; a command-line program
 "build/tpm/seal_guard.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # list-form call of `ss`, read only
@@ -143,6 +155,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "simulator/test/test_status_reads_live.py" = ["invalid-function-name"] # PyIndi's own callback name
 "simulator/test/indi_server_support.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # starts the real indiserver and calls indi_getprop in list form, on 127.0.0.1 only
 "simulator/test/test_ekos_align_live.py" = ["print"] # with `-s` it reports the offsets and the seconds
+"simulator/test/test_phd2_start_live.py" = ["start-process-with-partial-path", "subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # starts PHD2 and the app's own scripts in list form, in a network of its own
 "simulator/test/test_kstars_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # logs in to the simulated telescope computer with its own ssh, in list form
 "simulator/test/test_world_setup.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # starts real indiserver processes and calls indi_setprop and indi_getprop in list form, on 127.0.0.1 only
 "simulator/test/test_observatory.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # runs the supervisor, `sleep` and `pgrep` in list form
@@ -156,6 +169,11 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "simulator/test/test_launch.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # runs the launcher and a fake backend in list form
 "simulator/steps.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form start of the fit process, always through the supervisor
 "simulator/mount_driver.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "suspicious-xml-etree-import", "suspicious-xml-element-tree-usage"] # list-form call of `ldd` on the installed INDI driver, read only; the XML is what the simulated drivers saved in the simulator's own folder
+"simulator/mount_extras.py" = ["suspicious-xml-etree-import", "suspicious-xml-element-tree-usage"] # reads what the world's own INDI server sends its driver on standard input
+"simulator/test/test_mount_play_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form indi_setprop calls on 127.0.0.1 only
+"simulator/test/test_mount_extras.py" = ["suspicious-xml-etree-import", "suspicious-xml-element-tree-usage"] # reads what the driver under test just wrote
+"simulator/camera_cooler.py" = ["suspicious-xml-etree-import", "suspicious-xml-element-tree-usage"] # reads what the world's own INDI server sends its driver on standard input
+"simulator/test/test_camera_cooler.py" = ["suspicious-xml-etree-import", "suspicious-xml-element-tree-usage", "subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # reads what the driver under test wrote; starts indiserver with simulators in list form
 "simulator/telescope_ssh.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"] # list-form call of ssh-keygen for the world's own keys
 "simulator/test/test_telescope_ssh.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "print"] # starts the world's ssh server and a private D-Bus in list form, on 127.0.0.1 only; with `-s` it reports the time of a reading
 "simulator/test/telescope_support.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # starts the world's ssh server and a private D-Bus in list form, on 127.0.0.1 only
@@ -213,6 +231,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "mcp_servers/**/test/**" = ["banned-api"] # so may an MCP server test
 "simulator/test/**" = ["banned-api"] # so may a simulator test
 "simulator/simulated_calibration.py" = ["banned-api"] # builds the two private records that the internal calls, which only the simulator uses, save
+"simulator/phd2_launch.py" = ["banned-api"] # PHD2's calibration step is worked out by the library, which has no public name for it
 "conftest.py" = ["banned-api"] # and the root test configuration
 "build/codegen/generate_types.py" = ["banned-api"] # TS codegen introspects the full model surface, not just the public API
 "build/tpm/seed_library.py" = ["banned-api"] # the seeder writes the private guiding stores directly, into a throwaway library
@@ -235,14 +254,14 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "wayfindinglib/drivers/indi/test/test_enclosure_controller.py" = ["invalid-function-name"] # fake enclosure device/client mocks PyIndi's camelCase interface
 "wayfindinglib/drivers/test/test_indi_reconnect.py" = ["invalid-function-name"] # fake client overrides PyIndi's camelCase interface
 "wayfindinglib/drivers/test/test_indi_property_state.py" = ["invalid-function-name"] # fake properties mock the same PyIndi camelCase interface
-"wayfindinglib/drivers/indi/test/test_switch_controller.py" = ["invalid-function-name"] # fake powerbox device/client mocks PyIndi's camelCase interface
+"wayfindinglib/drivers/indi/test/test_camera_cooling.py" = ["invalid-function-name"] # fake INDI session mocks PyIndi's camelCase isServerConnected
 "wayfindinglib/drivers/indi/test/test_weather_controller.py" = ["invalid-function-name"] # fake powerbox device mocks PyIndi's camelCase getNumber
 
-# Layer rules from .claude/CLAUDE.md section 2 ("Architecture & Unidirectional Layering Rules"),
+# Layer rules from .claude/CLAUDE.md ("Who may use whom") and .claude/rules/libraries.md,
 # checked by `lint-imports`. `ignore_imports` lists the violations that exist today.
 # An entry goes when its code is fixed; the list ends empty.
 
-# Existing violations of the error, logging, and import rules (.claude/CLAUDE.md sections 1
+# Existing violations of the error, logging, and import rules (.claude/CLAUDE.md, sections 1
 # and 2). An entry goes when its code is fixed. Do not add to it.
 ".claude/hooks/guard_destructive.py" = ["print"]
 "astrometricslib/utilities/test/test_parallel_batch.py" = ["print"]

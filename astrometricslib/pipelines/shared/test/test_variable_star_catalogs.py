@@ -13,7 +13,6 @@ import types
 
 import numpy as np
 import pytest
-import requests
 from astropy.table import MaskedColumn, Table
 
 from astrometricslib._internal.drivers.catalog_answer_store import catalog_answers_path
@@ -115,17 +114,16 @@ def test_gaia_classes_are_read_from_one_field_request(monkeypatch: pytest.Monkey
     assert asked == [HARVARD_VIZIER]
 
 
-def test_gaia_classes_fall_back_and_fail_like_vsx(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Strasbourg answers when Harvard is down; both down raises."""
+def test_gaia_classes_are_asked_once_and_fail_like_vsx(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the preferred server down, the other is not a second try."""
     rows = Table({"Source": [111], "Class": ["RR"], "RA_ICRS": [10.0], "DE_ICRS": [20.0]})
     positions = catalogs.build_position_table([("A", 10.0, 20.0)])
     asked = install_fake_vizier(monkeypatch, {HARVARD_VIZIER: ConnectionError("down"), CDS_VIZIER: rows})
-    assert catalogs.look_up_gaia_classes(positions) == {111: "RR"}
-    assert asked == [HARVARD_VIZIER, CDS_VIZIER]
-    forget_stored_answers()
-    install_fake_vizier(monkeypatch, {HARVARD_VIZIER: ConnectionError("a"), CDS_VIZIER: ConnectionError("b")})
+
     with pytest.raises(CatalogUnavailableError, match="no stored results"):
         catalogs.look_up_gaia_classes(positions)
+
+    assert asked == [HARVARD_VIZIER]
 
 
 def forget_stored_answers() -> None:
@@ -197,11 +195,8 @@ def install_fake_vizier(
 
     configuration = types.SimpleNamespace(get_vizier_preferred_server=lambda: preferred)
     monkeypatch.setitem(sys.modules, "astroquery.vizier", types.SimpleNamespace(Vizier=FakeVizier))
-    # The gateway now owns the settings lookup and the memory of which
-    # server answered last.
+    # The gateway owns the settings lookup.
     monkeypatch.setattr(gateway, "get_configuration", lambda: configuration)
-    monkeypatch.setattr(gateway, "_last_answered", {})
-    monkeypatch.setattr(gateway, "_preference_when_remembered", {})
     return asked
 
 
@@ -216,31 +211,16 @@ def test_the_field_is_asked_of_harvard_first_by_default(monkeypatch: pytest.Monk
     assert list(matches["id"]) == ["A"]
 
 
-def test_the_field_falls_back_to_strasbourg_when_harvard_is_down(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A refused connection or a 504 hands the field to the other server."""
-    for failure in (
-        ConnectionError("down"),
-        requests.exceptions.HTTPError(response=types.SimpleNamespace(status_code=504)),
-    ):
-        forget_stored_answers()
-        asked = install_fake_vizier(monkeypatch, {HARVARD_VIZIER: failure, CDS_VIZIER: vsx_field_rows()})
-
-        matches = catalogs.look_up_vsx(catalogs.build_position_table([("A", 10.0, 20.0)]))
-
-        assert asked == [HARVARD_VIZIER, CDS_VIZIER]
-        assert list(matches["id"]) == ["A"]
-
-
-def test_when_both_servers_fail_the_error_reaches_the_caller(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_failed_field_question_reaches_the_caller_after_one_try(monkeypatch: pytest.MonkeyPatch) -> None:
     """No answer is invented; with nothing stored the star stays unverified."""
     asked = install_fake_vizier(
-        monkeypatch, {HARVARD_VIZIER: ConnectionError("first"), CDS_VIZIER: TimeoutError("second")}
+        monkeypatch, {HARVARD_VIZIER: ConnectionError("first"), CDS_VIZIER: vsx_field_rows()}
     )
 
-    with pytest.raises(CatalogUnavailableError, match="second"):
+    with pytest.raises(CatalogUnavailableError, match="first"):
         catalogs.look_up_vsx(catalogs.build_position_table([("A", 10.0, 20.0)]))
 
-    assert len(asked) == 2
+    assert asked == [HARVARD_VIZIER]
 
 
 def test_an_answer_that_hit_the_row_limit_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:

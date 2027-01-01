@@ -36,7 +36,6 @@ def test_task_that_returns_a_result_is_completed() -> None:
     service._jobs[job_id]["future"].result(timeout=5)
 
     job_service.update_job.assert_called_with("job1", status="completed", progress=100.0)
-    assert service.get_all_processes()[0]["status"] == "finished"
 
 
 def test_task_that_raises_is_failed() -> None:
@@ -58,7 +57,6 @@ def test_task_that_raises_is_failed() -> None:
         service._jobs[job_id]["future"].result(timeout=5)
 
     job_service.update_job.assert_called_with("job1", status="failed", status_message="No stars found.")
-    assert service.get_all_processes()[0]["status"] == "failed"
 
 
 def test_task_that_returns_nothing_is_failed() -> None:

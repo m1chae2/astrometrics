@@ -15,7 +15,6 @@ from astropy import units as u
 from astropy.coordinates import SkyCoord
 
 from astrometricslib.models.known_variability import KnownVariability, classify_simbad_object_types
-from astrometricslib.models.target import Target
 
 # The column the all-types field arrives in, under the names it has had.
 ALL_TYPES_COLUMNS = ("alltypes.otypes", "ALLTYPES.OTYPES", "otypes")
@@ -127,16 +126,6 @@ def separation_arcsec(first: tuple[float, float], second: tuple[float, float]) -
     )
 
 
-# Stop after this many requests in a row fail, so a run does not keep asking a
-# service that is down (the same limit as the star backfill).
-CONSECUTIVE_FAILURE_LIMIT = 3
-
-# Targets per SIMBAD request. Each target is asked about by up to three names,
-# each in up to three spellings, so 20 targets keep a request near the
-# 200-identifier size the star backfill uses.
-TARGETS_PER_REQUEST = 20
-
-
 # SIMBAD's mark in front of a common name, as in "NAME Vega".
 SIMBAD_NAME_PREFIX = "NAME "
 
@@ -224,25 +213,6 @@ def normalize_name(name: str) -> str:
     """
     key = re.sub(r"\s+", " ", name.replace("_", " ").replace("\u00a0", " ")).strip().upper()
     return key.removeprefix(SIMBAD_NAME_PREFIX)
-
-
-def names_to_try(target: Target) -> list[str]:
-    """List the names to look a target up by, best first.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-
-    Returns
-    -------
-    names : `list` [`str`]
-        The id, the common name, and the first designation of an id that names
-        two objects ("M 52" for "M 52 - Bubble Nebula"). SIMBAD resolves that
-        first designation.
-    """
-    names = [target.id, target.name, target.id.split(" - ")[0]]
-    return list(dict.fromkeys(name.strip() for name in names if name and name.strip()))
 
 
 def name_variants(name: str) -> list[str]:

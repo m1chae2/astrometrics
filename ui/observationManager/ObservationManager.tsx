@@ -1,9 +1,9 @@
 /**
  * @file ObservationManager.tsx
  * @description Main container for the Observation Manager display. The Execution Queue spans the top;
- * under it are the observations (left) and the editor. An observation is in one place: in tonight's
- * queue, or else in the lists. One observation is picked at a time, as a card or a row, and the
- * editor shows it.
+ * under it are the observations (left) and the editor. An open observation is in one place: in tonight's
+ * queue, or else in the lists. A finished one is under Complete right away as well. One observation is
+ * picked at a time, as a card or a row, and the editor shows it.
  */
 import React from 'react';
 import { ObservationLibraryPanel } from './ObservationLibraryPanel';
@@ -16,13 +16,15 @@ import { useDeselect } from './hooks/useDeselect';
 import { liveCardId } from './liveCard';
 import { useIsDisplayActive } from '../common/context/DisplayActiveContext';
 import { useObservationDraft } from './hooks/useObservationDraft';
-import { refreshNoticeText, targetKey } from './observationModel';
+import { isCalibrationOnly, isOfDarkLine, refreshNoticeText, targetKey } from './observationModel';
+import type { DarkValues } from './DarksForm';
+import { tellRefusal } from '../common/utils/sessionFailures';
 import { useOptionalAstrometrics } from '../common/context/AstrometricsContext';
 import { useTargetContext } from '../common/context/TargetContext';
 import { createTarget } from '../common/services/targetService';
 import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout';
 import { useReportModeReady } from '../common/utils/appBootReadiness';
-import { FrameType, Observation } from '../common/types/backendTypes';
+import { DarkRow, ExposureRequest, FilterType, FrameType, Observation } from '../common/types/backendTypes';
 import { useQuery } from '@tanstack/react-query';
 import { SUGGESTION_REFRESH_NOTICE_QUERY_KEY, SuggestionRefreshCounts } from '../common/queries/observationQueryKeys';
 import { callBackend } from '../common/services/backendApi';
@@ -61,7 +63,7 @@ export const ObservationManager: React.FC = () => {
     const [lastSeen, setLastSeen] = React.useState<Observation | null>(null);
 
     const queued = React.useMemo(() => tonight.tonight?.observations ?? [], [tonight.tonight]);
-    /** What the lists show: everything that is not in tonight's queue. */
+    /** What the lists show: everything that is not in tonight's queue, and what was finished in it. */
     const listed = React.useMemo(() => {
         const ids = new Set(queued.map((item) => item.id));
         const targets = new Set(queued.map((item) => targetKey(item.target_id)));
@@ -70,8 +72,12 @@ export const ObservationManager: React.FC = () => {
         return {
             suggested: library.lists.suggested.filter(open),
             planned: library.lists.planned.filter(open),
-            // A past night of a queued target is a record of its own.
-            complete: library.lists.complete.filter((item) => !ids.has(item.id)),
+            // What was finished tonight is at the top, from the queue, which has its newest copy. A past
+            // night of a queued target is a record of its own.
+            complete: [
+                ...queued.filter((item) => item.status === 'complete').reverse(),
+                ...library.lists.complete.filter((item) => !ids.has(item.id)),
+            ],
         };
     }, [library.lists, queued]);
     // The queue comes first: it has the newest copy of what it holds.
@@ -181,6 +187,7 @@ export const ObservationManager: React.FC = () => {
         const created = await editorActions.createObservation(draft.target_id, {
             exposures: draft.plan?.exposures ?? [],
             ...(draft.plan?.dither ? { dither: draft.plan.dither } : {}),
+            ...(draft.notes ? { notes: draft.notes } : {}),
         });
         if (created) handleSelect(created);
     };
@@ -228,19 +235,106 @@ export const ObservationManager: React.FC = () => {
         void editorActions.editObservation(observation.id, { exposures: rows }, observation.revision);
     };
 
+    /**
+     * Saves the text the user wrote about an observation, with the message of a refusal where it was written.
+     * @param actions The writes of the list or of the editor.
+     * @return How to save one, resolving to false when refused.
+     */
+    const noteSaver = (actions: typeof editorActions) => async (observation: Observation, notes: string) => (
+        await actions.editObservation(observation.id, { notes }, observation.revision)
+    ) !== null;
+
     /** Saves tonight's observations as a new list of ids. */
     const saveTonight = (observationIds: string[]) => {
         if (tonight.tonight) void tonight.setObservationIds(tonight.tonight, observationIds);
     };
 
-    /** Takes the dark rows out of every observation of tonight that has them. */
-    const handleRemoveDarks = async () => {
-        for (const item of queued) {
+    /** Says why the night's calibration frames were not saved. */
+    const tellDarksFailure = (message: string | null) => {
+        if (message === null) return;
+        tellRefusal(message
+            ? `Could not save the calibration frames: ${message}`
+            : 'Could not save the calibration frames. Try again.');
+    };
+
+    /**
+     * Takes calibration rows out of observations of tonight.
+     * @param observations The observations to look through.
+     * @param matches True for a calibration row to take out.
+     * @return The ids of those that held nothing else.
+     */
+    const stripDarks = async (observations: Observation[], matches: (row: ExposureRequest) => boolean) => {
+        const emptied: string[] = [];
+        for (const item of observations) {
             const rows = item.plan?.exposures ?? [];
-            const lights = rows.filter((row) => row.frame_type !== FrameType.DARK);
-            if (lights.length === rows.length) continue;
-            await editorActions.editObservation(item.id, { exposures: lights }, item.revision);
+            const kept = rows.filter((row) => (row.frame_type ?? FrameType.LIGHT) === FrameType.LIGHT || !matches(row));
+            if (kept.length === rows.length) continue;
+            const saved = await editorActions.editObservation(item.id, { exposures: kept }, item.revision);
+            if (saved && kept.length === 0) emptied.push(item.id);
         }
+        return emptied;
+    };
+
+    /** Takes observations out of tonight. */
+    const takeOut = async (ids: string[]) => {
+        if (ids.length === 0 || !tonight.tonight) return;
+        const kept = (tonight.tonight.observations ?? []).map((item) => item.id).filter((id) => !ids.includes(id));
+        await tonight.setObservationIds(tonight.tonight, kept);
+    };
+
+    /**
+     * Takes calibration frames out of tonight: the night's own, and the rows of its observations. An
+     * observation that held only those leaves tonight.
+     * @param matches True for a calibration row to take out.
+     */
+    const removeDarks = async (matches: (row: ExposureRequest) => boolean) => {
+        const emptied = await stripDarks(queued, matches);
+        if (!tonight.tonight?.calibration?.some(matches)) {
+            await takeOut(emptied);
+            return;
+        }
+        tellDarksFailure(await tonight.saveDarks((current) => ({
+            calibration: (current?.calibration ?? []).filter((row) => !matches(row)), remove: emptied,
+        })));
+    };
+
+    /**
+     * Adds calibration frames to tonight, or changes one line of the Calibration card among the night's own.
+     * @param values The type and what it asks, from the form.
+     * @param line The line being changed, or null for new frames.
+     */
+    const saveDarks = async (values: DarkValues, line: DarkRow | null) => {
+        tellDarksFailure(await tonight.saveDarks((current) => {
+            const own = current?.calibration ?? [];
+            const changed = line ? own.find((row) => isOfDarkLine(row, line)) : undefined;
+            // A line that changes its type starts a new row.
+            const kept = changed?.frame_type === values.frameType ? changed : undefined;
+            const row: ExposureRequest = {
+                ...kept,
+                frame_type: values.frameType,
+                // A flat's exposure is found automatically, and a bias takes the camera's shortest.
+                exposure_s: values.frameType === FrameType.DARK ? values.exposureS : kept?.exposure_s ?? null,
+                count: values.count,
+                ...(values.frameType === FrameType.FLAT ? { filter: values.filter as FilterType } : {}),
+            };
+            return { calibration: [...own.filter((item) => !line || !isOfDarkLine(item, line)), row] };
+        }));
+    };
+
+    /**
+     * Removes the picked observation's exposure row. One of tonight that planned only calibration frames,
+     * and has none left, leaves tonight.
+     * @param index The row's place in the plan.
+     */
+    const handleRemoveExposure = (index: number) => {
+        const isLastDark = !!draft && isCalibrationOnly(draft) && draft.plan?.exposures?.length === 1
+            && queued.some((item) => item.id === draft.id);
+        if (!isLastDark) {
+            removeExposure(index);
+            return;
+        }
+        setEditing(null);
+        void stripDarks(queued.filter((item) => item.id === draft.id), () => true).then(takeOut);
     };
 
     /**
@@ -268,7 +362,9 @@ export const ObservationManager: React.FC = () => {
                         (tonight.tonight?.observations ?? []).map((item) => item.id).filter((itemId) => itemId !== id)
                     )}
                     onReorder={saveTonight}
-                    onRemoveDarks={() => { void handleRemoveDarks(); }}
+                    onRemoveDarks={() => { void removeDarks(() => true); }}
+                    onSaveDarks={(values, line) => { void saveDarks(values, line); }}
+                    onRemoveDarkLine={(line) => { void removeDarks((row) => isOfDarkLine(row, line)); }}
                     onEditRow={handleEditRow}
                     editingRow={editing}
                     isSaving={tonight.isSaving}
@@ -301,12 +397,12 @@ export const ObservationManager: React.FC = () => {
                             onDismissActionError={libraryActions.dismissActionError}
                             onDismissSuggestion={handleDismiss}
                             draft={draft}
+                            onSaveNote={noteSaver(libraryActions)}
                             onEditRow={handleEditRow}
                             editingRow={editing}
                             onRemoveRow={handleRemoveRow}
                             onDelete={(observation) => { void handleDelete(observation); }}
                             onPlanAgain={handlePlanAgain}
-                            isTonightLocked={isSessionOn}
                             addStates={tonight.addStates}
                             onAddToTonight={(observation) => { void handleAddToTonight(observation); }}
                             refreshNotice={refreshNotice}
@@ -323,10 +419,11 @@ export const ObservationManager: React.FC = () => {
                             beside={<WeatherPanel tonight={shownPackage} selectedId={selectedId} />}
                             onAddExposure={addExposure}
                             onUpdateExposure={updateExposure}
-                            onRemoveExposure={removeExposure}
+                            onRemoveExposure={handleRemoveExposure}
                             onChangeDither={setDither}
                             onChangeTiming={setTiming}
                             onSetExposures={setExposures}
+                            onSaveNote={noteSaver(editorActions)}
                             isTonight={queued.some((item) => item.id === selectedId)}
                             errorMessage={editorActions.actionError}
                             onDismissError={editorActions.dismissActionError}

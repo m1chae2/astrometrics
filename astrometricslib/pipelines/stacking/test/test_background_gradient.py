@@ -228,6 +228,7 @@ def _configure(monkeypatch: pytest.MonkeyPatch, graxpert: str | None) -> None:
             get_preview_colour_calibration_enabled=lambda: False,
             get_preview_star_width_match_enabled=lambda: False,
             get_preview_colour_calibration_method=lambda: "stars",
+            get_value=lambda section, key, fallback=None: fallback,
         ),
     )
 

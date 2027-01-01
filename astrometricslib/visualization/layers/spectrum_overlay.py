@@ -2,7 +2,6 @@
 
 import numpy as np
 from matplotlib.axes import Axes
-from matplotlib.widgets import Button
 
 from astrometricslib.pipelines.spectroscopy.pre_processing.optics_physics import BALMER_SERIES_NM
 from astrometricslib.visualization.visualization_config import VisualizationConfig
@@ -23,8 +22,7 @@ class SpectrumOverlay:
         A second axis for the calibrated spectrum (the best available
         correction -- see `_render_corrected_spectrum`), shown side by
         side with the raw one rather than behind a toggle. When omitted,
-        only `axis` is drawn, and a toggle button switches it between
-        raw and corrected (see `add_quantum_efficiency_correction_toggle`).
+        only `axis` is drawn, with the corrected spectrum.
     """
 
     def __init__(self, axis, fig, config: VisualizationConfig, corrected_axis=None) -> None:  # ruff: ignore[missing-type-function-argument]
@@ -35,12 +33,8 @@ class SpectrumOverlay:
         self.balmer_lines_visible = False
         self.balmer_line_artists = []
         self.balmer_label_artists = []
-        self.balmer_button = None
-        # Only meaningful when there is no separate `ax_corrected`: with
-        # one axis, a toggle switches it between raw and corrected;
-        # with two, both are always shown and this is unused.
+        # With one axis it shows the corrected spectrum; with two, both.
         self.quantum_efficiency_corrected_view_active = True
-        self.quantum_efficiency_toggle_button = None
         self.active_quantum_efficiency_corrected_intensities = None
         self.active_response_corrected_intensities = None
 
@@ -190,94 +184,6 @@ class SpectrumOverlay:
 
         if self.balmer_lines_visible and wavelengths is not None:
             self.draw_spectral_lines(self.active_spectral_type, wavelengths)
-
-    def add_balmer_toggle(self) -> None:
-        """Add the Balmer line toggle button to the plot."""
-        bbox = self.ax.get_position()
-        width, height = 0.25, 0.04
-        x0 = bbox.x1 - width - 0.005
-        y0 = bbox.y0 - height - 0.055
-
-        ax_button = self.fig.add_axes([x0, y0, width, height])
-        self.balmer_button = Button(
-            ax_button,
-            "Show Balmer Lines",
-            color=self.config.button_color,
-            hovercolor=self.config.button_hover,
-        )
-        self.balmer_button.on_clicked(self.toggle_balmer_lines)
-
-    def add_quantum_efficiency_correction_toggle(self) -> None:
-        """Add the raw/corrected toggle button to the plot.
-
-        Only useful in single-axis mode (`self.ax_corrected is None`):
-        with two axes, raw and corrected are always shown side by side
-        and there is nothing for this toggle to switch.
-
-        Positioned directly below the Balmer-line toggle so the two
-        buttons don't overlap.
-        """
-        if self.ax_corrected is not None:
-            return
-        bbox = self.ax.get_position()
-        width, height = 0.25, 0.04
-        x0 = bbox.x1 - width - 0.005
-        y0 = bbox.y0 - height - 0.055 - height - 0.02
-
-        ax_button = self.fig.add_axes([x0, y0, width, height])
-        self.quantum_efficiency_toggle_button = Button(
-            ax_button,
-            self._corrected_view_button_label(),
-            color=self.config.button_color,
-            hovercolor=self.config.button_hover,
-        )
-        self.quantum_efficiency_toggle_button.on_clicked(self.toggle_quantum_efficiency_corrected_view)
-
-    def _corrected_view_button_label(self) -> str:
-        """Give the toggle button's label for the view it would switch to.
-
-        Names whichever correction is actually available for the active
-        star, since a response correction is only derived for some
-        cameras and a fainter/redder star can fall outside its valid
-        wavelength range even when one exists.
-
-        Returns
-        -------
-        label : `str`
-            The button's next label.
-        """
-        if self.quantum_efficiency_corrected_view_active:
-            return "Show Raw Intensity"
-        if self.active_response_corrected_intensities is not None:
-            return "Show Normalized Flux"
-        return "Show QE-Corrected Intensity"
-
-    def toggle_quantum_efficiency_corrected_view(self, event) -> None:  # ruff: ignore[missing-type-function-argument]
-        """Toggle between raw counts and the best available correction."""
-        self.quantum_efficiency_corrected_view_active = not self.quantum_efficiency_corrected_view_active
-        if self.quantum_efficiency_toggle_button is not None:
-            self.quantum_efficiency_toggle_button.label.set_text(self._corrected_view_button_label())
-
-        self._render_active_spectrum()
-        self.fig.canvas.draw_idle()
-
-    def toggle_balmer_lines(self, event) -> None:  # ruff: ignore[missing-type-function-argument]
-        """Toggle Balmer line visibility.
-
-        Draws or clears vertical Balmer line overlays on the plot.
-        """
-        self.balmer_lines_visible = not self.balmer_lines_visible
-        if not self.balmer_lines_visible:
-            self.clear_spectral_lines()
-            if self.balmer_button is not None:
-                self.balmer_button.label.set_text("Show Balmer Lines")
-        else:
-            if self.balmer_button is not None:
-                self.balmer_button.label.set_text("Hide Balmer Lines")
-            if hasattr(self, "active_wavelengths") and self.active_wavelengths is not None:
-                self.draw_spectral_lines(self.active_spectral_type, self.active_wavelengths)
-
-        self.fig.canvas.draw_idle()
 
     def clear_spectral_lines(self) -> None:
         """Remove spectral line artists from the plot."""

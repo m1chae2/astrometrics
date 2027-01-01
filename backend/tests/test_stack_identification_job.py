@@ -139,16 +139,16 @@ def _target(stack_path: str) -> Target:
 
 
 def _record(star_id: str, name: str = "", aliases: list[str] | None = None, gaia: int | None = None) -> Any:
-    """Make a stand-in star record with the fields the backend reads.
+    """Make a stand-in star summary with the fields the backend reads.
 
     Returns
     -------
-    record : `SimpleNamespace`
-        ``id``, ``name`` and a ``catalog`` with ``aliases`` and
-        ``gaia_source_id``.
+    summary : `SimpleNamespace`
+        ``id``, ``name``, ``aliases`` and ``gaia_source_id``.
     """
-    catalog = SimpleNamespace(aliases=aliases or [], gaia_source_id=gaia)
-    return SimpleNamespace(id=star_id, name=name, catalog=catalog)
+    return SimpleNamespace(
+        id=star_id, name=name, aliases=aliases or [], gaia_source_id=None if gaia is None else str(gaia)
+    )
 
 
 def _orchestrator(
@@ -169,8 +169,7 @@ def _orchestrator(
     target : `Target`, optional
         The target the target service gives.
     records : `Iterable`, optional
-        The stars with photometry ``stars.query`` lists (``stars.get`` gives
-        each whole).
+        The stars with photometry ``stars.query`` lists.
     spectra_records : `Iterable`, optional
         The stars with a spectrum ``stars.query`` lists when asked with
         ``has_spectra``.
@@ -194,12 +193,9 @@ def _orchestrator(
         processing=SimpleNamespace(astrometry=SimpleNamespace(run=run or MagicMock())),
         stars=SimpleNamespace(
             query=MagicMock(
-                side_effect=lambda **asked: [
-                    SimpleNamespace(id=record.id)
-                    for record in (spectra_records if asked.get("has_spectra") else records)
-                ]
+                side_effect=lambda **asked: list(spectra_records if asked.get("has_spectra") else records)
             ),
-            get=MagicMock(side_effect={record.id: record for record in (*records, *spectra_records)}.get),
+            get=MagicMock(),
         ),
     )
     return AnalysisOrchestrator(
@@ -517,6 +513,67 @@ def test_the_photometry_set_is_not_rebuilt_while_a_job_runs(
     _wait_until(lambda: orchestrator._job_service.get_job(job_id).status == "completed")
     orchestrator.get_stack_identification("M 99", stack)
     assert query.call_count == 4  # the job is over: the new version rebuilds both
+
+
+@pytest.mark.parametrize("stars", [5, 500])
+def test_labels_take_two_star_queries_however_many_stars(tmp_path: Path, stars: int) -> None:
+    """No star is read on its own, however many or however often."""
+    stack = _write_stack(tmp_path, STAR_NAMES)
+    records = [_record(f"HD {number}") for number in range(stars)]
+    orchestrator = _orchestrator(tmp_path, target=_target(stack), records=records, spectra_records=records)
+
+    for _ in range(3):
+        orchestrator.get_stack_identification("M 99", stack)
+
+    assert orchestrator.astrometrics.stars.query.call_count == 2
+    orchestrator.astrometrics.stars.get.assert_not_called()
+
+
+@pytest.mark.parametrize(("written_meanwhile", "queries"), [(False, 2), (True, 4)])
+def test_requests_that_arrive_together_share_one_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written_meanwhile: bool, queries: int
+) -> None:
+    """A second request waits for the first, unless the catalog changed."""
+    stack = _write_stack(tmp_path, STAR_NAMES)
+    record = _record("HD 172167", "Vega")
+    orchestrator = _orchestrator(tmp_path, target=_target(stack))
+    reading, release = threading.Event(), threading.Event()
+    version, asked, answers = ["v1"], [], []
+
+    def query(**filters: Any) -> list[Any]:
+        """Hold the first read until the second request has arrived.
+
+        Returns
+        -------
+        summaries : `list`
+            The one star, among those with photometry only.
+        """
+        reading.set()
+        release.wait(5)
+        return [] if filters.get("has_spectra") else [record]
+
+    def ask() -> None:
+        """Ask for the labels, keeping the answer."""
+        answers.append(orchestrator.get_stack_identification("M 99", stack))
+
+    orchestrator.astrometrics.stars.query.side_effect = query
+    monkeypatch.setattr(
+        stellar_service, "star_catalog_version", lambda _astrometrics: asked.append(1) or version[0]
+    )
+    first, second = threading.Thread(target=ask), threading.Thread(target=ask)
+    first.start()
+    assert reading.wait(5)
+    if written_meanwhile:
+        version[0] = "v2"
+    second.start()
+    # The first asks for the version twice, the second once before it waits.
+    _wait_until(lambda: len(asked) >= 3)
+    release.set()
+    first.join(5)
+    second.join(5)
+
+    assert orchestrator.astrometrics.stars.query.call_count == queries
+    assert [answer["identification"]["photometry_count"] for answer in answers] == [1, 1]
 
 
 def test_a_stack_with_no_plate_solution_says_so(tmp_path: Path) -> None:

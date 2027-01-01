@@ -200,6 +200,18 @@ describe('backendApi resilience and deduplication', () => {
     }
   });
 
+  /** A change that gets no answer is told in plain words, without the method's name. */
+  it('says in plain words that a command got no answer in time', async () => {
+    global.fetch = vi.fn().mockImplementation((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    }));
+    const words = 'No answer came in time.';
+    const toasts = await collectToasts(async () => {
+      await expect(callBackend('telescope:park', {} as never, { timeoutMs: 20 })).rejects.toThrow(words);
+    });
+    expect(toasts).toEqual([words]);
+  });
+
   /** A command the user asked for still reports a network failure. */
   it('still shows a toast when a user command cannot connect', async () => {
     global.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));

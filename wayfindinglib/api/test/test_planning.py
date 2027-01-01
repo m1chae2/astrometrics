@@ -258,6 +258,22 @@ def test_visibility_uses_the_blocked_sky_saved_for_the_equipment(isolated_butler
     assert [saved.model_dump() for saved in report.horizon_zones] == [zone]
 
 
+def test_visibility_places_the_sun_where_it_is_at_the_time_asked(isolated_butler: DiskButler) -> None:
+    """A Sun target with no position is answered, at any asked moment."""
+    planning = _planning(isolated_butler)
+
+    # The March equinox of 2026. The Sun is then at 0 h and 0 degrees of the
+    # date, which in catalog (J2000) terms is about 359.66, -0.15.
+    (equinox,) = planning.sky.get_visibility([Target(id="Sun")], time="2026-03-20T14:46:00Z").objects
+    assert equinox.ra_deg == pytest.approx(359.66, abs=0.1)
+    assert equinox.dec_deg == pytest.approx(-0.15, abs=0.1)
+
+    # A day later it has moved about 0.9 degrees east, past 0 h.
+    (later,) = planning.sky.get_visibility([Target(id="Sun")], time="2026-03-21T14:46:00Z").objects
+    assert later.ra_deg == pytest.approx(0.57, abs=0.1)
+    assert later.dec_deg == pytest.approx(0.25, abs=0.1)
+
+
 def test_get_visibility_refuses_span_arguments_for_one_moment(isolated_butler: DiskButler) -> None:
     """step_min and include=["samples"] need an until; names are refused."""
     planning = _planning(isolated_butler)

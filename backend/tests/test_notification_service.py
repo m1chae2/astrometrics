@@ -34,7 +34,6 @@ def test_corrupt_file_is_backed_up_and_replaced(tmp_path: Path, caplog: pytest.L
     with caplog.at_level(logging.DEBUG, logger="backend.services.infrastructure.notification_service"):
         service.notify("M 31", "Stack finished")
         notifications = service.get_notifications()
-        service.mark_as_read("M 31_0")
 
     backups = list(tmp_path.glob("notifications.json.corrupt-*"))
     assert len(backups) == 1
@@ -51,7 +50,6 @@ def test_reads_tolerate_a_corrupt_file(tmp_path: Path) -> None:
     service = NotificationService(str(storage))
 
     assert service.get_notifications() == []
-    service.mark_as_read("x")
 
     assert len(list(tmp_path.glob("notifications.json.corrupt-*"))) == 1
     assert json.loads(storage.read_text()) == []

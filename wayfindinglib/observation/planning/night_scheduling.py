@@ -4,7 +4,9 @@ Description: ``planner.schedules.arrange``. With a schedule, its observations
 are put in the order with the least air mass (`analytics.night_schedule`);
 nothing is added, removed or changed, and those that do not fit the night go to
 the end. Without one, a schedule is built from the user's planned observations
-and then the suggestions, taking what fits wholly in the dark.
+and then the suggestions, taking what fits wholly in the dark. A suggestion put
+in this way is the app's choice: taken out unchanged, before it ran, it is a
+suggestion again (`schedule_records`).
 """
 
 from __future__ import annotations
@@ -131,6 +133,18 @@ def _lights_s(observation: Observation) -> float:
         return 0.0
     rows = zip(observation.plan.exposures, observation.remaining.exposures, strict=False)
     return sum(left.time_s for row, left in rows if row.frame_type == FrameType.LIGHT)
+
+
+def _is_calibration_only(observation: Observation) -> bool:
+    """Say whether an observation plans calibration frames and nothing else.
+
+    Returns
+    -------
+    is_calibration_only : `bool`
+        `False` for a plan with no rows.
+    """
+    rows = observation.plan.exposures
+    return bool(rows) and all(row.frame_type != FrameType.LIGHT for row in rows)
 
 
 def _candidates(
@@ -283,7 +297,8 @@ def arrange(
     else:
         wanted = schedule.night
     dark = _night_of(context, wanted)
-    if schedule is not None and schedule.observations:
+    # A night that holds only darks is filled like an empty one.
+    if schedule is not None and not all(map(_is_calibration_only, schedule.observations)):
         members = list(schedule.observations)
         done = [item for item in members if _lights_s(item) <= 0]
         left = [item for item in members if _lights_s(item) > 0]
@@ -294,7 +309,9 @@ def arrange(
         return update_schedule(context, schedule, {"observations": order})
     placed, _others = _ordered(context, _to_build_from(context), dark)
     if schedule is None:
-        return create_schedule(context, wanted, placed)
+        return create_schedule(context, wanted, placed, is_picked_by_app=True)
     if not placed:
         return with_night_times(context, schedule)
-    return update_schedule(context, schedule, {"observations": placed})
+    return update_schedule(
+        context, schedule, {"observations": [*schedule.observations, *placed]}, is_picked_by_app=True
+    )

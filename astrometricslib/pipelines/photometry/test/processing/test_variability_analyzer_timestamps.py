@@ -325,3 +325,20 @@ def test_a_solution_without_a_sky_map_leaves_the_frame_out(tmp_path: Path) -> No
 
     assert [Path(frame.path).name for frame in analyzer.frames_without_solution] == ["f1.fits"]
     assert "no sky map" in analyzer.frames_without_solution[0].reason
+
+
+def test_a_left_out_first_frame_is_named(tmp_path: Path) -> None:
+    """The session's reference frame is reported by its path when rejected."""
+    # A thin cloud dims the first frame only, by a fifth.
+    dimmed = [replace(star, flux_adu=0.8 * star.flux_adu) for star in _star_field()]
+    first = tmp_path / "f0.fits"
+    make_photometry_fits(first, dimmed, date_obs=GOOD_DATES[0], exptime_s=30.0, shape=FRAME_SHAPE, seed=0)
+    paths = [str(first)]
+    paths += [_write_frame(tmp_path / f"f{index}.fits", GOOD_DATES[index], index) for index in range(1, 8)]
+    analyzer = VariabilityAnalyzer()
+    analyzer.process(paths, _solves(paths), max_workers=1)
+
+    analyzer.normalize_light_curves()
+
+    assert analyzer.rejected_files == [str(first)]
+    assert "Unknown" not in [frame.frame_path for frame in analyzer.frame_ensemble_composition]

@@ -28,7 +28,7 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
    :class: tip
    - Calibration and master frames: [Siril](https://siril.readthedocs.io/en/stable/preprocessing/calibration.html), and its [stacking command](https://siril.readthedocs.io/en/stable/preprocessing/stacking.html).
    :::
-4. **Screen the frames.** The pipeline compares each frame with the others from the same night. Frames with clouds, trailed stars, a sudden change in sky brightness or a pointing off the field are set aside with a recorded reason, not deleted. You can put a set-aside frame back. Every later stack then uses it, even if it fails one of these checks, and the stack's warnings say which. That can make the stack worse. Only a frame that cannot be read or lined up with the others is still left out.
+4. **Screen the frames.** The pipeline compares each frame with the others from the same night. Frames with clouds, trailed stars, a sudden change in sky brightness or a pointing off the field are set aside with a recorded reason, not deleted. Clouds show as lost starlight: the same stars give much less light than in the clearest frames of that night, after allowing for the light the air takes from a low target. New frames are checked the same way as they arrive, so the verdict on a frame can change once clearer frames follow. You can put a set-aside frame back. Every later stack then uses it, even if it fails one of these checks, and the job log says which. That can make the stack worse. Only a frame that cannot be read or lined up with the others is still left out.
 
    :::{admonition} In Python
    :class: python-call
@@ -47,18 +47,19 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
    - Star alignment: [Siril registration](https://siril.readthedocs.io/en/stable/preprocessing/registration.html).
    - Combining with pixel rejection: [Siril stacking](https://siril.readthedocs.io/en/stable/preprocessing/stacking.html).
    :::
-6. **Merge the groups.** The group stacks are matched to the largest group, scaled to the same brightness and combined with a weight based on their noise. Edges that fewer frames cover are trimmed.
+6. **Merge the groups.** The group stacks are matched to the largest group, scaled to the same brightness and combined with a weight based on their noise. Their sky backgrounds are matched as well, so that no step shows where one group ends. The sky of the largest group is kept, unless the sky of another group is clearly more even. Only the difference between groups is removed, so a galaxy or nebula that every group shows stays. Edges that fewer frames cover are trimmed. In a spectral stack, the overexposed parts of a spectrum are left out of a group, and the shorter exposures fill them in.
 
    :::{admonition} Tools used
    :class: tip
    - Lining up the group stacks: [Siril plate solving](https://siril.readthedocs.io/en/stable/astrometry/platesolving.html) and [Siril registration](https://siril.readthedocs.io/en/stable/preprocessing/registration.html).
    :::
-7. **Make the preview.** A stack looks almost black on a screen. The preview removes the sky gradient, balances color, stretches the brightness to lift faint detail and reduces noise.
+7. **Make the preview.** A stack looks almost black on a screen. The preview removes the sky gradient, balances color, sharpens the bright parts of nebulas and galaxies, stretches the brightness to lift faint detail and reduces noise. Only the preview is sharpened, never the stack.
 
    :::{admonition} Tools used
    :class: tip
    - Sky gradient: [GraXpert](https://graxpert.com/).
-   - Color balance and stretch: [Siril](https://siril.readthedocs.io/en/stable/).
+   - Color balance, sharpening and stretch: [Siril](https://siril.readthedocs.io/en/stable/).
+   - Stars taken out before the sharpening: [StarNet](https://starnetastro.com/).
    - Noise reduction: [Cosmic Clarity](https://www.setiastro.com/).
    :::
 
@@ -79,6 +80,7 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
 
 - {py:meth}`astrometrics.processing.stacking.run <astrometricslib.StackingPipeline.run>` returns the stack it made, with its file and the number of frames used.
 - {py:meth}`astrometrics.processing.stacking.check_frames(target, planned=plan) <astrometricslib.StackingPipeline.check_frames>` gives the forecast for a {py:class}`PlannedExposures(count=36, exposure_s=300) <astrometricslib.PlannedExposures>`, in its `forecast`.
+- {py:meth}`astrometrics.processing.stacking.predict_signal_to_noise(target, [3600, 14400]) <astrometricslib.StackingPipeline.predict_signal_to_noise>` gives how clear faint stars would be with 1 or 4 hours in total, compared with the stack you have.
 - {py:meth}`astrometrics.processing.stacking.measure_noise_curve(target) <astrometricslib.StackingPipeline.measure_noise_curve>` shows whether more frames still help. It stacks half of the frames, then all of them, and compares how clear faint stars are. Twice the frames can make them at most about 41 percent clearer. It takes a minute or two for 100 frames and leaves your stack as it is.
 - {py:meth}`astrometrics.calibration.match(frames) <astrometricslib.CalibrationCatalog.match>` names the dark, bias and flat files that fit your frames.
 - {py:meth}`astrometrics.processing.stacking.compare(target) <astrometricslib.StackingPipeline.compare>` compares the stack with the one it replaced.
@@ -92,7 +94,7 @@ Open the Image Processing view, pick a target and click Stack Frames. Check Fram
 
 ## Quality checks
 
-The pipeline checks that enough frames were kept, that each master has enough calibration frames, that the calibration frames fit the light frames, that the brightest star is not too bright for the exposure, that the stars in the frames are not stretched, and that the stars are as sharp as the input frames predict. A failed check appears as a warning in the stack summary, and the stack is still built.
+The pipeline checks that enough frames were kept, that each master has enough calibration frames, that the calibration frames fit the light frames, that the brightest star, or in a spectral stack the brightest spectrum, is not too bright for the exposure, that the stars in the frames are not stretched, and that the stars are as sharp as the input frames predict. The checks of darks, temperature and clipping speak of the frames that are in the stack, not of the ones left out. A failed check is kept with the stack and in the job log, and the stack is still built. The stack summary in the app names only what is wrong with the result, such as flats that do not match or stretched stars.
 
 ## Summary
 

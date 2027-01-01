@@ -4,8 +4,8 @@ Description: `measure_raw_frame` measures a frame's stars (how many, how wide,
 how long the longest streak is), the sky level (overall and in a grid of
 boxes), the saturated pixels and any long straight trail from a satellite or
 aircraft. `measure_field_shift` and `measure_field_offset` say how far the star
-field moved between two frames. The stacker's set-aside check judges frames by
-these numbers.
+field moved between two frames, and `match_stars` pairs up the stars they
+share. The stacker's set-aside check judges frames by these numbers.
 
 The numeric limits below record how they were chosen and which data they were
 checked against. The saturation level comes from the camera's profile (a
@@ -781,10 +781,19 @@ def _match_shift(previous_stars: np.ndarray, stars: np.ndarray) -> tuple[tuple[f
     offsets = (stars[None, :, :2] - previous_stars[:, None, :2]).reshape(-1, 2)
     extent = int(np.abs(offsets).max()) + bin_pixels
     bins = np.arange(-extent, extent + 1, bin_pixels)
-    histogram, y_edges, x_edges = np.histogram2d(offsets[:, 0], offsets[:, 1], bins=[bins, bins])
-    peak_y, peak_x = np.unravel_index(histogram.argmax(), histogram.shape)
-    centre_y = y_edges[peak_y] + bin_pixels / 2
-    centre_x = x_edges[peak_x] + bin_pixels / 2
+    # Count only the cells that hold an offset, as `numpy.histogram2d` would:
+    # the full grid over a frame is millions of empty cells, and this runs
+    # for every pair of frames.
+    count = len(bins) - 1
+    index = np.searchsorted(bins, offsets, side="right") - 1
+    index[offsets == bins[-1]] = count - 1
+    inside = ((index >= 0) & (index < count)).all(axis=1)
+    cells, hits = np.unique(index[inside, 0] * count + index[inside, 1], return_counts=True)
+    if not len(cells):
+        return None, 0
+    peak_y, peak_x = divmod(int(cells[hits.argmax()]), count)
+    centre_y = bins[peak_y] + bin_pixels / 2
+    centre_x = bins[peak_x] + bin_pixels / 2
     agree = (np.abs(offsets[:, 0] - centre_y) < 6) & (np.abs(offsets[:, 1] - centre_x) < 6)
     votes = int(agree.sum())
     if votes < minimum_votes:
@@ -871,6 +880,72 @@ def measure_field_offset(
     # A star at p in the reference sits at p + shift in the frame, so the
     # frame centre falls at the reference centre - shift.
     return -float(shift_y), -float(shift_x), votes, False
+
+
+def match_stars(
+    reference_stars: np.ndarray, stars: np.ndarray, shape: tuple[int, int]
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Pair up the stars that two frames of one field share.
+
+    The shift from `measure_field_shift` gives a first set of pairs. A
+    least-squares similarity transform (shift, rotation and scale) is then
+    fitted to them and the stars are paired again, so that a field that has
+    slowly turned during a night keeps its outer stars.
+
+    Parameters
+    ----------
+    reference_stars, stars : `numpy.ndarray`
+        Star rows from `detect_stars` for the reference frame and the frame.
+    shape : `tuple` [`int`, `int`]
+        ``(height, width)`` of the frames in pixels.
+
+    Returns
+    -------
+    pairs : `tuple` [`numpy.ndarray`, `numpy.ndarray`] or `None`
+        Row numbers in `reference_stars` and in `stars`; the same position in
+        both arrays is one star. `None` when the frames cannot be matched.
+    """
+    found = measure_field_shift(reference_stars, stars, shape)
+    if found is None:
+        return None
+    shift_y, shift_x, _votes, turned = found
+    positions = reference_stars[:, :2]
+    predicted = np.array([shape[0] - 1, shape[1] - 1]) - positions if turned else positions.copy()
+    predicted += [shift_y, shift_x]
+    bin_pixels = resolve(_SHIFT_BIN_PIXELS).value
+
+    def nearest(expected: np.ndarray, tolerance: float) -> tuple[np.ndarray, np.ndarray]:
+        """Pair each expected place with the star there, one to one.
+
+        Returns
+        -------
+        reference_rows, rows : `numpy.ndarray`
+            The pairs within `tolerance` pixels that are each other's nearest.
+        """
+        distances = np.linalg.norm(stars[None, :, :2] - expected[:, None, :], axis=2)
+        rows = distances.argmin(axis=1)
+        order = np.arange(len(expected))
+        paired = (distances[order, rows] <= tolerance) & (distances.argmin(axis=0)[rows] == order)
+        return order[paired], rows[paired]
+
+    reference_rows, rows = nearest(predicted, 2 * bin_pixels)
+    if len(rows) < resolve(MINIMUM_MATCH_VOTES).value:
+        return None
+    y, x = positions[reference_rows, 0], positions[reference_rows, 1]
+    ones, zeros = np.ones_like(y), np.zeros_like(y)
+    design = np.vstack([np.column_stack([y, -x, ones, zeros]), np.column_stack([x, y, zeros, ones])])
+    scale_cos, scale_sin, move_y, move_x = np.linalg.lstsq(
+        design, np.concatenate([stars[rows, 0], stars[rows, 1]]), rcond=None
+    )[0]
+    fitted = np.column_stack([
+        scale_cos * positions[:, 0] - scale_sin * positions[:, 1] + move_y,
+        scale_sin * positions[:, 0] + scale_cos * positions[:, 1] + move_x,
+    ])
+    fitted_reference_rows, fitted_rows = nearest(fitted, bin_pixels)
+    # A fit that fits worse than the plain shift is not used.
+    if len(fitted_rows) < len(rows):
+        return reference_rows, rows
+    return fitted_reference_rows, fitted_rows
 
 
 RAW_FRAME_METHOD = 1

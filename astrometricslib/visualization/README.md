@@ -10,7 +10,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | `image_display.py` | Draws one image, with the found or named stars marked on it |
 | `focus_plots.py` | Draws how sharp the stars were against the focuser's temperature and position |
 | `sky_placement.py` | Finds where a stack picture lies on the sky, for the Planetarium. The picture must have a plate solution, because the telescope's own pointing is too rough |
-| `star_field_visualization.py`, `interaction_handler.py` | The star field that reacts to the mouse |
+| `interaction_handler.py` | Mouse clicks on a star field |
 | [`layers/`](layers/README.md) | The things drawn on top of the star field |
 | `star_values.py` | Reads the values to draw from a star's records |
 | `geometry.py`, `visualization_config.py` | Turned boxes and lines, and the shared colors and sizes |

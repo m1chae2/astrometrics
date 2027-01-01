@@ -6,6 +6,11 @@ file is the only place that opens that database file directly. Everything
 else asks these functions for cached stars or tells them to save some,
 instead of running SQL itself.
 
+The downloaded Gaia catalog (``local_catalogs/gaia_catalog``, every star to
+G = 18) is put in front of the cache: a tile that catalog holds is complete
+to its limit, its stars are read from it, and only fainter stars come from
+the cache or are downloaded. So every caller reads that catalog first.
+
 The cache is cut into sky tiles. A tile is one equal-area piece of the sky
 (see ``sky_tiles``), and a Gaia star's ID tells which tile it is in. The
 database has these tables:
@@ -40,6 +45,9 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
+from astrometricslib._internal.drivers.local_catalogs import gaia_catalog
 from astrometricslib._internal.drivers.sky_tiles import tile_of_source_id
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.paths import catalog_cache_directory
@@ -105,6 +113,7 @@ __all__ = [
     "record_star_dust",
     "record_tile_failure",
     "record_tile_fetch",
+    "star_places_in_tiles",
     "stars_by_source_id",
     "stars_in_tiles",
     "summarize_catalog_coverage",
@@ -289,6 +298,25 @@ def _star_tuple(row: Sequence[Any], include_proper_motion: bool) -> tuple:
     return (*star, row[4], row[5]) if include_proper_motion else star
 
 
+def _catalog_tuple(star: gaia_catalog.CatalogStar, include_proper_motion: bool) -> tuple:
+    """Turn a star of the downloaded catalog into the tuple callers read.
+
+    Parameters
+    ----------
+    star : `~gaia_catalog.CatalogStar`
+        The star.
+    include_proper_motion : `bool`
+        Add ``pmra`` and ``pmdec`` at the end.
+
+    Returns
+    -------
+    star_tuple : `tuple`
+        The layout of `_star_tuple`.
+    """
+    row = (star.source_id, star.ra, star.dec, star.g, star.pmra, star.pmdec)
+    return _star_tuple(row, include_proper_motion)
+
+
 # The length of a star tuple that carries the two dust values.
 _ROW_LENGTH_WITH_DUST = 9
 
@@ -308,8 +336,9 @@ def tile_status(config: Any, tiles: Iterable[int]) -> dict[int, float | None]:
     Returns
     -------
     depths : `dict` [`int`, `float` or `None`]
-        For each tile, the depth to which every star is cached (a Gaia G
-        magnitude), or `None` when no download of the tile has succeeded.
+        For each tile, the depth to which every star is stored (a Gaia G
+        magnitude), or `None` when the downloaded catalog does not hold the
+        tile and no download of it has succeeded.
     """
     wanted = [int(tile) for tile in tiles]
     depths: dict[int, float | None] = dict.fromkeys(wanted)
@@ -326,6 +355,8 @@ def tile_status(config: Any, tiles: Iterable[int]) -> dict[int, float | None]:
                 depths[int(tile)] = depth
     finally:
         connection.close()
+    for tile in gaia_catalog.complete_tiles(wanted, int(resolve(GAIA_TILE_LEVEL).value)):
+        depths[tile] = max(depths[tile] or 0.0, gaia_catalog.MAGNITUDE_LIMIT)
     return depths
 
 
@@ -376,18 +407,89 @@ def stars_in_tiles(
         completeness; ask `tile_status` or `missing_tiles` for that.
     """
     wanted = [int(tile) for tile in tiles]
+    level = int(resolve(GAIA_TILE_LEVEL).value)
+    held = gaia_catalog.complete_tiles(wanted, level)
+    found: list[tuple] = [
+        _catalog_tuple(star, include_proper_motion)
+        for star in gaia_catalog.stars_in_tiles([t for t in wanted if t in held], level, g_max)
+    ]
+    found.extend(_star_tuple(row, include_proper_motion) for row in _cached_rows(config, wanted, held, g_max))
+    return found
+
+
+def star_places_in_tiles(config: Any, tiles: Iterable[int], g_max: float) -> np.ndarray:
+    """Read the places and motions of the stored stars of some tiles.
+
+    The same stars as `stars_in_tiles`, as columns: a wide field holds more
+    than 100,000 stars, which are far quicker to read this way.
+
+    Parameters
+    ----------
+    config : `AppConfiguration`
+        The application settings.
+    tiles : `iterable` of `int`
+        Tile numbers at the `GAIA_TILE_LEVEL` level.
+    g_max : `float`
+        Only stars brighter than this G magnitude are returned.
+
+    Returns
+    -------
+    stars : `numpy.ndarray`
+        One record per star with the fields of
+        `~gaia_catalog.PLACE_COLUMNS`; an unknown value is NaN.
+    """
+    wanted = [int(tile) for tile in tiles]
+    level = int(resolve(GAIA_TILE_LEVEL).value)
+    held = gaia_catalog.complete_tiles(wanted, level)
+    downloaded = gaia_catalog.star_places_in_tiles([t for t in wanted if t in held], level, g_max)
+    cached = np.array(
+        [(int(row[0]), *row[1:6]) for row in _cached_rows(config, wanted, held, g_max)],
+        dtype=gaia_catalog.PLACE_COLUMNS,
+    )
+    return np.concatenate([downloaded, cached])
+
+
+def _cached_rows(config: Any, tiles: list[int], held: set[int], g_max: float) -> list[tuple]:
+    """Read from the tile cache the stars the downloaded catalog lacks.
+
+    Those are all stars of the tiles the catalog does not hold, and of the
+    tiles it holds only the stars fainter than its limit.
+
+    Parameters
+    ----------
+    config : `AppConfiguration`
+        The application settings.
+    tiles : `list` [`int`]
+        The tiles wanted.
+    held : `set` [`int`]
+        The tiles the downloaded catalog holds.
+    g_max : `float`
+        Only stars brighter than this G magnitude are wanted.
+
+    Returns
+    -------
+    rows : `list` [`tuple`]
+        ``(source_id, ra, dec, g, pmra, pmdec)`` of each star.
+    """
+    limit = gaia_catalog.MAGNITUDE_LIMIT
+    parts: list[tuple[list[int], float | None]] = [([t for t in tiles if t not in held], None)]
+    if g_max > limit:
+        parts.append(([t for t in tiles if t in held], limit))
     found: list[tuple] = []
     connection = connect_db(str(get_catalog_cache_path(config)))
     try:
         _ensure_schema(connection)
-        for start in range(0, len(wanted), _SQL_CHUNK):
-            chunk = wanted[start : start + _SQL_CHUNK]
-            marks = ",".join("?" * len(chunk))
-            cursor = connection.execute(
-                f"SELECT {_STAR_COLUMNS} FROM gaia_stars WHERE tile IN ({marks}) AND g < ?",  # ruff: ignore[hardcoded-sql-expression]
-                [*chunk, g_max],
-            )
-            found.extend(_star_tuple(row, include_proper_motion) for row in cursor.fetchall())
+        for part, g_min in parts:
+            for start in range(0, len(part), _SQL_CHUNK):
+                chunk = part[start : start + _SQL_CHUNK]
+                marks = ",".join("?" * len(chunk))
+                fainter = "" if g_min is None else " AND g >= ?"
+                values = [*chunk, g_max] if g_min is None else [*chunk, g_max, g_min]
+                cursor = connection.execute(
+                    f"SELECT {_STAR_COLUMNS} FROM gaia_stars WHERE tile IN ({marks}) AND g < ?{fainter}",  # ruff: ignore[hardcoded-sql-expression]
+                    values,
+                )
+                found.extend(cursor.fetchall())
     finally:
         connection.close()
     return found
@@ -414,7 +516,10 @@ def stars_by_source_id(
         cached are left out.
     """
     wanted = [int(source_id) for source_id in source_ids]
-    found: list[tuple] = []
+    held = gaia_catalog.stars_by_source_id(wanted)
+    found: list[tuple] = [_catalog_tuple(star, include_proper_motion) for star in held]
+    known = {star.source_id for star in held}
+    wanted = [source_id for source_id in wanted if source_id not in known]
     connection = connect_db(str(get_catalog_cache_path(config)))
     try:
         _ensure_schema(connection)
@@ -453,7 +558,11 @@ def dust_by_source_id(
         must ask the Gaia archive about it.
     """
     wanted = [int(source_id) for source_id in source_ids]
-    found: dict[int, tuple[float | None, float | None]] = {}
+    # The downloaded catalog holds the dust values of all its stars.
+    found: dict[int, tuple[float | None, float | None]] = {
+        star.source_id: (star.ebpminrp, star.ag) for star in gaia_catalog.stars_by_source_id(wanted)
+    }
+    wanted = [source_id for source_id in wanted if source_id not in found]
     connection = connect_db(str(get_catalog_cache_path(config)))
     try:
         _ensure_schema(connection)
@@ -541,6 +650,15 @@ def record_tile_fetch(config: Any, tile: int, complete_to_g: float, rows: list[t
     from datetime import UTC, datetime
 
     level = int(resolve(GAIA_TILE_LEVEL).value)
+    limit = gaia_catalog.MAGNITUDE_LIMIT
+    if complete_to_g > limit and gaia_catalog.complete_tiles([tile], level):
+        # Only the fainter stars were downloaded. The brighter ones are copied
+        # from the downloaded catalog, so that the cache alone still holds
+        # every star of a tile it says it holds.
+        rows = [
+            (s.source_id, s.ra, s.dec, s.g, None, s.pmra, s.pmdec, s.ebpminrp, s.ag)
+            for s in gaia_catalog.stars_in_tiles([tile], level, limit + 1.0)
+        ] + list(rows)
     stored = [_star_row(row, level) for row in rows]
     now = datetime.now(UTC).isoformat(timespec="seconds")
     connection = connect_db(str(get_catalog_cache_path(config)))

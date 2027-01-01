@@ -23,16 +23,25 @@ not count. Light calls are the reliable sign that the app is loading: on a
 slow laptop (power-saver, about 1.3 GHz, measured 2026-12-11) the app's load
 took 21 s, its first requests were all light, and its heavy calls came more
 than 2 s apart.
+
+The sky map's reads run one at a time (`run_sky`): the map asks again on every
+pan, and left alone those calls hold both places while a list on another
+screen waits behind them. A read the app has stopped waiting for is not
+started (`unless_given_up`).
 """
 
 import asyncio
 import contextlib
 import functools
+import threading
 import time
 from collections.abc import AsyncGenerator, Callable
+from contextvars import ContextVar
 from typing import Any
 
 import anyio
+
+from astrometricslib.exceptions import ConflictError
 
 #: How many heavy calls may run at once. Two keeps the processor busy while
 #: leaving the lock mostly free for light calls.
@@ -58,6 +67,10 @@ QUIET_PERIOD_SECONDS = 2.0
 #: re-reader uses for a target that keeps changing (`LONGEST_WAIT_SECONDS`).
 QUIET_WAIT_LIMIT_SECONDS = 30.0
 
+call_given_up: ContextVar[threading.Event | None] = ContextVar("call_given_up", default=None)
+"""The request socket sets this for each call it runs. The event is set once
+the app says it no longer waits for the answer."""
+
 _user_calls_running = 0
 """How many user calls (light or heavy) are running or waiting now."""
 
@@ -69,6 +82,9 @@ _heavy_lane_limiters: dict[Any, anyio.CapacityLimiter] = {}
 
 _background_lane_limiters: dict[Any, anyio.CapacityLimiter] = {}
 """One background-lane limiter per running event loop, made on first use."""
+
+_sky_limiters: dict[Any, anyio.CapacityLimiter] = {}
+"""One limiter of the sky map's single place per running event loop."""
 
 
 def heavy_lane_limiter() -> anyio.CapacityLimiter:
@@ -105,6 +121,73 @@ async def run_heavy(function: Callable[..., Any], *args: Any, **kwargs: Any) -> 
     return await anyio.to_thread.run_sync(
         functools.partial(function, *args, **kwargs), limiter=heavy_lane_limiter()
     )
+
+
+def sky_limiter() -> anyio.CapacityLimiter:
+    """Give the limiter that lets one sky map read run at a time.
+
+    Returns
+    -------
+    limiter : `anyio.CapacityLimiter`
+        Holds one place.
+    """
+    loop = asyncio.get_running_loop()
+    if loop not in _sky_limiters:
+        _sky_limiters.clear()
+        _sky_limiters[loop] = anyio.CapacityLimiter(1)
+    return _sky_limiters[loop]
+
+
+async def run_sky(function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Run a sky map read in the heavy lane, one at a time.
+
+    It waits for the sky map's place before it asks for a heavy place, so the
+    other heavy place stays free for other work.
+
+    Parameters
+    ----------
+    function : callable
+        The blocking function.
+    *args, **kwargs
+        Passed to `function`.
+
+    Returns
+    -------
+    result : `~typing.Any`
+        What `function` returns.
+    """
+    async with sky_limiter():
+        return await run_heavy(function, *args, **kwargs)
+
+
+def unless_given_up(function: Callable[..., Any]) -> Callable[..., Any]:
+    """Skip a read the app has stopped waiting for, if it has not started.
+
+    The check runs in the worker thread, when the work has its place. Work
+    that has started is never interrupted. Use it for reads only.
+
+    Parameters
+    ----------
+    function : callable
+        The blocking read.
+
+    Returns
+    -------
+    checked : callable
+        `function` with the check before it. It raises `ConflictError`, a
+        quiet status, when `call_given_up` is set.
+    """
+
+    @functools.wraps(function)
+    def checked(*args: Any, **kwargs: Any) -> Any:
+        given_up = call_given_up.get()
+        if given_up is not None and given_up.is_set():
+            raise ConflictError(
+                "The app stopped waiting before this was started.", report="status", log_level="DEBUG"
+            )
+        return function(*args, **kwargs)
+
+    return checked
 
 
 def background_lane_limiter() -> anyio.CapacityLimiter:

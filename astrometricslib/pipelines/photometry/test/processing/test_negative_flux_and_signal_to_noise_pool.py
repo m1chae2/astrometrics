@@ -170,6 +170,22 @@ def test_a_star_missing_from_a_few_frames_is_a_candidate_but_not_from_many() -> 
     assert not measured[table.star_ids.index("many_missing")]
 
 
+def test_a_star_whose_image_is_extended_is_never_a_comparison_star() -> None:
+    """It stays in the table and its counts, but is no member of the set."""
+    steady = [_star(f"S{index}", 300.0, seed=index) for index in range(12)]
+    plain = build_flux_table(steady, FRAME_STARTS)
+    assert plain is not None
+    member = plain.star_ids[select_comparison_set(plain).member_rows[0]]
+    next(star for star in steady if star.star_id == member).extended_image = True
+
+    table = build_flux_table(steady, FRAME_STARTS)
+
+    assert table is not None
+    selection = select_comparison_set(table)
+    assert selection.member_rows
+    assert table.star_ids.index(member) not in selection.member_rows
+
+
 def test_the_mean_and_scatter_keep_a_negative_point() -> None:
     """Dropping a point at or below zero would raise a faint star's mean."""
     values = [0.2, -0.1, 0.1, 0.3, -0.2, 0.2, 0.0, 0.4]

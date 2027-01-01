@@ -9,10 +9,12 @@ colors to check its white balance against stars that look like the Sun (see
 The tile table of the star cache (``catalog_store``) keeps position and
 brightness only, and Siril's local Gaia file keeps no ``BP - RP`` at all
 (only an effective temperature, which for a star behind dust describes the
-star and not the light that reached the camera). So the colors come from the
-ESA Gaia archive, one question for each sky tile, and are kept in the stored
-catalog answers (see ``catalog_cache``). A field asked for once is read from
-the disk afterward, with no network. The archive is asked for a tile's range
+star and not the light that reached the camera). Where the downloaded Gaia
+catalog holds a tile (see ``local_catalogs/gaia_catalog``), the colors come
+from it, with no network. Elsewhere they come from the ESA Gaia archive, one
+question for each sky tile, and are kept in the stored catalog answers (see
+``catalog_cache``). A field asked for once is read from the disk afterward,
+with no network. The archive is asked for a tile's range
 of source IDs, as the star cache does (``gaia_cone_driver``): on 2026-11-24 a
 question for a circle of 1.6 degrees radius timed out after 61 seconds, while
 a circle of 1.0 degree at the same place answered in 1.7 seconds. An
@@ -33,6 +35,7 @@ from astropy.table import Table, vstack
 
 from astrometricslib._internal.drivers import outside_services
 from astrometricslib._internal.drivers.catalog_cache import answer_through_cache
+from astrometricslib._internal.drivers.local_catalogs import gaia_catalog
 from astrometricslib._internal.drivers.sky_tiles import (
     build_pixel_query,
     pixel_source_id_range,
@@ -40,6 +43,7 @@ from astrometricslib._internal.drivers.sky_tiles import (
 )
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.foundation.service_run import service_run
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
     ParameterRole,
@@ -138,11 +142,11 @@ def _ask_archive_tile(tile: int) -> Table:
         1,
     )
     query += f" AND phot_g_mean_mag >= {brightest}"
-    # The deadline is the service's own time limit, kept inside the gateway
-    # call, so one hung answer pauses the archive and the next tile fails at
+    # The deadline is the limit for an area of sky, kept inside the gateway
+    # call, so one hung answer silences the archive and the next tile fails at
     # once instead of waiting the limit out again.
     found = outside_services.gaia_archive_query(
-        query, deadline_seconds=outside_services.ESA_GAIA.timeout_seconds
+        query, deadline_seconds=outside_services.ESA_AREA_TIMEOUT_SECONDS
     )
     if len(found) >= _ROW_LIMIT:
         raise ExternalServiceError(f"The Gaia archive gave {len(found)} stars, the most it is asked for.")
@@ -169,13 +173,50 @@ def _ask_archive_tile(tile: int) -> Table:
     )
 
 
+def _downloaded_tile_colours(tile: int, brightest: float, faintest: float) -> Table | None:
+    """Read one tile's stars and colors from the downloaded Gaia catalog.
+
+    Parameters
+    ----------
+    tile : `int`
+        The tile's HEALPix nested number at the stored answers' level.
+    brightest, faintest : `float`
+        The range of G magnitudes wanted.
+
+    Returns
+    -------
+    stars : `astropy.table.Table` or `None`
+        The stars with the columns of `COLOUR_COLUMNS`, or `None` when the
+        catalog does not hold the whole tile to `faintest`.
+    """
+    if faintest > gaia_catalog.MAGNITUDE_LIMIT or not gaia_catalog.complete_tiles([tile], _ANSWER_TILE_LEVEL):
+        return None
+    stars = [
+        star
+        for star in gaia_catalog.stars_in_tiles([tile], _ANSWER_TILE_LEVEL, faintest)
+        if star.g >= brightest
+    ]
+    return Table(
+        [
+            np.array([star.source_id for star in stars], dtype=np.int64),
+            np.array([star.ra for star in stars], dtype=float),
+            np.array([star.dec for star in stars], dtype=float),
+            np.array([star.g for star in stars], dtype=float),
+            np.array([np.nan if star.bp_rp is None else star.bp_rp for star in stars], dtype=float),
+        ],
+        names=COLOUR_COLUMNS,
+    )
+
+
+@service_run()
 def gaia_star_colors_in_footprint(
     corners_ra_dec: Sequence[tuple[float, float]], margin_degrees: float, *, allow_live: bool = True
 ) -> Table | None:
     """Give the Gaia stars under an image's footprint, with their colors.
 
     Every tile that touches the footprint (or lies within the margin of it)
-    is answered from the stored answers first and the Gaia archive second
+    is answered from the downloaded Gaia catalog when that holds it, else
+    from the stored answers first and the Gaia archive second
     (see ``catalog_cache.answer_through_cache``). The result holds the whole
     of every such tile, a little more than the footprint.
 
@@ -205,13 +246,15 @@ def gaia_star_colors_in_footprint(
     pieces: list[Table] = []
     brightest, faintest = resolve(GAIA_COLOUR_MAGNITUDE_RANGE).value
     for tile in tiles_for_footprint(corners_ra_dec, margin_degrees, _ANSWER_TILE_LEVEL):
-        piece = answer_through_cache(
-            _CATALOG_NAME,
-            f"esa|{brightest}-{faintest}|L{_ANSWER_TILE_LEVEL}|{tile}",
-            _ANSWER_LIFETIME_DAYS,
-            lambda tile=tile: _ask_archive_tile(tile),
-            allow_live=allow_live,
-        )
+        piece = _downloaded_tile_colours(tile, brightest, faintest)
+        if piece is None:
+            piece = answer_through_cache(
+                _CATALOG_NAME,
+                f"esa|{brightest}-{faintest}|L{_ANSWER_TILE_LEVEL}|{tile}",
+                _ANSWER_LIFETIME_DAYS,
+                lambda tile=tile: _ask_archive_tile(tile),
+                allow_live=allow_live,
+            )
         if piece is not None and len(piece):
             pieces.append(piece)
     if not pieces:

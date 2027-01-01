@@ -13,7 +13,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 #: The jobs during which the app exposes the camera itself.
-EXPOSING_JOB_TYPES = ("capture", "observation_run")
+EXPOSING_JOB_TYPES = ("capture",)
 #: How many of the newest jobs of each type are looked at.
 JOB_COUNT = 5
 #: Seconds allowed between the job's times and the camera file's.

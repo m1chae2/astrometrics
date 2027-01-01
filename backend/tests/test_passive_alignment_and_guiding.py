@@ -293,61 +293,6 @@ def test_indi_interface_pulse_coalescing_and_echo_filtering() -> None:
     assert sample.snr is None
 
 
-def test_indi_interface_polar_alignment_and_paa_points() -> None:
-    """Verify INDI interface captures SYNCPOLARALIGN and PAA points."""
-    from wayfindinglib.drivers.indi_interface import IndiInterface
-
-    config_mock = MagicMock()
-    config_mock.get_telescope_hostname.return_value = "stellarmate.local"
-    config_mock.get_indi_host.return_value = "stellarmate.local"
-    config_mock.get_indi_port.return_value = 7624
-
-    interface = IndiInterface(config_mock)
-
-    # 1. Simulate Ekos PAA rotation point (plate-solve near pole)
-    point_prop = MagicMock()
-    point_prop.getName.return_value = "ALIGNPOINT"
-    ra_elem = MagicMock()
-    ra_elem.getName.return_value = "ALIGNPOINT_CELESTIAL_RA"
-    ra_elem.getValue.return_value = 2.5  # 2.5 hours = 37.5 deg
-    dec_elem = MagicMock()
-    dec_elem.getName.return_value = "ALIGNPOINT_CELESTIAL_DE"
-    dec_elem.getValue.return_value = 89.2
-    point_prop.__iter__.return_value = [ra_elem, dec_elem]
-
-    interface.newNumber(point_prop)
-    status = interface.get_polar_alignment_status()
-    assert len(status["paaPoints"]) == 1
-    assert status["paaPoints"][0]["ra"] == pytest.approx(37.5)
-    assert status["paaPoints"][0]["dec"] == pytest.approx(89.2)
-
-    # 2. Simulate Ekos Polar Alignment Assistant result
-    pa_prop = MagicMock()
-    pa_prop.getName.return_value = "SYNCPOLARALIGN"
-    alt_elem = MagicMock()
-    alt_elem.getName.return_value = "SYNCPOLARALIGN_ALT"
-    alt_elem.getValue.return_value = 45.0  # 45 arcsec
-    az_elem = MagicMock()
-    az_elem.getName.return_value = "SYNCPOLARALIGN_AZ"
-    az_elem.getValue.return_value = -30.0  # -30 arcsec
-    pa_prop.__iter__.return_value = [alt_elem, az_elem]
-
-    interface.newNumber(pa_prop)
-    pa_status = interface.get_polar_alignment_status()
-    assert pa_status["status"] == "aligned"
-    assert pa_status["altErrorArcsec"] == pytest.approx(45.0)
-    assert pa_status["azErrorArcsec"] == pytest.approx(-30.0)
-    # sqrt(45^2 + (-30)^2) = sqrt(2025 + 900) = sqrt(2925) ~= 54.08
-    assert pa_status["totalErrorArcsec"] == pytest.approx(54.08, abs=0.1)
-
-    # 3. Drain pending polar alignment record
-    drained = interface.drain_polar_alignment()
-    assert drained is not None
-    assert drained["status"] == "aligned"
-    assert drained["alt_error_arcsec"] == pytest.approx(45.0)
-    assert drained["az_error_arcsec"] == pytest.approx(-30.0)
-
-
 def _interface() -> Any:
     """Build an interface that is connected to nothing.
 

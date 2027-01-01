@@ -31,6 +31,7 @@ from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.astrometry.post_processing.assess_match_quality import assess_match_quality
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import SourceDetector
 from astrometricslib.pipelines.astrometry.processing.catalog_matching import (
+    ADDED_CORE_STAR,
     nearest_catalog_entries,
     pixels_to_sky,
 )
@@ -374,10 +375,36 @@ class GaiaFieldMatching:
         """
         return list(self._nearest_catalog_by_star.values())
 
+    def _is_added_core_star(self, stellar_object: StellarObject) -> bool:
+        """Say whether a star was added at a clipped core with no detection.
+
+        Returns
+        -------
+        is_added : `bool`
+            `True` for such a star.
+        """
+        return bool(self._source_of(stellar_object).get(ADDED_CORE_STAR))
+
+    def _note_match_separation(self, stellar_object: StellarObject, separation_arcsec: float) -> None:
+        """Count a detected star's distance to its catalog match.
+
+        Parameters
+        ----------
+        stellar_object : `StellarObject`
+            The star. One added at a clipped core is not counted.
+        separation_arcsec : `float`
+            The distance, in arcseconds.
+        """
+        if not self._is_added_core_star(stellar_object):
+            self.catalog_match_separations_arcsec.append(separation_arcsec)
+
     def _record_nearest_catalog_distance(
         self, stellar_object: StellarObject, separation_arcsec: float
     ) -> None:
         """Keep the smaller of a star's recorded and new catalog distances.
+
+        A star added at the middle of a clipped core is left out: it is no
+        detection, so it says nothing about how well the solution places them.
 
         Parameters
         ----------
@@ -386,6 +413,8 @@ class GaiaFieldMatching:
         separation_arcsec : `float`
             The distance to the nearest entry of one catalog, in arcseconds.
         """
+        if self._is_added_core_star(stellar_object):
+            return
         key = id(stellar_object)
         recorded = self._nearest_catalog_by_star.get(key)
         if recorded is None or separation_arcsec < recorded:
@@ -575,7 +604,7 @@ class GaiaFieldMatching:
                     # Same reason as the SIMBAD match above: the residual
                     # RMS must cover every catalog match, not just
                     # whichever catalog happened to resolve a star first.
-                    self.catalog_match_separations_arcsec.append(separation_arcsec)
+                    self._note_match_separation(stellar_object, separation_arcsec)
                     logger.info("  Gaia match: %s at (%.4f, %.4f)", stellar_object.name, ra, dec)
                 else:
                     still_unmatched.append(stellar_object)
@@ -644,11 +673,13 @@ class GaiaFieldMatching:
             )
             logger.warning(
                 "%s of %s Gaia tiles under this image are not in the cache to G < %.1f (%s); detections in "
-                "them get position-only names until a later run fills them.",
+                "them without a stored Gaia star get position-only names until a later run fills them. "
+                "%s of these tiles hold the downloaded catalog's stars.",
                 len(field.missing_tiles),
                 len(field.tiles),
                 depth,
                 why,
+                len(field.shallow_tiles),
             )
             self._add_flag(FLAG_GAIA_TILES_MISSING)
         return field

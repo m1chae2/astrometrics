@@ -114,6 +114,8 @@ CLIENT_LIMITS = {
         degree_circle=True,
         maximums={"limit": STAR_QUERY_MAXIMUM_STARS},
         defaults={"limit": STAR_QUERY_DEFAULT_STARS},
+        # Read by the library's callers to match labels; `star_get` has them.
+        omitted_fields=("aliases", "gaia_source_id"),
     ),
     "jobs_query": ClientLimits(
         left_out_fields=("input_metrics", "output_metrics", "log_file_path"),

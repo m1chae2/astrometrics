@@ -8,7 +8,7 @@ import { Badge } from '../common/components/Badge';
 import { PopoverSelect } from '../common/components/PopoverSelect';
 import { TextInput } from '../common/components/TextInput';
 import { ToolbarDivider } from '../common/components/Toolbar';
-import { LIST_ORDERS, ListFilters, ListOrder, TARGET_KINDS, TargetKind } from './listFilters';
+import { LIST_ORDERS, ListFilters, ListOrder, PAST_LIST_ORDERS, TARGET_KINDS, TargetKind } from './listFilters';
 
 interface Props {
     filters: ListFilters;
@@ -17,6 +17,8 @@ interface Props {
     shown: { kinds: boolean; variable: boolean; emission: boolean };
     /** Chips that no target of either tab matches; drawn greyed, so the line never changes. */
     empty: ReadonlySet<TargetKind | 'variable' | 'emission'>;
+    /** True on the Complete tab, whose default order is by date. */
+    isPast?: boolean;
 }
 
 /**
@@ -24,7 +26,7 @@ interface Props {
  * @param props See {@link Props}.
  * @return The line.
  */
-export const ListFilterBar: React.FC<Props> = ({ filters, onChange, shown, empty }) => {
+export const ListFilterBar: React.FC<Props> = ({ filters, onChange, shown, empty, isPast = false }) => {
     /** One chip; greyed when nothing matches it, unless it is on and must be turned off again. */
     const chip = (id: TargetKind | 'variable' | 'emission', label: string, isOn: boolean, toggle: () => void) => (
         <Badge
@@ -69,7 +71,7 @@ export const ListFilterBar: React.FC<Props> = ({ filters, onChange, shown, empty
                 <PopoverSelect
                     size="compact"
                     label="Sort"
-                    options={LIST_ORDERS}
+                    options={isPast ? PAST_LIST_ORDERS : LIST_ORDERS}
                     selectedId={filters.order}
                     onSelect={(id) => onChange({ ...filters, order: (id ?? 'suggested') as ListOrder })}
                 />

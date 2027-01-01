@@ -7,17 +7,17 @@ import { Tabs } from '../../common/components/Tabs';
 import { useTargetContext } from '../../common/context/TargetContext';
 import { ProcessingStatus } from './ProcessingStatus';
 import { StackedImagePanel } from './StackedImagePanel';
-import { CalibrationLine } from './CalibrationLine';
 import { ImageDetailsManager } from '../imageDetailsManager/ImageDetailsManager';
 import { JobHistoryList } from './JobHistoryList';
 import { StarShapesSummary } from './StarShapesSummary';
+import { StackingGainSection } from './StackingGainSection';
+import { StackComparisonResult } from './StackComparisonResult';
 
 import { useImageProcessingContext } from '../context/ImageProcessingContext';
 import { refreshTarget } from '../../common/services/targetService';
-import { useGroupedFrameStats } from '../hooks/useGroupedFrameStats';
-import { chooseCalibrationScope } from '../utils/calibrationLine';
-import { FrameStatusReport, GroupedFrameStat, ListedStack, StackConfigurationRef } from '../../common/types/backendTypes';
-import type { FrameStatusInfo } from '../utils/frameStatus';
+import { useStackComparison } from '../hooks/useStackComparison';
+import { FrameStatusReport, ListedStack, LiveFrameChecks, ProcessingJob } from '../../common/types/backendTypes';
+import type { FrameStatusInfo } from '../../common/utils/frameStatus';
 import { getMultiOpticStatus } from '../utils/opticSelection';
 import { chooseAnalysisSelection, chooseStageSelection, NO_SOURCE_TO_ANALYZE_REASON, type AnalysisStage } from '../utils/analysisSelection';
 
@@ -27,10 +27,6 @@ interface FrameAnalysisPanelProps {
   filteredFiles: any[];
   checkedFiles: Set<string>;
   handleSelectFile: (path: string | null) => void;
-  /** The File Browser's camera, or "All". */
-  fileBrowserCamera?: string;
-  /** The File Browser's optic in whole millimeters as text, or "". */
-  fileBrowserOptic?: string;
   /** Every stack of the target (images and spectra), newest first. */
   stacks?: readonly ListedStack[];
   /** The stack in use: the chosen one, or the default. Analysis, the file list and the overlay use it. */
@@ -44,7 +40,7 @@ interface FrameAnalysisPanelProps {
   selectedFile: string | null;
   onShowHeader?: (path: string) => void;
   /** The backend's per-frame statuses, including set-aside frames, or `null` until read. */
-  frameReport?: FrameStatusReport | null;
+  frameReport?: (FrameStatusReport & LiveFrameChecks) | null;
   /** The File Browser's status of each frame by path. */
   frameStatuses?: ReadonlyMap<string, FrameStatusInfo>;
 
@@ -61,7 +57,7 @@ interface FrameAnalysisPanelProps {
  */
 export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
   allFiles, filteredFiles, checkedFiles,
-  handleSelectFile, fileBrowserCamera = 'All', fileBrowserOptic = '',
+  handleSelectFile,
   stacks = [], currentStack = null, onChooseStack,
   handleAddImages, setIsAddModalOpen,
   selectedFile, onShowHeader, frameReport = null, frameStatuses,
@@ -77,7 +73,7 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
       isProcessing, logLines, cancelProcessingJob, cancelAnalysisJob, clearLogs,
       startProcessing, isAnalyzing, startAnalysis, jobError,
       jobHistory, loadingHistory, onSelectJob, targetActiveJobs, activeJobId,
-      openSiril, requestJobHistory
+      requestJobHistory
     } = useImageProcessingContext();
 
   // The exposure of each frame in seconds: the File Browser's list, then the set-aside frames' records.
@@ -91,39 +87,31 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
     return seconds;
   }, [allFiles, frameReport]);
 
+  // The row last picked in the list: one of an earlier night is in neither of the lists below.
+  const [pickedJob, setPickedJob] = useState<ProcessingJob | null>(null);
+  const handleSelectJob = (job: ProcessingJob) => {
+    setPickedJob(job);
+    onSelectJob(job);
+  };
   // The selected job's own record decides the log panel's header; a running job is looked up live first.
   const selectedJobStatus = useMemo(() => {
     if (!activeJobId) return null;
-    const record = [...(targetActiveJobs ?? []), ...(jobHistory ?? [])].find(job => job.id === activeJobId);
-    return record?.status ?? null;
-  }, [activeJobId, targetActiveJobs, jobHistory]);
+    const known = [...(targetActiveJobs ?? []), ...(jobHistory ?? []), ...(pickedJob ? [pickedJob] : [])];
+    return known.find(job => job.id === activeJobId)?.status ?? null;
+  }, [activeJobId, targetActiveJobs, jobHistory, pickedJob]);
 
   const [activeAnalysisTab, setActiveAnalysisTab] = useState('data');
   // The job history only shows on the Analysis tab, so it is read when that tab is first opened.
   useEffect(() => {
     if (activeAnalysisTab === 'analysis') requestJobHistory?.();
   }, [activeAnalysisTab, requestJobHistory]);
-  // The grouped light frames for the calibration line. They share the stacking panel's kept answer,
-  // so showing the display again or going back to a target does not ask the backend again.
-  const groupedFrames = useGroupedFrameStats(selectedTarget);
-  const lightStats = useMemo<GroupedFrameStat[]>(() => groupedFrames.groups ?? [], [groupedFrames.groups]);
-
-  // Calibration follows the one camera and optic a stack or analysis uses: the stack in use, when the
-  // File Browser is not narrowed to a camera.
-  const stackConfiguration = useMemo<StackConfigurationRef | null>(
-    () => (currentStack
-      ? {
-          camera: currentStack.camera ?? '',
-          focal_length_mm: currentStack.focal_length_mm ?? null,
-          label: currentStack.configuration_key,
-        }
-      : null),
-    [currentStack],
-  );
-  const calibrationScope = useMemo(
-    () => chooseCalibrationScope(fileBrowserCamera, fileBrowserOptic, stackConfiguration),
-    [fileBrowserCamera, fileBrowserOptic, stackConfiguration],
-  );
+  // The timeline shows the pictures of the stack chosen at the top. The backend names them with the
+  // statuses, so a change of stack reads nothing new. A target with no stack shows every picture.
+  const timelineReport = useMemo(() => {
+    const ofStack = currentStack ? frameReport?.stack_pictures?.[currentStack.stacked_image] : undefined;
+    if (!frameReport || !ofStack) return frameReport;
+    return { ...frameReport, frames: (frameReport.frames ?? []).filter((frame) => frame.path in ofStack) };
+  }, [frameReport, currentStack]);
 
   const multiCameraStatus = useMemo(() => {
     const filesToConsider = checkedFiles.size > 0
@@ -160,6 +148,16 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
   // ticked. Check Frames checks the same frames.
   const framesToStack = (): string[] =>
     checkedFiles.size > 0 ? Array.from(checkedFiles) : filteredFiles.map(f => f.path);
+
+  // A restack keeps the stack it replaced, so the two can be compared. The result shows on the Data tab.
+  const comparison = useStackComparison(selectedTarget);
+  const comparedPath = currentStack && currentStack.has_previous_stack !== false ? currentStack.stacked_image : '';
+  const compareStacks = comparedPath
+    ? () => {
+        setActiveAnalysisTab('data');
+        comparison.start(comparedPath);
+      }
+    : undefined;
 
   // What the Analyze actions would send right now.
   const selectionInput = {
@@ -219,6 +217,7 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
                   <ProcessingStatus
                     isProcessing={isProcessing || isAnalyzing}
                     jobStatus={selectedJobStatus}
+                    hasSelectedJob={Boolean(activeJobId)}
                     logLines={logLines}
                     onCancel={isProcessing ? cancelProcessingJob : (isAnalyzing ? cancelAnalysisJob : undefined)}
                     onClear={clearLogs}
@@ -228,7 +227,7 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
                     jobs={jobHistory}
                     pinnedJobs={targetActiveJobs}
                     loading={loadingHistory}
-                    onSelectJob={onSelectJob}
+                    onSelectJob={handleSelectJob}
                     activeJobId={activeJobId}
                   />
                 </>
@@ -249,14 +248,22 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
                     stacks={stacks}
                     onChooseStack={onChooseStack}
                   />
+                  <StackComparisonResult
+                    comparison={comparison}
+                    stackPath={currentStack?.stacked_image ?? ''}
+                  />
                   <StarShapesSummary
-                    frameReport={frameReport}
+                    frameReport={timelineReport}
                     frameStatuses={frameStatuses}
                     exposureS={exposureS}
                     selectedPath={selectedFile}
                     onSelectFrame={handleSelectFile}
                   />
-                  <CalibrationLine lightFrames={lightStats} scope={calibrationScope} />
+                  <StackingGainSection
+                    targetId={selectedTarget}
+                    stackPath={currentStack && !currentStack.is_spectrum ? currentStack.stacked_image : ''}
+                    refreshKey={`${reloadKey}-${isProcessing ? 'busy' : 'idle'}`}
+                  />
                 </>
               )
             }
@@ -284,6 +291,8 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
           setPendingTarget={setPendingTarget}
           setReloadKey={forceReload}
           onProcess={filteredFiles.length > 0 ? () => startProcessing(framesToStack()) : undefined}
+          onCompare={compareStacks}
+          comparing={comparison.busy}
           framesToStack={filteredFiles.length > 0 ? framesToStack : undefined}
           onCancel={cancelProcessingJob}
           onCancelAnalysis={cancelAnalysisJob}
@@ -315,9 +324,6 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
             }
           }}
           isAnalyzing={isAnalyzing}
-          onOpenSiril={() => {
-            openSiril();
-          }}
           onReindex={selectedTarget ? async () => {
             await refreshTarget(selectedTarget, true);
             invalidate('targets', [selectedTarget]);

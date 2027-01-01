@@ -6,7 +6,7 @@ import { SwitchDisplayButton } from '../../common/components/SwitchDisplayButton
 import { FitsViewerManager, FitsRendererHandle } from '../../common/fitsViewer/FitsViewerManager';
 import { FileBrowser, FileBrowserToolbar } from '../fileBrowser/FileBrowser';
 import type { FileItem } from '../fileBrowser/FileBrowser';
-import type { FrameStatusInfo } from '../utils/frameStatus';
+import type { FrameStatusInfo } from '../../common/utils/frameStatus';
 import { AstrometryOverlayObject, AstrometryOverlayStar } from '../../common/services/astronomyService';
 import { Button } from '../../common/components/Button';
 import { DisplayModeSelect } from '../../common/fitsViewer/DisplayModeSelect';

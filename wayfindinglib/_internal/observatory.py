@@ -9,6 +9,7 @@ only.
 
 from wayfindinglib.drivers.control_record_store import ControlRecordStore
 from wayfindinglib.drivers.indi_interface import IndiInterface
+from wayfindinglib.drivers.phd2.calibration_step import calibration_step_milliseconds
 from wayfindinglib.drivers.simulators.indi_simulator import SimulatorIndiInterface
 from wayfindinglib.models.control_status import (
     EquipmentStatus,
@@ -26,7 +27,6 @@ from wayfindinglib.models.session.capture_result import CaptureResult
 from wayfindinglib.models.session.telemetry import (
     AlignmentAttempt,
     LiveGuidingStatus,
-    PointingModel,
     PolarAlignmentStatus,
 )
 
@@ -44,9 +44,9 @@ __all__ = [
     "MountControlStatus",
     "ObservatoryCapability",
     "ObservatoryStatus",
-    "PointingModel",
     "PolarAlignmentStatus",
     "SafetyStatus",
     "SimulatorIndiInterface",
     "SiteProfile",
+    "calibration_step_milliseconds",
 ]

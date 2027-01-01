@@ -33,6 +33,7 @@ from wayfindinglib import Wayfinder
 from wayfindinglib.astronomy.coordinate_transforms import current_epoch_to_icrs
 from wayfindinglib.data_access.telescope_options import FlipOption, write_flip_option
 from wayfindinglib.observation.execution import mount_syncs
+from wayfindinglib.observatory.control import hardware_operations
 
 pytestmark = support.needs_indi_simulators
 
@@ -64,7 +65,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
         try:
             wayfinder.observatory.safety.set_mode("shadow", reason="live test")
             wayfinder.observatory.safety.set_mode("control", reason="live test")
-            wayfinder.observatory.equipment.connect()
+            hardware_operations.connect(wayfinder.observatory.equipment._context)
             assert listener.connectServer()
             observatory = wayfinder.observatory
             wait_until(
@@ -146,7 +147,7 @@ def test_the_mount_parks_at_its_step_count_from_anywhere(
     assert ready.altitude() == pytest.approx(40.0, abs=0.2)
     assert min(altitudes(ready.listener.positions[start:])) > FLOOR
     shown = ready.wayfinder.observatory.get_status(parts=["mount"]).mount
-    assert shown.parked is True
+    assert shown.tracking_status == "Parked"
     mount.unpark()
     wait_until(lambda: ready.switch("TELESCOPE_PARK")["UNPARK"], 5.0)
     assert not ready.switch("TELESCOPE_TRACK_STATE")["TRACK_ON"]
@@ -267,7 +268,9 @@ def test_the_buttons_work_until_ekos_flips(ready: World) -> None:
     write_flip_option(ready.config_path.parent / "wayfinding", FlipOption(is_on=True, offset_deg=10.0))
     mount = ready.wayfinder.observatory.mount
     ready.slew(-0.1, 40.0)
-    ready.raw("TELESCOPE_SLEW_RATE", "8x")
+    # 65 times the sky. "8x" is 605 times, and the mount then coasts
+    # 1.7 degrees after the stop, past the limit below.
+    ready.raw("TELESCOPE_SLEW_RATE", "6x")
     mount.move("west")
     wait_until(lambda: hours_past_meridian(ready.listener.positions[-1][1]) > 0.42, 60.0)
     mount.move("west", start=False)
@@ -303,7 +306,7 @@ def test_stop_ends_a_park(ready: World) -> None:
     before = steps(ready)
     time.sleep(2.0)
     assert steps(ready) == pytest.approx(before, abs=20)
-    assert ready.wayfinder.observatory.get_status(parts=["mount"]).mount.parked is False
+    assert ready.wayfinder.observatory.get_status(parts=["mount"]).mount.tracking_status != "Parked"
     ready.slew(-3.0, 40.0)
 
 
@@ -398,6 +401,12 @@ def test_only_the_newest_sync_counts(ready: World) -> None:
         """
         return round(float(support.read_property(ready.port, f"{REAL_MOUNT}.ALIGNCOUNT.ALIGNCOUNT_POINTS")))
 
+    # The tests before share the driver and leave their syncs: start from its
+    # own way of keeping them, with an empty list.
+    support.set_property(ready.port, f"{REAL_MOUNT}.ALIGNSYNCMODE.ALIGNAPPENDSYNC=On")
+    support.set_property(ready.port, f"{REAL_MOUNT}.ALIGNLIST.ALIGNLISTCLEAR=On")
+    wait_until(lambda: ready.switch("ALIGNSYNCMODE")["ALIGNAPPENDSYNC"] and points() == 0, 5.0)
+
     observatory.mount._sync(sky_position(-3.0, 40.5))
     wait_until(lambda: points() == 1, 5.0)
     before = steps(ready)
@@ -421,6 +430,9 @@ def test_only_the_newest_sync_counts(ready: World) -> None:
 
 def test_a_slew_that_a_guide_pulse_keeps_from_ending_is_ended(ready: World) -> None:
     """The pulse ends after a very short slew, so the driver tracks again."""
+    driver = ready.wayfinder.observatory._context.driver
+    # An earlier test's stop is kept: only a new one counts here.
+    stopped_before = driver.last_safety_stop()
     _at, ra_hours, dec_deg = ready.listener.positions[-1][:3]
     support.set_property(ready.port, f"{REAL_MOUNT}.TELESCOPE_TIMED_GUIDE_WE.TIMED_GUIDE_W=3000")
     time.sleep(1.0)
@@ -436,4 +448,4 @@ def test_a_slew_that_a_guide_pulse_keeps_from_ending_is_ended(ready: World) -> N
     before = steps(ready)
     time.sleep(5.0)
     assert steps(ready)[0] - before[0] == pytest.approx(5.0 * 42.1, abs=60.0)
-    assert ready.wayfinder.observatory._context.driver.last_safety_stop() is None
+    assert driver.last_safety_stop() == stopped_before

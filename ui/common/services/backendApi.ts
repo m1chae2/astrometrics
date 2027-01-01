@@ -44,26 +44,7 @@ import {
 } from '../types/planetariumTypes';
 import type { FilteredStarsAnswer } from '../types/starFilterTypes';
 
-
-
 /** Answer to a request to stop a stacking job. */
-
-
-
-
-
-
-
-
-// Result of a bulk delegation-state change (observatory:enter_monitoring_mode /
-// observatory:enter_controller_mode). Not a pydantic model, so not part of the
-// auto-generated backendTypes.ts -- kept in sync by hand with
-// wayfindinglib/observatory/control/capability_promotion.py's SafetyModeResult
-// and backend/services/observatory/equipment_service.py's _outcome_as_dict.
-
-
-
-
 
 /**
  * Resolves the backend base URL according to defined priority rules.
@@ -128,27 +109,6 @@ export function getBackendUrl(path: string): string {
 }
 
 /**
- * Sets or clears the runtime backend base URL override in localStorage.
- * @param url The new backend URL, or null to clear the override.
- */
-export function setBackendBase(url: string | null): void {
-    if (typeof window === 'undefined') return;
-    if (!url) {
-        window.localStorage.removeItem('backendUrl');
-    } else {
-        window.localStorage.setItem('backendUrl', url.replace(/\/$/, ''));
-    }
-    try {
-        const resolved = getBackendBase();
-        window.dispatchEvent(
-            new CustomEvent('astrometrics:backendChange', { detail: resolved })
-        );
-    } catch {
-        // Ignore notification failures.
-    }
-}
-
-/**
  * Parses a failed fetch Response into a human-readable string.
  *
  * The backend answers every well-formed JSON-RPC call with HTTP 200, even when
@@ -169,8 +129,8 @@ export async function parseResponseError(response: Response): Promise<string> {
 import { emitToast } from '../utils/emitToast';
 import { BackendError, presentBackendError } from './backendError';
 import { rpcSocket } from '../utils/socketClient';
-import type { SafetyModeResult, StaticMount } from '../types/backendTypes';
-export type { FrameHeaderAnswer, CancelProcessingResult, CancelAnalysisResult, DeepCatalogStatus, EquipmentCameraProfile, EquipmentConfigurationResult, ObservatoryConfigurationChoice, ObservatoryConfigurationChoices, SafetyModeResult, TargetCameraSummary, TargetCameraFrames, TargetCameraIndex, HandoffState, StaticMount } from '../types/backendTypes';
+import type { StaticMount } from '../types/backendTypes';
+export type { FrameHeaderAnswer, CancelProcessingResult, CancelAnalysisResult, DeepCatalogStatus, EquipmentCameraProfile, EquipmentConfigurationResult, ObservatoryConfigurationChoice, ObservatoryConfigurationChoices, TargetCameraSummary, TargetCameraFrames, TargetCameraIndex, HandoffState, StaticMount } from '../types/backendTypes';
 export { BackendError } from './backendError';
 
 /** Default timeout in milliseconds for standard RPC requests (45 seconds). */
@@ -209,6 +169,7 @@ const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'plan:list_observations',
     'target:get_frame_statuses',
     'processing:stack_summary',
+    'processing:stacking_gain',
     'quality:set_aside_frames',
     'quality:choose_blink_pair',
     'observatory:safety_status',
@@ -236,8 +197,17 @@ const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'observatory:list_cameras',
 ]);
 
+/** One read under way, shared by every caller that asked for the same thing. */
+interface SharedRead {
+    promise: Promise<any>;
+    /** Ends the request, once no caller waits for it. */
+    abort: AbortController;
+    /** How many callers still wait. */
+    waiting: number;
+}
+
 /** In-flight request map for coalescing identical concurrent idempotent read queries. */
-const inFlightRequests = new Map<string, Promise<any>>();
+const inFlightRequests = new Map<string, SharedRead>();
 
 /**
  * Optional settings for a single callBackend request.
@@ -304,14 +274,15 @@ async function executeRpcAttempt<A extends RpcMethod>(
 
     try {
         if (rpcSocket.isOpen()) {
-            // Over the socket, a timeout or cancel stops waiting for the reply.
+            // A call given up on before it was sent is not sent.
+            if (controller.signal.aborted) throw controller.signal.reason;
+            // Over the socket, a timeout or cancel stops waiting and tells the backend.
             const sent = rpcSocket.call(action, params);
             const data = await new Promise<RpcAnswers[A]>((resolve, reject) => {
                 const onAbort = () => {
                     sent.cancel();
                     reject(controller.signal.reason);
                 };
-                if (controller.signal.aborted) return onAbort();
                 controller.signal.addEventListener('abort', onAbort, { once: true });
                 sent.promise.then(resolve as (value: unknown) => void, reject).finally(() => {
                     controller.signal.removeEventListener('abort', onAbort);
@@ -375,6 +346,9 @@ async function executeRpcAttempt<A extends RpcMethod>(
         }
     }
 }
+
+/** What a user reads when a call that may change something got no answer in time. */
+const UNANSWERED_IN_TIME = 'No answer came in time.';
 
 /** True while the backend is restarting on purpose (an observatory source switch). */
 let backendRestarting = false;
@@ -497,7 +471,9 @@ async function callBackendInternal<A extends RpcMethod>(
             const quiet = options?.silent || backendRestarting || (isIdempotent && (error?.didTimeout || isNetworkFailure));
 
             if (error?.didTimeout) {
-                const msg = `Request timed out for ${action}`;
+                // A read of the list above is quiet and keeps the method's name for the log. Any other
+                // call may have changed something and is shown, so it gets words a person can use.
+                const msg = isIdempotent ? `Request timed out for ${action}` : UNANSWERED_IN_TIME;
                 if (!quiet) {
                     emitToast(msg, 'error', `API:${action}`);
                 }
@@ -576,32 +552,44 @@ export async function callBackend<A extends RpcMethod>(
 
     // If idempotent read, deduplicate in-flight concurrent requests
     if (isIdempotent) {
+        if (options?.signal?.aborted) {
+            return Promise.reject(options.signal.reason);
+        }
         const cacheKey = `${action}:${JSON.stringify(params ?? {})}`;
-        let existingPromise = inFlightRequests.get(cacheKey);
+        let shared = inFlightRequests.get(cacheKey);
 
-        if (!existingPromise) {
-            // The shared fetch must not carry one caller's abort signal: if the
+        if (!shared) {
+            // The shared request must not carry one caller's abort signal: if the
             // first caller cancels (for example a React effect that re-runs),
             // every caller joined to it would be cancelled too and get no data.
-            // Each caller's own signal is honoured below, for that caller only.
-            const sharedOptions = options ? { ...options, signal: undefined } : options;
-            existingPromise = callBackendInternal(action, params, sharedOptions)
+            // It has its own, used only when every caller has given up.
+            const abort = new AbortController();
+            const started: SharedRead = { promise: Promise.resolve(), abort, waiting: 0 };
+            started.promise = callBackendInternal(action, params, { ...options, signal: abort.signal })
                 .finally(() => {
-                    inFlightRequests.delete(cacheKey);
+                    if (inFlightRequests.get(cacheKey) === started) inFlightRequests.delete(cacheKey);
                 });
-            inFlightRequests.set(cacheKey, existingPromise);
+            inFlightRequests.set(cacheKey, started);
+            shared = started;
         }
+        const read = shared;
+        read.waiting += 1;
 
-        // If caller passed a custom abort signal, attach listener to caller's signal
-        // without cancelling the shared underlying fetch
+        // A caller with no signal never gives up, so its read is never ended.
         if (options?.signal) {
-            if (options.signal.aborted) {
-                return Promise.reject(options.signal.reason);
-            }
             return new Promise((resolve, reject) => {
-                const onAbort = () => reject(options.signal!.reason);
+                const onAbort = () => {
+                    reject(options.signal!.reason);
+                    read.waiting -= 1;
+                    // Looked at one step later, so a caller that asks again at once keeps the request.
+                    queueMicrotask(() => {
+                        if (read.waiting > 0) return;
+                        if (inFlightRequests.get(cacheKey) === read) inFlightRequests.delete(cacheKey);
+                        read.abort.abort();
+                    });
+                };
                 options.signal!.addEventListener('abort', onAbort, { once: true });
-                existingPromise!.then(
+                read.promise.then(
                     (res) => {
                         options.signal!.removeEventListener('abort', onAbort);
                         resolve(res);
@@ -614,7 +602,7 @@ export async function callBackend<A extends RpcMethod>(
             });
         }
 
-        return existingPromise;
+        return read.promise;
     }
 
     return callBackendInternal(action, params, options);
@@ -720,7 +708,6 @@ export async function withSessionToken(wsUrl: string): Promise<string> {
     const separator = wsUrl.includes('?') ? '&' : '?';
     return `${wsUrl}${separator}token=${encodeURIComponent(token)}`;
 }
-
 
 let staticMounts: StaticMount[] | null = null;
 let staticMountsRequest: Promise<void> | null = null;

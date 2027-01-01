@@ -12,7 +12,7 @@ import { StarShapesSummary, NOT_MEASURED_NOTE } from '../components/StarShapesSu
 import { buildStarShapeChart, describeFrameCounts, zoomXRange, panXRange, pickNightLabels, estimateLabelWidth, FULL_X_RANGE } from '../components/StarShapeChart';
 import type { NightSegment } from '../components/StarShapeChart';
 import type { FrameStatus, FrameStatusReport } from '../../common/types/backendTypes';
-import { describeFrameStatus } from '../utils/frameStatus';
+import { describeFrameStatus } from '../../common/utils/frameStatus';
 
 // Plotly cannot draw in the test environment, so the base plot is a stand-in that shows what it was given.
 const plotProps: { current: { data: any[]; layout: any; onClick?: (event: any) => void; onHover?: (event: any) => void; onUnhover?: () => void } | null } = { current: null };
@@ -39,14 +39,14 @@ const report = (): FrameStatusReport => ({
     ],
 });
 const statusesOf = (frames: FrameStatus[]) => new Map(frames.map((item) => [
-    item.path, describeFrameStatus(item.path === '/lib/c.fits' ? { ...item, state: 'flagged', elongation: 1.9 } : item, 5000),
+    item.path, describeFrameStatus(item.path === '/lib/c.fits' ? { ...item, state: 'left_out' } : item, 5000),
 ]));
 
 describe('StarShapesSummary', () => {
     it('shows the count line and the chart', () => {
         const frames = report().frames!;
         render(<StarShapesSummary frameReport={report()} frameStatuses={statusesOf(frames)} selectedPath={null} onSelectFrame={() => {}} />);
-        expect(screen.getByTestId('star-shape-count').textContent).toBe('5 frames: 2 included, 2 set aside (1 cloud, 1 trailed), 1 flagged');
+        expect(screen.getByTestId('star-shape-count').textContent).toBe('5 frames: 2 included, 2 set aside (1 cloud, 1 trailed), 1 left out');
         expect(screen.getByTestId('star-shape-chart')).toBeTruthy();
     });
 
@@ -78,6 +78,17 @@ describe('hover label', () => {
     });
 });
 
+describe('frames that are in no stack yet', () => {
+    /** The timeline says what the Status column beside it says, never "Included". */
+    it('gives them their own lane', () => {
+        const frames = [taken('a.fits', 1000), taken('b.fits', 2000)].map((item) => ({ ...item, state: 'not_stacked' }));
+        const statuses = new Map(frames.map((item) => [item.path, describeFrameStatus(item, null)]));
+        const chart = buildStarShapeChart(frames, null, statuses);
+        expect(chart.lanes).toEqual(['Not stacked yet']);
+        expect(describeFrameCounts(chart.counts)).toBe('2 frames: 2 not stacked yet');
+    });
+});
+
 describe('buildStarShapeChart', () => {
     const frames = report().frames!;
     const build = (selected: string | null = null) => buildStarShapeChart(frames, selected, statusesOf(frames));
@@ -85,17 +96,17 @@ describe('buildStarShapeChart', () => {
 
     it('makes lanes only for the statuses present, in order', () => {
         const chart = build();
-        expect(chart.lanes).toEqual(['Set aside: cloud', 'Set aside: trailed', 'Flagged', 'Included']);
+        expect(chart.lanes).toEqual(['Set aside: cloud', 'Set aside: trailed', 'Left out', 'Included']);
         expect(chart.traces.map((trace) => trace.name)).toEqual(chart.lanes);
     });
 
     it('draws one mark per frame in its lane at its time', () => {
         const chart = build();
-        const flagged = chart.traces[2] as unknown as Points;
-        expect(flagged.customdata).toEqual(['/lib/c.fits']);
-        expect(flagged.base[0]).toBeGreaterThanOrEqual(0);
-        expect(flagged.base[0]).toBeLessThanOrEqual(1);
-        expect(flagged.y).toEqual([1]);
+        const leftOut = chart.traces[2] as unknown as Points;
+        expect(leftOut.customdata).toEqual(['/lib/c.fits']);
+        expect(leftOut.base[0]).toBeGreaterThanOrEqual(0);
+        expect(leftOut.base[0]).toBeLessThanOrEqual(1);
+        expect(leftOut.y).toEqual([1]);
         expect((chart.traces[3] as unknown as Points).customdata).toEqual(['/lib/a.fits', '/lib/b.fits']);
         expect(chart.drawnCount).toBe(5);
     });
@@ -156,8 +167,8 @@ describe('buildStarShapeChart', () => {
 
 describe('describeFrameCounts', () => {
     it('writes the count line', () => {
-        expect(describeFrameCounts({ Included: 117, 'Set aside: trailed': 5, Flagged: 10 }))
-            .toBe('132 frames: 117 included, 5 set aside (5 trailed), 10 flagged');
+        expect(describeFrameCounts({ Included: 117, 'Set aside: trailed': 5, 'Left out': 10 }))
+            .toBe('132 frames: 117 included, 5 set aside (5 trailed), 10 left out');
     });
 });
 

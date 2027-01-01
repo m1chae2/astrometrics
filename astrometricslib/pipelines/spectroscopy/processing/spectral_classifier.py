@@ -706,7 +706,7 @@ def reported_spectral_type(classification: dict[str, object], has_emission: bool
     """Name the type the pipeline reports for a classified spectrum.
 
     The Star Analyser 200 on the Apertura 75Q gives about 11 Angstroms per
-    pixel with a line spread of 42 to 148 Angstroms, too coarse to measure a
+    pixel with a line spread of about 46 Angstroms, too coarse to measure a
     subtype, and luminosity class is not measured. So the type is the class
     letter of the best reference (O, B, A, F, G, K or M). The subtype number is
     added only when the best reference stands clear of the second best:
@@ -779,8 +779,8 @@ TYPE_RANGE_PROBABILITY = TunedParameter(
 # The values above were fitted with the comparison range 4200-8000 A. On
 # 2026-12-17 the comparison was cut at 7600 A
 # (`MAXIMUM_CLASSIFICATION_WAVELENGTH_ANGSTROM`), which narrows the scores'
-# spread, and T was fitted again with
-# `scripts/calibrate_type_probability_temperature.py` on the stored spectra of
+# spread, and T was fitted again
+# on the stored spectra of
 # the 14 Star Analyzer targets: 180 typed spectra with a well-graded catalog
 # type (81 from SIMBAD, 99 from the offline Skiff catalog, because the library
 # copy's stars of 11 targets were matched through Gaia only). T = 0.54 now gave
@@ -790,7 +790,7 @@ TYPE_RANGE_PROBABILITY = TunedParameter(
 # held out, in 67% (60-74%). The class probability is calibrated: predicted
 # 0.30, 0.47, 0.61 and 0.79 in four bins against 0.38, 0.51, 0.60 and 0.78
 # observed, with a Brier score of 0.222 against 0.246 for a constant rate.
-# The same script on the old range, with the same 14 targets, gave T = 0.56,
+# The same fit on the old range, with the same 14 targets, gave T = 0.56,
 # 68% (61-74%) at T = 0.54 and 67% (60-74%) held out, matching the
 # 2026-12-16 result (172 spectra on 10 targets: 70% at T = 0.54, 67% held out).
 TYPE_PROBABILITY_TEMPERATURE = TunedParameter(
@@ -805,7 +805,7 @@ TYPE_PROBABILITY_TEMPERATURE = TunedParameter(
     status=EvidenceStatus.MEASURED,
     measured_on=(
         "180 typed spectra with a well-graded catalog type (comparison range 4200-7600 A), "
-        "calibrate_type_probability_temperature.py, measured 2026-12-17: held-out T 0.67-0.77, "
+        "measured 2026-12-17: held-out T 0.67-0.77, "
         "range coverage 68% (61-74), held out 67% (60-74), class probability calibrated "
         "(0.30/0.47/0.61/0.79 predicted, 0.38/0.51/0.60/0.78 observed, Brier 0.222 against 0.246)",
         "Albireo",

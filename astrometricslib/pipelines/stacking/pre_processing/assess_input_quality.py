@@ -268,8 +268,9 @@ def describe_background_splits(background_split: dict | list[dict] | None) -> st
     ----------
     background_split : `dict`, `list` [`dict`] or `None`
         What the background check found. A list holds one split for each
-        exposure length that showed one. A single dictionary is one split
-        with no exposure length attached.
+        set of frames (one night, camera setting and exposure length) that
+        showed one. A single dictionary is one split with no night or
+        exposure length attached.
 
     Returns
     -------
@@ -282,6 +283,8 @@ def describe_background_splits(background_split: dict | list[dict] | None) -> st
     details = []
     for split in splits:
         prefix = f"{split['exposure_s']:g} s frames: " if "exposure_s" in split else ""
+        if "night" in split:
+            prefix = f"night {split['night']}, {prefix}"
         details.append(
             f"{prefix}{split['low_group_count']} frame(s) at background~"
             f"{split['low_group_median']:.0f} vs {split['high_group_count']} "

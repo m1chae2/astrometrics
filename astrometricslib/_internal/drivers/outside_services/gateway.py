@@ -5,37 +5,30 @@ Description: `call_service` runs one question to a named service
 this program's own run time:
 
 1. A launch that sends nothing off the computer refuses at once.
-2. Hosts that are paused after trouble are skipped. When every host of the
-   service is paused, `ServicePausedError` is raised with no network use, and
-   the caller falls back to a stored answer (see ``catalog_cache``).
-3. The host's rate limit is applied, across all processes (``host_state``).
-4. The question is asked of the hosts in order. For SIMBAD and VizieR the
-   ``[Catalogs]`` preferred host (Harvard by default) is always first, and
-   the others are a fallback for that one request only; a host that answered
-   after the preferred one failed is not asked first next time. Other
-   services ask the host that answered last first. A host that cannot be
-   reached, is too busy, or has a server error hands the question to the
-   next host. A host that answers "too busy" is first
-   asked again after a short wait.
-5. Trouble is recorded for the host: a 429 or 503 pauses it (for the
-   ``Retry-After`` time when the host gives one, otherwise for a growing time),
-   as does a 404 or 410 from a query endpoint (the host no longer serves it;
-   the pause starts at once, since that does not clear in seconds), and
-   a timeout (on the first one, since it costs the full time limit and jobs
-   started together would each pay it), and repeated refusals. One good
-   answer clears the pause. A call that asks for one object or file may say
-   a 404 is an ordinary "not found" (``not_found_is_answer``); then nothing
-   fails over and no pause starts.
-
+2. A service that failed earlier in this run is not asked
+   (`ServiceSilencedError`, no network use); the run goes on with what is
+   stored (see ``catalog_cache`` and `foundation.service_run`).
+3. One host is asked: for SIMBAD and VizieR the ``[Catalogs]`` preferred one
+   (Harvard by default). The other server is the same service, so it is not
+   a second try. A host that asked to be left alone is skipped
+   (`ServicePausedError`).
+4. The host's rate limit is applied, across all processes (``host_state``).
+5. The question is asked once. Any failure (a timeout, a refused connection,
+   an error, a redirect loop, "too busy", an unreadable reply) makes the
+   service silent for the rest of the run. A 429, or a ``Retry-After``
+   header, also pauses the host for every process for the time it names. A
+   call that asks for one object or file may say a 404 is an ordinary "not
+   found" (``not_found_is_answer``); then nothing is silenced. A download
+   the user started is not silenced either (see `OutsideService`).
 6. A run may give a service a total time budget (`service_time_budget`).
    Every request to that service inside the ``with`` block draws on it: the
-   time of each try, its rate-limit wait and its busy repeats are taken off
-   what is left, and a request may wait no longer than what is left
-   (`run_within_budget`). Once it is spent, `ServiceBudgetSpentError` is
-   raised with no network use, and no host is paused for it.
+   time of each try and its rate-limit wait are taken off what is left, and
+   a request may wait no longer than what is left (`run_within_budget`).
+   Once it is spent, `ServiceBudgetSpentError` is raised with no network
+   use, and the service is not silenced for it.
 
 Everything is also counted as a `ServiceEvent`. A job that opens
-`catalog_use_scope` can then say "12 live, 340 stored, SIMBAD paused 4 min".
+`catalog_use_scope` can then say "12 live, 340 stored".
 `merge_identical_requests` makes two threads that ask the same question at the
 same time share one request.
 """
@@ -56,11 +49,13 @@ from astrometricslib._internal.drivers.outside_services.failures import (
     FailureKind,
     ServiceBudgetSpentError,
     ServicePausedError,
+    ServiceSilencedError,
     ServiceTimeoutError,
     classify_failure,
     treat_missing_as_answer,
 )
 from astrometricslib._internal.drivers.outside_services.services import (
+    RATE_LIMIT_PAUSE_SECONDS,
     RETRY_AFTER_CAP_SECONDS,
     SERVICES,
     OutsideService,
@@ -68,6 +63,7 @@ from astrometricslib._internal.drivers.outside_services.services import (
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.offline import OfflineModeError, require_online
+from astrometricslib.foundation.service_run import silent_services
 from astrometricslib.utilities.exceptions import ONLINE_QUERY_ERRORS
 
 logger = logging.getLogger(__name__)
@@ -341,17 +337,6 @@ def run_within_budget[T](
         ) from None
 
 
-# The host that last answered, for each service without a configured
-# preference, and the preference set then. SIMBAD and VizieR are never
-# remembered: they always ask the preferred host first.
-_last_answered: dict[str, str] = {}
-_preference_when_remembered: dict[str, str] = {}
-_memory_lock = threading.Lock()
-
-
-_SERVICES_WITH_PREFERENCE = frozenset({"SIMBAD", "VizieR"})
-
-
 def _preferred_host(service: OutsideService) -> str:
     """Name the host the settings ask first.
 
@@ -369,8 +354,8 @@ def _preferred_host(service: OutsideService) -> str:
     return service.hosts[0]
 
 
-def hosts_in_order(service: OutsideService | str) -> list[str]:
-    """List a service's hosts in the order to ask them.
+def service_is_silent(service: OutsideService | str) -> bool:
+    """Say whether a service is not asked again in the current run.
 
     Parameters
     ----------
@@ -379,49 +364,29 @@ def hosts_in_order(service: OutsideService | str) -> list[str]:
 
     Returns
     -------
-    hosts : `list` [`str`]
-        For SIMBAD and VizieR, the ``[Catalogs]`` preferred host first and
-        then the rest, every time: a host that answered as a fallback is
-        never moved ahead of it. For other services, the host that last
-        answered first (unless the setting changed), then the rest.
+    silent : `bool`
+        `True` when it failed earlier in this run; `False` outside a run.
     """
-    service = SERVICES[service] if isinstance(service, str) else service
-    preferred = _preferred_host(service)
-    if service.name in _SERVICES_WITH_PREFERENCE:
-        return [preferred, *(host for host in service.hosts if host != preferred)]
-    with _memory_lock:
-        if _preference_when_remembered.get(service.name) != preferred:
-            _last_answered.pop(service.name, None)
-        hosts = [preferred, *(host for host in service.hosts if host != preferred)]
-        remembered = _last_answered.get(service.name)
-    if remembered in hosts:
-        hosts.remove(remembered)
-        hosts.insert(0, remembered)
-    return hosts
+    name = service if isinstance(service, str) else service.name
+    silent = silent_services()
+    return silent is not None and name in silent
 
 
-def _remember(service: OutsideService, host: str) -> None:
-    """Remember the host that answered, so the next call asks it first.
+def _refuse_when_silent(service: OutsideService, host: str) -> None:
+    """Refuse a request to a service that failed earlier in this run.
 
-    SIMBAD and VizieR are not remembered; they always ask the preferred host.
-
-    Parameters
-    ----------
-    service : `OutsideService`
-        The service.
-    host : `str`
-        The host that answered.
+    Raises
+    ------
+    ServiceSilencedError
+        If it did. Nothing was sent.
     """
-    if service.name in _SERVICES_WITH_PREFERENCE:
-        return
-    preferred = _preferred_host(service)
-    with _memory_lock:
-        _last_answered[service.name] = host
-        _preference_when_remembered[service.name] = preferred
+    if service_is_silent(service):
+        _note(service, host, "skipped")
+        raise ServiceSilencedError(f"{service.name} failed earlier in this run; nothing more is sent to it.")
 
 
 def _ask_host[T](service: OutsideService, host: str, ask: Callable[[str], T]) -> T:
-    """Send one question to one host: rate limit, request, repeat when busy.
+    """Send one question to one host once, at the host's rate.
 
     Parameters
     ----------
@@ -437,40 +402,28 @@ def _ask_host[T](service: OutsideService, host: str, ask: Callable[[str], T]) ->
     answer : `object`
         What `ask` returned.
     """
-    attempt = 0
     budget = _budget_for(service)
-    while True:
-        started = _clock()
-        try:
-            wait = host_state.reserve_slot(host, service.requests_per_second)
-            if wait > 0:
-                _note(service, host, "waited", wait)
-                _sleep(wait)
-            _note(service, host, "live")
-            try:
-                return ask(host)
-            except _REQUEST_ERRORS as error:
-                failure = classify_failure(error)
-                if (
-                    failure.kind is FailureKind.BUSY
-                    and failure.retry_after_seconds is None
-                    and attempt < service.busy_retries
-                    and (budget is None or budget.seconds_left - (_clock() - started) > 0)
-                ):
-                    attempt += 1
-                    logger.info("%s server %s is too busy; asking again shortly.", service.name, host)
-                    _sleep(service.busy_wait_seconds)
-                    continue
-                raise
-        finally:
-            # The tries, their waits and the busy repeats all count against
-            # the run's time budget for the service, when one is open.
-            if budget is not None:
-                budget.charge(_clock() - started)
+    started = _clock()
+    try:
+        wait = host_state.reserve_slot(host, service.requests_per_second)
+        if wait > 0:
+            _note(service, host, "waited", wait)
+            _sleep(wait)
+            # Another thread of the run may have found the service failing.
+            _refuse_when_silent(service, host)
+        _note(service, host, "live")
+        return ask(host)
+    finally:
+        # The try and its wait count against the run's time budget for the
+        # service, when one is open.
+        if budget is not None:
+            budget.charge(_clock() - started)
 
 
 def _record_failure(service: OutsideService, host: str, error: BaseException, failure: Failure) -> None:
-    """Count a failure against a host and log a pause if one starts.
+    """Silence a service that failed, and pause a host that asked for it.
+
+    One line is logged, when the service is silenced or its host paused.
 
     Parameters
     ----------
@@ -484,42 +437,29 @@ def _record_failure(service: OutsideService, host: str, error: BaseException, fa
         The error's classification.
     """
     _note(service, host, "failed")
-    if not failure.host_trouble:
-        return
-    pause = host_state.record_failure(
-        host,
-        error_text=str(error),
-        # A missing endpoint will not fix itself within seconds, so waiting for
-        # a second failure would only cost the next caller another slow miss.
-        # A timeout also pauses on the first failure: it costs the whole
-        # request time limit (30 s for most questions, 90 s for a
-        # SIMBAD region question), and jobs that start together would
-        # each pay it before the host is paused. The pause is kept in the
-        # shared state file, so the others see it at once. Refused connections
-        # and 5xx errors fail fast, so one extra try costs little and they
-        # keep FAILURES_BEFORE_BACKOFF. The pause reuses the service's base
-        # and cap; no new number.
-        immediate=failure.kind
-        in (
-            FailureKind.RATE_LIMITED,
-            FailureKind.BUSY,
-            FailureKind.ENDPOINT_MISSING,
-            FailureKind.TIMEOUT,
-        ),
-        retry_after_seconds=(
-            None
-            if failure.retry_after_seconds is None
-            else min(failure.retry_after_seconds, RETRY_AFTER_CAP_SECONDS)
-        ),
-        failures_before_backoff=service.failures_before_backoff,
-        backoff_base_seconds=service.backoff_base_seconds,
-        backoff_cap_seconds=service.backoff_cap_seconds,
-    )
-    if pause > 0:
+    silent = silent_services() if service.silent_after_failure else None
+    consequence = ""
+    if silent is not None:
+        silent.add(service.name)
+        consequence = " It is not asked again in this run."
+    pause = failure.retry_after_seconds
+    if pause is None and failure.kind is FailureKind.RATE_LIMITED:
+        pause = RATE_LIMIT_PAUSE_SECONDS
+    if pause:
+        pause = min(pause, RETRY_AFTER_CAP_SECONDS)
+        host_state.record_failure(host, error_text=str(error), pause_seconds=pause)
         _note(service, host, "paused", pause)
-        logger.warning(
-            "%s host %s is paused for %.0f s (%s): %s", service.name, host, pause, failure.kind.value, error
-        )
+        consequence += f" The server asked to be left alone for {pause:.0f} s."
+    logger.log(
+        # With no run and no pause, the caller says what it could not get.
+        logging.WARNING if consequence else logging.DEBUG,
+        "%s host %s could not be used (%s): %s.%s",
+        service.name,
+        host,
+        failure.kind.value,
+        str(error).rstrip("."),
+        consequence,
+    )
 
 
 def call_service[T](
@@ -533,11 +473,11 @@ def call_service[T](
         The service or its name.
     ask : `Callable` [[`str`], `object`]
         Sends the question to the host whose name it is given and returns the
-        answer. It may be called once per host, and again after a busy reply.
+        answer. It is called once.
     not_found_is_answer : `bool`, optional
         `True` when the call asks for one object or file, so an HTTP 404 or 410
         means "there is none" and not "this endpoint is gone". The error is
-        raised at once, no other host is asked and no pause starts.
+        raised and the service is not silenced.
 
     Returns
     -------
@@ -548,14 +488,17 @@ def call_service[T](
     ------
     OfflineModeError
         If this launch sends nothing off the computer.
+    ServiceSilencedError
+        If the service failed earlier in this run. Nothing was sent.
     ServicePausedError
-        If every host of the service is paused. Nothing was sent.
+        If the host asked to be left alone. Nothing was sent.
     ServiceBudgetSpentError
         If the run's time budget for the service is spent (see
         `service_time_budget`).
-    ExternalServiceError
-        If the service lists no host. When no host answers, what `ask` raised
-        for the last host is raised instead.
+
+    Notes
+    -----
+    What `ask` raises for a failed request is raised as it is.
     """
     service = SERVICES[service] if isinstance(service, str) else service
     try:
@@ -563,47 +506,30 @@ def call_service[T](
     except OfflineModeError:
         _note(service, service.hosts[0], "skipped")
         raise
-    candidates: list[str] = []
-    shortest_pause = 0.0
-    for host in hosts_in_order(service):
-        remaining = host_state.pause_remaining(host)
-        if remaining > 0:
-            _note(service, host, "skipped", remaining)
-            shortest_pause = remaining if shortest_pause == 0 else min(shortest_pause, remaining)
-        else:
-            candidates.append(host)
-    if not candidates:
+    host = _preferred_host(service)
+    _refuse_when_silent(service, host)
+    remaining = host_state.pause_remaining(host)
+    if remaining > 0:
+        _note(service, host, "skipped", remaining)
         raise ServicePausedError(
-            f"{service.name} is paused for {shortest_pause:.0f} s more after trouble; nothing was sent."
+            f"{service.name} asked to be left alone for {remaining:.0f} s more; nothing was sent."
         )
-    for position, host in enumerate(candidates):
-        _check_budget(service)
-        try:
-            answer = _ask_host(service, host, ask)
-        except ServiceBudgetSpentError:
-            # The run's own limit, not trouble with the host: no pause.
-            raise
-        except _REQUEST_ERRORS as error:
-            failure = classify_failure(error)
-            if not_found_is_answer:
-                failure = treat_missing_as_answer(failure)
-            _record_failure(service, host, error, failure)
-            if position == len(candidates) - 1 or not failure.host_trouble:
+    _check_budget(service)
+    try:
+        answer = _ask_host(service, host, ask)
+    except ServiceBudgetSpentError, ServiceSilencedError:
+        # The run's own limits, not trouble with the host.
+        raise
+    except _REQUEST_ERRORS as error:
+        failure = classify_failure(error)
+        if not_found_is_answer:
+            failure = treat_missing_as_answer(failure)
+            if failure.kind is FailureKind.OTHER and failure.status in (404, 410):
                 raise
-            logger.warning(
-                "%s server %s could not be used (%s); trying the other one: %s",
-                service.name,
-                host,
-                failure.kind.value,
-                error,
-            )
-            continue
-        host_state.record_success(host)
-        _remember(service, host)
-        return answer
-    raise ExternalServiceError(
-        f"No {service.name} host is configured."
-    )  # unreachable: the list is never empty
+        _record_failure(service, host, error, failure)
+        raise
+    host_state.record_success(host)
+    return answer
 
 
 _in_flight: dict[str, tuple[threading.Event, list[Any]]] = {}

@@ -25,6 +25,7 @@ own type.
 
 import gzip
 import logging
+import re
 import threading
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -75,6 +76,135 @@ _GREEK_LETTERS = {
     "Psi": "psi",
     "Ome": "ome",
 }
+
+# The same letters as people write them out.
+_LETTER_NAMES = {
+    "alpha": "alf", "beta": "bet", "gamma": "gam", "delta": "del", "epsilon": "eps", "zeta": "zet",
+    "eta": "eta", "theta": "tet", "iota": "iot", "kappa": "kap", "lambda": "lam", "mu": "mu", "nu": "nu",
+    "xi": "ksi", "omicron": "omi", "pi": "pi", "rho": "rho", "sigma": "sig", "tau": "tau", "upsilon": "ups",
+    "phi": "phi", "chi": "chi", "psi": "psi", "omega": "ome",
+}  # fmt: skip
+
+# The constellations as they stand in a star's name ("Zeta Tauri"), with the
+# abbreviation each has.
+_CONSTELLATIONS = {
+    "andromedae": "and",
+    "antliae": "ant",
+    "apodis": "aps",
+    "aquilae": "aql",
+    "aquarii": "aqr",
+    "arae": "ara",
+    "arietis": "ari",
+    "aurigae": "aur",
+    "bootis": "boo",
+    "canis majoris": "cma",
+    "canis minoris": "cmi",
+    "canum venaticorum": "cvn",
+    "caeli": "cae",
+    "camelopardalis": "cam",
+    "capricorni": "cap",
+    "carinae": "car",
+    "cassiopeiae": "cas",
+    "centauri": "cen",
+    "cephei": "cep",
+    "ceti": "cet",
+    "chamaeleontis": "cha",
+    "circini": "cir",
+    "cancri": "cnc",
+    "columbae": "col",
+    "comae berenices": "com",
+    "coronae australis": "cra",
+    "coronae borealis": "crb",
+    "crateris": "crt",
+    "crucis": "cru",
+    "corvi": "crv",
+    "cygni": "cyg",
+    "delphini": "del",
+    "doradus": "dor",
+    "draconis": "dra",
+    "equulei": "equ",
+    "eridani": "eri",
+    "fornacis": "for",
+    "geminorum": "gem",
+    "gruis": "gru",
+    "herculis": "her",
+    "horologii": "hor",
+    "hydrae": "hya",
+    "hydri": "hyi",
+    "indi": "ind",
+    "leonis minoris": "lmi",
+    "lacertae": "lac",
+    "leonis": "leo",
+    "leporis": "lep",
+    "librae": "lib",
+    "lupi": "lup",
+    "lyncis": "lyn",
+    "lyrae": "lyr",
+    "mensae": "men",
+    "microscopii": "mic",
+    "monocerotis": "mon",
+    "muscae": "mus",
+    "normae": "nor",
+    "octantis": "oct",
+    "ophiuchi": "oph",
+    "orionis": "ori",
+    "pavonis": "pav",
+    "pegasi": "peg",
+    "persei": "per",
+    "phoenicis": "phe",
+    "pictoris": "pic",
+    "piscis austrini": "psa",
+    "piscium": "psc",
+    "puppis": "pup",
+    "pyxidis": "pyx",
+    "reticuli": "ret",
+    "sculptoris": "scl",
+    "scorpii": "sco",
+    "scuti": "sct",
+    "serpentis": "ser",
+    "sextantis": "sex",
+    "sagittae": "sge",
+    "sagittarii": "sgr",
+    "tauri": "tau",
+    "telescopii": "tel",
+    "trianguli australis": "tra",
+    "trianguli": "tri",
+    "tucanae": "tuc",
+    "ursae majoris": "uma",
+    "ursae minoris": "umi",
+    "velorum": "vel",
+    "virginis": "vir",
+    "volantis": "vol",
+    "vulpeculae": "vul",
+}
+
+
+def _search_key(name: str) -> str:
+    """Write a star's name so that spelling differences do not matter.
+
+    Parameters
+    ----------
+    name : `str`
+        A name such as ``Zeta Tauri``, ``zet Tau``, ``* pi.02 Ori``,
+        ``21 And``, ``HD 37202`` or ``HR 1910``.
+
+    Returns
+    -------
+    key : `str`
+        For the first two ``zettau``, for the third ``pi2ori``.
+    """
+    text = " ".join(name.replace("_", " ").replace("*", " ").replace(".", " ").lower().split())
+    for full, short in _CONSTELLATIONS.items():
+        if text.endswith(" " + full):
+            text = f"{text[: -len(full)]}{short}"
+            break
+    match = re.fullmatch(r"([a-z]+) ?0*(\d*) ([a-z]{3})", text)
+    if match is not None:
+        letter = match[1]
+        short_letters = {catalog.lower(): simbad for catalog, simbad in _GREEK_LETTERS.items()}
+        letter = _LETTER_NAMES.get(letter, short_letters.get(letter, letter))
+        text = f"{letter}{match[2]}{match[3]}"
+    return text.replace(" ", "")
 
 
 @dataclass(frozen=True)
@@ -274,6 +404,31 @@ class BrightStarCatalog:
         self.index = SkyIndex.build(self.ra, self.dec)
         total_motion = np.hypot(self.pm_ra, self.pm_dec) if len(stars) else np.zeros(1)
         self.max_proper_motion_arcsec_per_year = float(total_motion.max()) / 1000.0
+        self._by_name: dict[str, BrightStar] = {}
+        # The brighter one keeps a name that two stars share.
+        for star in sorted(stars, key=lambda item: 99.0 if item.magnitude is None else item.magnitude):
+            numbers = [f"HR {star.hr}"] + ([] if star.hd is None else [f"HD {star.hd}"])
+            for name in (*star.names, *numbers):
+                self._by_name.setdefault(_search_key(name), star)
+                # "Pi Orionis" alone means the brightest of its numbered stars.
+                bare = re.sub(r"^([a-z]+)\d+([a-z]{3})$", r"\1\2", _search_key(name))
+                self._by_name.setdefault(bare, star)
+
+    def find(self, name: str) -> BrightStar | None:
+        """Find a star by its Bayer, Flamsteed, HR or HD name.
+
+        Parameters
+        ----------
+        name : `str`
+            The name, such as ``Zeta Tauri``, ``zet Tau`` or ``HD 37202``.
+            Capital letters and spaces do not matter.
+
+        Returns
+        -------
+        star : `BrightStar` or `None`
+            The star, or `None` when the catalog does not have the name.
+        """
+        return self._by_name.get(_search_key(name))
 
     def cone(
         self, ra_deg: float, dec_deg: float, radius_arcsec: float, epoch: float = BRIGHT_STAR_EPOCH

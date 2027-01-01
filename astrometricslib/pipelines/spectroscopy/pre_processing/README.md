@@ -14,7 +14,7 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 6. **Carry the errors.** Each error bar comes from a model of the camera, plus the noise that the model misses. That extra noise is measured on empty sky in the same image. The error then follows the sample through every correction. Neighboring samples share some of their noise, and the error of a line's strength allows for that.
 7. **Judge the input.** The blur, saturation, coverage and signal are recorded for the raw image and for the finished spectrum. Much of the blur comes from the focus: when the star is sharp, its spectrum is not. The `spectral_focus_sweep` [script](../../../scripts/README.md) finds the better focuser position.
 
-A correction for the light of close neighbors is switched off, because its check could not tell a good correction from a bad one. The pipeline only estimates the neighbors' share of the light.
+A correction for the light of close neighbors is switched off, because its check could not tell a good correction from a bad one. The pipeline only estimates the neighbors' share of the light. A faint neighbor close to a bright star picks up the bright star's light. That light is not counted as the neighbor's.
 
 ## Files
 

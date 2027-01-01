@@ -4,7 +4,7 @@ import logging
 import os
 import threading
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
@@ -49,6 +49,7 @@ class BaseBackgroundService:
         task_fn: Callable[..., Any],
         *args: Any,
         log_file_path: str | None = None,
+        input_metrics: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> str:
         """Create a job record, submit the task, and return its id.
@@ -57,7 +58,8 @@ class BaseBackgroundService:
         is configured), submits the task to the thread pool, and
         returns the job id. A task fails by raising. A task that
         returns a falsy value (such as `None` for "no output") is also
-        recorded as failed.
+        recorded as failed. ``input_metrics`` are saved with the job from the
+        start, so the job list can name a job that still waits.
 
         Returns
         -------
@@ -73,7 +75,12 @@ class BaseBackgroundService:
             return job_id
 
         # Create job in database
-        job = self._job_service.create_job(target_id=target_id, job_type=job_type, log_file=log_file_path)
+        job = self._job_service.create_job(
+            target_id=target_id,
+            job_type=job_type,
+            log_file=log_file_path,
+            **({"input_metrics": input_metrics} if input_metrics else {}),
+        )
 
         job_id = job.id
 
@@ -138,37 +145,6 @@ class BaseBackgroundService:
         record = self._job_service.get_job(job_id) if self._job_service else None
         return record is not None and record.status == "cancelled"
 
-    def get_job_status(self, job_id: str) -> dict | None:
-        """Get the status of a specific job, prioritizing the database.
-
-        Returns
-        -------
-        status : `dict` or `None`
-            The job status dict, or `None` if `job_id` is unknown.
-        """
-        if self._job_service:
-            job = self._job_service.get_job(job_id)
-            if job:
-                return job.model_dump()
-
-        # Fallback to memory
-        with self._lock:
-            return self._jobs.get(job_id)
-
-    def get_target_jobs(self, target_id: str) -> list:
-        """Get all jobs for a specific target from the database.
-
-        Returns
-        -------
-        jobs : `list`
-            The target's jobs, or an empty list if no job service is
-            configured.
-        """
-        if self._job_service:
-            jobs = self._job_service.get_jobs_for_target(target_id)
-            return [j.model_dump() for j in jobs]
-        return []
-
     def is_processing(self, job_id: str) -> bool:
         """Check if a specific job is active.
 
@@ -181,39 +157,6 @@ class BaseBackgroundService:
             if job_id in self._jobs:
                 return not self._jobs[job_id]["future"].done()
         return False
-
-    def get_all_processes(self) -> list[dict[str, Any]]:
-        """Get a list of all active or recent jobs.
-
-        Returns
-        -------
-        job_list : `list` of `dict`
-            One status entry per tracked job.
-        """
-        job_list = []
-        with self._lock:
-            for jid, job in self._jobs.items():
-                future = job["future"]
-                if future.done():
-                    if future.cancelled():
-                        status = "cancelled"
-                    elif future.exception() is not None:
-                        # exception() returns the job's error without
-                        # raising it. It does not wait, since the job is done.
-                        status = "failed"
-                    else:
-                        status = "finished" if future.result() else "failed"
-                else:
-                    status = "started"
-
-                job_list.append({
-                    "target_id": job.get("target_id"),
-                    "job_id": jid,
-                    "status": status,
-                    "type": job.get("type"),
-                    "progress": job.get("progress"),
-                })
-        return job_list
 
     def _job_has_live_owner(self, job: Any) -> bool:
         """Say whether something still runs this job.
@@ -336,36 +279,3 @@ class BaseBackgroundService:
                 "console script. Stop it there."
             ),
         }
-
-    def stream_log(self, job_id: str, log_file: str) -> Iterator[str]:
-        """Yield log lines from `log_file` as they are written.
-
-        Yields
-        ------
-        line : `str`
-            The next line read from `log_file`.
-        """
-        import time
-
-        if not os.path.exists(log_file):
-            yield f"Error: Log file not found at {log_file}\n"
-            return
-
-        try:
-            with open(log_file) as f:
-                # Send existing content
-                f.seek(0)
-                yield from f
-
-                # Tail the file while processing is active
-                while self.is_processing(job_id):
-                    line = f.readline()
-                    if line:
-                        yield line
-                    else:
-                        time.sleep(0.5)
-
-                # One last drain
-                yield from f.readlines()
-        except (OSError, ValueError) as e:
-            yield f"Error reading log: {e!s}\n"

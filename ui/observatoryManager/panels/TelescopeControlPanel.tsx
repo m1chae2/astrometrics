@@ -62,7 +62,7 @@ export interface TelescopeCapabilityGates {
 
 export interface TelescopeControlPanelProps {
     isTracking: boolean;
-    isParked: boolean;
+    isParked: boolean | null;
     onSetTracking: (enabled: boolean) => Promise<unknown> | void;
     onPark: () => Promise<unknown> | void;
     onUnpark: () => Promise<unknown> | void;

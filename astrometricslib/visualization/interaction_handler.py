@@ -4,7 +4,6 @@ from collections.abc import Callable
 from typing import Any
 
 import numpy as np
-from matplotlib.widgets import Button
 
 from .visualization_config import VisualizationConfig
 
@@ -37,39 +36,12 @@ class InteractionHandler:
         # Artists
         self.line_artist = None
         self.annotation_artist = None
-        self.image_cross_artist = None
-        self.spectrum_cross_artist = None
 
         # Callbacks (to be set by orchestrator)
         self.on_star_select = None
         self.on_star_drag = None
         self.on_crosshair_sync = None
         self.on_find_star: Callable[[float, float], int | None] | None = None
-
-    def add_measurement_toggle(self) -> None:
-        """Add the measurement mode toggle button."""
-        bbox = self.ax_image.get_position()
-        width, height = 0.25, 0.04
-        x0 = bbox.x1 - width - 0.005
-        y0 = bbox.y0 - height - 0.03
-
-        ax_button = self.fig.add_axes([x0, y0, width, height])
-        self.btn_measurement = Button(
-            ax_button,
-            "Measurement Mode: OFF",
-            color=self.config.button_color,
-            hovercolor=self.config.button_hover,
-        )
-        self.btn_measurement.on_clicked(self.toggle_line_mode)
-
-    def toggle_line_mode(self, event) -> None:  # ruff: ignore[missing-type-function-argument]
-        """Toggle line-measurement mode and reset any in-progress line."""
-        self.line_mode = not self.line_mode
-        self.line_points = []
-        self.line_points_axes = []
-        self.clear_measurement_artists()
-        self.btn_measurement.label.set_text(f"Measurement Mode: {'ON' if self.line_mode else 'OFF'}")
-        self.fig.canvas.draw_idle()
 
     def clear_measurement_artists(self) -> None:
         """Remove the measurement line and annotation artists, if present."""
@@ -205,44 +177,3 @@ class InteractionHandler:
         """Sync crosshairs from a spectrum-panel click, if callback is set."""
         if self.on_crosshair_sync:
             self.on_crosshair_sync("spectrum", event.xdata, event.ydata)
-
-    def clear_crosshairs(self) -> None:
-        """Remove the image and spectrum crosshair artists, if present."""
-        if self.image_cross_artist:
-            self.image_cross_artist.remove()
-            self.image_cross_artist = None
-        if self.spectrum_cross_artist:
-            self.spectrum_cross_artist.remove()
-            self.spectrum_cross_artist = None
-
-    def update_image_crosshairs(self, x: float, y: float) -> None:
-        """Move the image-panel crosshair marker to a data coordinate.
-
-        Parameters
-        ----------
-        x : `float`
-            Image-space X coordinate to mark.
-        y : `float`
-            Image-space Y coordinate to mark.
-        """
-        if self.image_cross_artist is not None:
-            self.image_cross_artist.remove()
-        (self.image_cross_artist,) = self.ax_image.plot(
-            [x], [y], marker="+", color=self.config.crosshair_color, markersize=14, markeredgewidth=2
-        )
-        self.fig.canvas.draw_idle()
-
-    def update_spectrum_crosshair(self, wavelength_angstrom: float) -> None:
-        """Move the spectrum-panel crosshair line to a wavelength.
-
-        Parameters
-        ----------
-        wavelength_angstrom : `float`
-            Wavelength, in Angstrom, to mark on the spectrum panel.
-        """
-        if self.spectrum_cross_artist is not None:
-            self.spectrum_cross_artist.remove()
-        self.spectrum_cross_artist = self.ax_spectrum.axvline(
-            wavelength_angstrom, color=self.config.crosshair_color, lw=1, linestyle=":"
-        )
-        self.fig.canvas.draw_idle()

@@ -423,3 +423,24 @@ def test_module_exposes_the_documented_constants() -> None:
     """Verify the agreement and margin constants exist with sane values."""
     assert 0.0 < ekos_log_ingestion.GUIDE_SCALE_AGREEMENT_FRACTION.default < 0.1
     assert ekos_log_ingestion.SESSION_TIME_MARGIN_SECONDS.default >= 600.0
+
+
+def test_the_polar_alignment_is_taken_from_the_kstars_log(
+    records: ControlRecordStore, tmp_path: Path
+) -> None:
+    """Once, however often the logs are read."""
+    folder = tmp_path / "kstars_logs"
+    folder.mkdir()
+    (folder / "log_20-00-00.txt").write_text(
+        "[2026-10-02T20:00:00.000 MDT INFO ][     org.kde.kstars.ekos.align] - "
+        '"Starting Polar Alignment Assistant process v3.0 ..."\n'
+        "[2026-10-02T20:03:00.000 MDT INFO ][     org.kde.kstars.ekos.align] - "
+        '"PAA Refresh(2): Corrected az: 00° 00\' 16\\" alt: -00° 00\' 01\\" total:  00° 00\' 16\\""\n'
+    )
+
+    summary = ingest_ekos_session_logs_from_directory(_FakeObservatory(), records, str(tmp_path))
+    ingest_ekos_session_logs_from_directory(_FakeObservatory(), records, str(tmp_path))
+
+    (run,) = records.get_polar_alignments(limit=-1)
+    assert (run["total_error_arcsec"], run["status"]) == (16.0, "aligned")
+    assert summary.nights == [run["session_id"]]

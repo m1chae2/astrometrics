@@ -104,8 +104,8 @@ class Planner:
         take, the reason, and how much of the noise one more hour removes.
         Read them with ``observations.query(status="suggested",
         order_by="gain")``. Only the stacks made with the default equipment
-        count. Stars, bodies of the solar system and stacks that more time
-        barely helps are left out. So is a target that is planned already.
+        count. Stars, bodies of the solar system and stacks past their exposure
+        target are left out. So is a target that is planned already.
 
         With a night, only targets that are clear for an hour in its dark
         time are suggested, and the ones that fit after each other become a

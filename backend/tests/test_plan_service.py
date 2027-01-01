@@ -535,6 +535,14 @@ def test_a_past_night_is_planned_again_without_the_filters_that_are_gone(
     assert [item.filter.value for item in again.plan.exposures] == planned_again
 
 
+def test_planning_again_keeps_the_note(service: PlanService) -> None:
+    """The reason for a target is still true on the next night."""
+    earlier = service.create_observation("M 81", exposures=[ROWS[0]])
+    service.edit_observation(earlier.id, notes="Faint outer arm")
+
+    assert service.plan_again(earlier.id).notes == "Faint outer arm"
+
+
 def test_a_script_changes_a_schedule_with_what_it_read(service: PlanService) -> None:
     """``library:call`` gets records as plain JSON and hands models on."""
     calls = LibraryCallService(service.wayfinder.astrometrics, service.wayfinder)
@@ -622,7 +630,8 @@ def test_darks_the_session_saw_taken_count_before_they_are_here(service: PlanSer
     service.create_observation("M 81", rows)
     service.add_to_tonight(service.list_observations()[0].id)
     taken = []
-    for seen in ({}, {5.0: 2}, {5.0: 9}):
+    line = ("DARK", "", 5.0)
+    for seen in ({}, {line: 2}, {line: 9}):
         service.darks_live = lambda seen=seen: seen
         taken.append(service.read_current_schedule().night_darks[0].frames_taken)
 

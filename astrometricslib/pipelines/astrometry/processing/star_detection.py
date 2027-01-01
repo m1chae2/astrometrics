@@ -235,6 +235,8 @@ def find_unique_stars(
         Whether to drop the extended detections. `False` returns what the
         finder found, as the frame measurement, the star-width measurement,
         stacking alignment, asteroid detection and live centering need it.
+        Every caller passes `False` for a spectrum image: its stars are
+        streaks, so there is no star shape to test against.
     saturation_level : `float`, optional
         The pixel level at which stars saturate, for the point-source test,
         which does not test a saturated star. `None` looks for the level
@@ -291,7 +293,8 @@ class ViewingStars:
         scores when the test ran.
     report : `PointSourceReport` or `None`
         What the point-source test did to the list: the dropped detections
-        and the warnings. `None` when the test did not run (a color frame).
+        and the warnings. `None` when the test did not run (a color frame or
+        a spectrum image).
     kernel_fwhm_px : `float`
         The finder's kernel width, in pixels of the searched picture.
     noise : `float`
@@ -358,6 +361,7 @@ def find_run_stars(
     data: np.ndarray,
     is_color_frame: bool = False,
     saturation_level: float | None = None,
+    test_point_sources: bool = True,
 ) -> RunStars:
     """Find the solving list and the viewing list of an image with one search.
 
@@ -394,6 +398,8 @@ def find_run_stars(
         True if the image started as a color image.
     saturation_level : `float`, optional
         As for `find_unique_stars`.
+    test_point_sources : `bool`, optional
+        As for `find_unique_stars`. `False` skips step 4.
 
     Returns
     -------
@@ -434,7 +440,9 @@ def find_run_stars(
     viewing_unique = detector.deduplicate(viewing_sources, close_pairs=True)
     solving_unique = detector.deduplicate(solving_sources, close_pairs=False)
 
-    viewing_kept = _drop_extended_sources(detector, data, viewing_unique, saturation_level)
+    viewing_kept = viewing_unique
+    if test_point_sources:
+        viewing_kept = _drop_extended_sources(detector, data, viewing_unique, saturation_level)
     viewing_report = detector.last_point_source_report
     solving_kept, solving_report = _carry_scores(
         solving_unique, viewing_unique, viewing_report, _viewing_merge_distance(detector)

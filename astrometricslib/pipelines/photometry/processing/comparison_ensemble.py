@@ -9,14 +9,15 @@ signal in four steps.
 1. **Candidates.** A star is a candidate when it is measured in at least 95
    percent of the usable frames, its median flux is at least 50 times its own
    error (signal-to-noise of 50, so it adds at most 2 percent noise), it is
-   never saturated and not crowded by a bright neighbor, and no catalog lists
-   it as variable. A faint star is not left out for one frame in which noise
-   pushes its measured flux below zero: that flux is kept, with its error. A
-   star with no errors is held to the old rule, a positive flux in every
-   usable frame. The candidates are ranked by their median flux. The
-   brightest 2 percent are skipped (they come closest to saturation and to
-   the camera's non-linear range). The band reaches down to the brightest 30
-   percent. At most 100 candidates are kept for the next step.
+   never saturated and not crowded by a bright neighbor, its image in the
+   stack is a point, and no catalog lists it as variable. A faint star is not
+   left out for one frame in which noise pushes its measured flux below zero:
+   that flux is kept, with its error. A star with no errors is held to the old
+   rule, a positive flux in every usable frame. The candidates are ranked by
+   their median flux. The brightest 2 percent are skipped (they come closest
+   to saturation and to the camera's non-linear range). The band reaches down
+   to the brightest 30 percent. At most 100 candidates are kept for the next
+   step.
 2. **Vetting.** A comparison star must be constant. Each candidate is compared
    with an ensemble built from the other candidates. The star whose scatter
    about that ensemble is largest, relative to the scatter its errors predict,
@@ -335,6 +336,9 @@ class FluxTable:
         reach (see `CROWDING_MARGIN_PX`), so its flux may carry the
         neighbor's light. `None` when no star recorded crowding. A crowded
         star is never chosen as a comparison star.
+    extended_image : `numpy.ndarray` or `None`
+        One `bool` per star: its image in the stack is not a point. Such a star
+        is never chosen as a comparison star.
     """
 
     star_ids: tuple[str, ...]
@@ -346,6 +350,7 @@ class FluxTable:
     listed_variable: np.ndarray
     unusable_timestamps: tuple[datetime, ...]
     crowded: np.ndarray | None = None
+    extended_image: np.ndarray | None = None
     unusable_fluxes: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
     unusable_errors: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
 
@@ -513,6 +518,7 @@ def build_flux_table(
     saturation_trusted = np.ones(row_count, dtype=bool)
     listed = np.zeros(row_count, dtype=bool)
     crowded = np.zeros(row_count, dtype=bool)
+    extended_image = np.zeros(row_count, dtype=bool)
     for table_row, state_row in enumerate(tracked_rows):
         curve = states[state_row].curve
         ever_saturated[table_row] = bool(curve.saturated.any())
@@ -533,6 +539,7 @@ def build_flux_table(
         if listed_variable is not None:
             listed[table_row] = bool(listed_variable[state_row])
         crowded[table_row] = bool(states[state_row].crowded)
+        extended_image[table_row] = bool(states[state_row].extended_image)
 
     positive = fluxes > 0
     measured_per_frame = np.sum(positive, axis=0)
@@ -552,6 +559,7 @@ def build_flux_table(
         unusable_fluxes=np.where(positive[:, ~usable], fluxes[:, ~usable], np.nan),
         unusable_errors=np.where(positive[:, ~usable], errors[:, ~usable], np.nan),
         crowded=crowded if any(states[row].crowded is not None for row in tracked_rows) else None,
+        extended_image=extended_image,
     )
 
 
@@ -794,12 +802,13 @@ def select_comparison_set(table: FluxTable, maximum: int | None = None) -> Compa
     A candidate has a flux and an error in at least
     `MINIMUM_MEASURED_FRAME_SHARE` of the usable frames, a median
     signal-to-noise of at least `MINIMUM_COMPARISON_SIGNAL_TO_NOISE`, is never
-    saturated, is not crowded by a bright neighbor, and is not listed as
-    variable by a catalog (see `comparison_pool_rules`). The candidates are
-    ranked by median flux. The brightest `BRIGHTEST_SKIPPED_FRACTION` are
-    skipped and the band ends at the brightest `FAINTEST_BAND_FRACTION`. The
-    band is widened to `MINIMUM_VETTING_CANDIDATES` stars when it is
-    narrower, and cut to the brightest `MAXIMUM_VETTING_CANDIDATES`.
+    saturated, is not crowded by a bright neighbor, is not listed as
+    variable by a catalog (see `comparison_pool_rules`), and is not extended
+    in the stack. The candidates are ranked by median flux. The brightest
+    `BRIGHTEST_SKIPPED_FRACTION` are skipped and the band ends at the
+    brightest `FAINTEST_BAND_FRACTION`. The band is widened to
+    `MINIMUM_VETTING_CANDIDATES` stars when it is narrower, and cut to the
+    brightest `MAXIMUM_VETTING_CANDIDATES`.
     Vetting then removes stars that scatter more than their errors allow.
 
     Parameters
@@ -823,6 +832,10 @@ def select_comparison_set(table: FluxTable, maximum: int | None = None) -> Compa
         maximum = resolve(DEFAULT_MAXIMUM_COMPARISON_STARS).value
     maximum = max(maximum, minimum_comparison_stars)
     eligible = comparison_pool_rules(table)[-1][1]
+    # A bright star whose image in the stack is extended is measured, but it
+    # is no constant point of light to compare others with.
+    if table.extended_image is not None:
+        eligible = eligible & ~table.extended_image
     listed_rows = np.flatnonzero(eligible & table.listed_variable)
     pool = np.flatnonzero(eligible & ~table.listed_variable)
     if pool.size == 0:

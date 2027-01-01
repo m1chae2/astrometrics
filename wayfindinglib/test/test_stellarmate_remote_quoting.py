@@ -65,9 +65,8 @@ def test_find_commands_quote_a_folder_name_that_came_from_a_listing(
 
     interface.list_remote_files("M 31")
     interface.list_remote_files_with_sizes("M 31")
-    interface.get_remote_folder_count("M 31")
 
     expected_path = f"{HOSTILE_PATH}/it's; rm -rf ~"
-    assert len(commands) == 3
+    assert len(commands) == 2
     for command in commands:
         assert shlex.split(command.split("|")[0].split(" -type")[0])[:2] == ["find", expected_path]

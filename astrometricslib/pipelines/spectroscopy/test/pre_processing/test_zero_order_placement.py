@@ -39,7 +39,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement 
     place_zero_orders,
     solution_rotated_onto_spectral_image,
 )
-from astrometricslib.pipelines.spectroscopy.utilities.calibration_tuner import SpectroscopyCalibrationTuner
 from astrometricslib.test.synthetic.spectral_frame import SATURATION_ADU, make_spectral_frame
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 
@@ -593,18 +592,6 @@ def test_a_dot_below_the_signal_to_noise_limit_is_not_a_seed() -> None:
 
     assert find_zero_order_seeds(image, _configuration()) == []
     assert PLACEMENT_MINIMUM_SIGNAL_TO_NOISE.default == pytest.approx(5.0)
-
-
-def test_the_calibration_tuner_takes_the_brightest_placed_zero_order() -> None:
-    """Verify the tuner's star is the zero order with the most light."""
-    image = _frame(DIRECT_POSITIONS, FLUXES)
-    brightest = DIRECT_POSITIONS[int(np.argmax(FLUXES))]
-
-    tuner = SpectroscopyCalibrationTuner.__new__(SpectroscopyCalibrationTuner)
-    position = tuner._resolve_calibration_star_position(image, _configuration(), None)
-
-    assert position == pytest.approx(brightest, abs=0.3)
-    assert tuner._resolve_calibration_star_position(image, _configuration(), (5.0, 6.0)) == (5.0, 6.0)
 
 
 def test_the_placements_for_a_single_frame_list_its_stars_brightest_first() -> None:

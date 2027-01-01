@@ -17,6 +17,7 @@ from astrometricslib.exceptions import (
 from astrometricslib.jobs import run_as_background_job
 from backend.rpc_answers import IngestionProgress, RemoteFiles, RemoteFolderCount, RemoteFolders, StartedJob
 from backend.services.infrastructure.base_service import BaseBackgroundService
+from backend.services.processing.job_words import FROM_TELESCOPE_KEY
 from wayfindinglib import Wayfinder
 
 if TYPE_CHECKING:
@@ -571,6 +572,9 @@ class IngestionService(BaseBackgroundService):
         ingest_type = payload.get("type", "local")
         target_name = payload.get("target_name")
         selected_files = payload.get("selected_files", None)
+        # The job list calls a copy from the telescope a download.
+        if ingest_type == "remote" and self._job_service:
+            self._job_service.record_input_metrics(job_id, {FROM_TELESCOPE_KEY: True})
 
         if target_name and self._target_service:
             # Create target immediately so it appears in UI during

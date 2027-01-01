@@ -40,7 +40,6 @@ class _GuideTool:
         self.started = False
         self.align = 0
         self.tracking = "Tracking"
-        self.parked = False
         self.on_look = lambda: None
         self._others = rig.ekos.run
         rig.ekos.run = self.run
@@ -101,7 +100,7 @@ def tool(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> _GuideTool:
     monkeypatch.setattr(
         hardware_operations,
         "mount_status",
-        lambda context: SimpleNamespace(parked=guide.parked, tracking_status=guide.tracking),
+        lambda context: SimpleNamespace(tracking_status=guide.tracking),
     )
     monkeypatch.setattr(type(rig.observatory._context), "active_telescope", lambda self: None)
     seconds = iter(range(100_000))
@@ -166,7 +165,9 @@ def test_a_stop_ends_a_start_that_waits(tool: _GuideTool) -> None:
 @pytest.mark.parametrize(
     ("change", "words"),
     [
-        ({"parked": True}, "parked"),
+        ({"tracking": "Parked"}, "parked"),
+        ({"tracking": "Parked elsewhere"}, "parked"),
+        ({"tracking": "Parking"}, "moving"),
         ({"tracking": "Slewing"}, "moving"),
         ({"tracking": "Idle"}, "not tracking"),
         ({"align": 4}, "aligning"),
@@ -204,7 +205,7 @@ def test_a_closed_program_is_said_and_stop_does_nothing(tool: _GuideTool) -> Non
 
 def test_stop_aborts_even_with_the_mount_parked(tool: _GuideTool) -> None:
     """Stop needs nothing else to be true."""
-    tool.parked = True
+    tool.tracking = "Parked"
     tool.status = 12
 
     tool.rig.observatory.guiding.stop()

@@ -203,6 +203,27 @@ _SSH_CONFIG_TIMEOUT_SECONDS = 2
 """Limit for ``ssh -G``, which reads only the ssh configuration."""
 
 
+_HEALTH_JOURNAL_SCRIPT = r"""
+journalctl -k -b 0 -n 1 -q -o cat 2>/dev/null | grep -q . || exit 0
+echo JOURNAL
+journalctl --list-boots --no-pager -q 2>/dev/null \
+  | awk '{{ for (i = 1; i <= NF; i++) if (length($i) == 32 && $i !~ /[^0-9a-f]/) print $i }}' \
+  | tail -n {starts} \
+  | while read -r id; do
+      journalctl -b "$id" -n 1 -q -o json --output-fields=_BOOT_ID </dev/null 2>/dev/null
+      journalctl -b "$id" -k -q -o json --output-fields=_BOOT_ID,MESSAGE </dev/null 2>/dev/null \
+        | grep -E 'USB disconnect|: Product: |[Uu]nder-?voltage detected'
+    done
+exit 0
+"""
+"""The script that reads the health lines of the telescope computer's log.
+
+A login that may not read the system's log gets no kernel lines, and then
+nothing is sent. ``--output-fields`` keeps every other field, and so any
+message that was not asked for, off the line.
+"""
+
+
 class StellarMateInterface(RemoteTransferDriver):
     """Interface driver for the remote StellarMate telescope controller.
 
@@ -841,31 +862,6 @@ class StellarMateInterface(RemoteTransferDriver):
                 logger.exception("Failed to list files with sizes in %s", folder_name)
             return []
 
-    def get_remote_folder_count(self, folder_name: str) -> int:
-        """Count the FITS frames inside a remote target folder.
-
-        Parameters
-        ----------
-        folder_name : `str`
-            Name of the remote directory.
-
-        Returns
-        -------
-        file_count : `int`
-            Number of FITS frames found, or `0` if the count command
-            fails.
-        """
-        try:
-            folder_name = self._resolve_remote_folder_name(folder_name)
-            remote_path = f"{self.remote_pictures_path}/{folder_name}"
-            cmd = f"find {shlex.quote(remote_path)} -type f \\( -name '*.fits' -o -name '*.fit' \\) | wc -l"
-            output = self._run_command(["ssh", "--", self.host_alias, cmd])
-            return int(output)
-        except ExternalServiceError, OSError, ValueError:
-            if self._last_connection_status is not False:
-                logger.exception("Failed to count files in %s", folder_name)
-            return 0
-
     def download_target_folder(
         self,
         remote_target_name: str,
@@ -1184,19 +1180,6 @@ class StellarMateInterface(RemoteTransferDriver):
         )
         return self._list_remote_files_with_sizes(command)
 
-    def list_remote_guide_logs(self) -> list[str]:
-        """List all remote guide log filenames found on StellarMate.
-
-        Searches the folders where PHD2 stores its logs and the folder
-        where the Ekos internal guider stores its own.
-
-        Returns
-        -------
-        log_files : `list` [`str`]
-            List of absolute paths to remote guide log files.
-        """
-        return list(self._remote_guide_log_sizes())
-
     def download_guide_logs(self, destination_dir: str) -> list[str]:
         """Download remote guide logs to a local directory.
 
@@ -1231,16 +1214,6 @@ class StellarMateInterface(RemoteTransferDriver):
             "-printf '%s\\t%p\\n' 2>/dev/null || true"
         )
         return self._list_remote_files_with_sizes(command)
-
-    def list_remote_ekos_analyze_logs(self) -> list[str]:
-        """List all Ekos analyze logs found on StellarMate.
-
-        Returns
-        -------
-        log_files : `list` [`str`]
-            Absolute remote paths of the ``ekos-*.analyze`` files.
-        """
-        return list(self._remote_ekos_analyze_log_sizes())
 
     def download_ekos_analyze_logs(self, destination_dir: str) -> list[str]:
         """Download remote Ekos analyze logs to a local directory.
@@ -1308,4 +1281,49 @@ class StellarMateInterface(RemoteTransferDriver):
             os.path.join(destination_dir, "kstars_logs"),
             ("log_*.txt",),
             "KStars log",
+        )
+
+    def read_health_journal(self, starts: int) -> str:
+        """Read the lines of the computer's log that say how it did.
+
+        Only the lines for low voltage and for USB devices are sent, with the
+        time of the last entry of each start. It reads and changes nothing.
+
+        Parameters
+        ----------
+        starts : `int`
+            How many of the computer's last starts to read.
+
+        Returns
+        -------
+        text : `str`
+            ``JOURNAL``, then one JSON log entry per line; empty when the
+            login may not read the computer's log.
+
+        Notes
+        -----
+        Raises `ExternalServiceError` when the computer cannot be reached.
+        """
+        return self.run_remote_command(_HEALTH_JOURNAL_SCRIPT.format(starts=int(starts)))
+
+    def download_health_record(self, destination_dir: str) -> list[str]:
+        """Download the file of the health recorder, when it is installed.
+
+        Parameters
+        ----------
+        destination_dir : `str`
+            Local directory for the file.
+
+        Returns
+        -------
+        downloaded_paths : `list` [`str`]
+            Local paths of the recorder's files, downloaded now or already
+            present and unchanged.
+        """
+        command = (
+            "find \"$HOME/.local/share/astrometrics-health/\" -maxdepth 1 -type f -name 'health*.csv' "
+            "-printf '%s\\t%p\\n' 2>/dev/null || true"
+        )
+        return self._download_remote_files(
+            self._list_remote_files_with_sizes(command), destination_dir, ("health*.csv",), "health record"
         )

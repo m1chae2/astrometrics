@@ -15,6 +15,7 @@ import { usePlanetariumSources } from './usePlanetariumSources';
 import { useOnlineCatalogSources, LOCAL_CATALOG_QUERY_DEBOUNCE_MS } from './useOnlineCatalogSources';
 import { usePlanetariumTargets } from './usePlanetariumTargets';
 import { useDeepCatalogStatus } from './useDeepCatalogStatus';
+import { dropDeepStarsOnBrightStars } from '../utils/starDedupe';
 import { computeLimitingMagnitude, DEEP_STAR_MAX_MAGNITUDE, UNCATALOGED_STAR_MAX_FOV_DEG } from '../layers/StarOverlay';
 import { PlanetariumTarget } from '../../common/types/planetariumTypes';
 
@@ -100,29 +101,25 @@ export const useSourceMerging = (
     { debounceMilliseconds: 0 },
   );
 
-  // Faint-star query: the Gaia DR3 copy downloaded to this computer (see the
-  // deep-star catalog prompt) supplies stars fainter than the bundled Hipparcos
-  // extract, scoped to the current viewport since its per-region density is far
-  // higher. A local database read, so it takes milliseconds and never touches the
+  // Faint-star query: the Gaia DR3 stars kept on this computer (the deep-star
+  // catalog, see its prompt, or at a zoomed view the full Gaia catalog) supply
+  // stars fainter than the bundled Hipparcos extract, scoped to the current
+  // viewport since their per-region density is far higher. A local database read, so it takes milliseconds and never touches the
   // internet. Gated on showStars so toggling the background field off also stops it.
   const deepStarDrivers = useMemo(() => ['deep_stars'], []);
   const { status: deepCatalogStatus } = useDeepCatalogStatus();
-  // The depth the catalog was actually built to, as it reports itself; the default only stands
-  // in until the status arrives or when no catalog is installed.
-  const deepCatalogMagnitudeLimit = deepCatalogStatus?.magnitude_limit ?? DEEP_STAR_MAX_MAGNITUDE;
   // Rounded up to a whole magnitude so a slow zoom reuses one query (and one cached region)
-  // instead of asking for a slightly deeper limit at every step, and capped at the depth the
-  // catalog holds so a deeper request is not cached as if it had been served.
-  const deepStarLimitingMagnitude = useMemo(
-    () => Math.min(Math.ceil(limitingMagnitude), deepCatalogMagnitudeLimit),
-    [limitingMagnitude, deepCatalogMagnitudeLimit],
-  );
+  // instead of asking for a slightly deeper limit at every step, and capped at the faintest star
+  // any catalog here holds.
+  const deepStarLimitingMagnitude = Math.min(Math.ceil(limitingMagnitude), DEEP_STAR_MAX_MAGNITUDE);
   // A partly downloaded deep catalog covers only some patches of sky, so at a wide view its
   // edges would show as dense patches. It is then used only at a narrow view, where the
   // patch around a target fills the screen. A complete catalog is used at every view.
   const deepLayerOn = showStars && (deepCatalogStatus?.complete === true || currentFOV <= PARTIAL_DEEP_CATALOG_MAX_FOV_DEG);
   const { onlineSources: deepStarSources } = useOnlineCatalogSources(
-    raValue, decValue, queryRadius,
+    // No minimum radius: in the Milky Way a circle much wider than the view holds more stars than
+    // one answer gives, and the faintest ones in the view would be the ones left out.
+    raValue, decValue, currentFOV * 1.5,
     deepStarDrivers,
     deepLayerOn,
     // A local lookup, so only a short wait to skip the steps of one gesture, not the 300 ms a remote query needs.
@@ -139,7 +136,8 @@ export const useSourceMerging = (
       seenIds.add(source.id);
       merged.push(source);
     }
-    for (const list of [brightStarSources, deepStarSources]) {
+    // The deep catalog holds the bright stars too, under other ids.
+    for (const list of [brightStarSources, dropDeepStarsOnBrightStars(deepStarSources, brightStarSources)]) {
       for (const source of list) {
         if (seenIds.has(source.id)) continue;
         seenIds.add(source.id);

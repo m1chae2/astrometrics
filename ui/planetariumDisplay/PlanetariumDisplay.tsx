@@ -14,8 +14,7 @@ import React, { useRef, useState, useCallback, useMemo, useEffect } from 'react'
 import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout';
 import { CelestialSkyMap } from './components/CelestialSkyMap';
 import { PlanetariumInfoCard } from './components/PlanetariumInfoCard';
-import { AlignmentPointCard } from './components/AlignmentPointCard';
-import { findAlignmentForSource, isSameTarget, firstOffsetOf } from './utils/alignmentMatch';
+import { findAlignmentForSource, firstOffsetOf } from './utils/alignmentMatch';
 import { StarFilterBar } from '../common/components/StarFilterBar';
 import { PlanetariumToolbar } from './components/PlanetariumToolbar';
 import { PlanetariumContextMenu } from './components/PlanetariumContextMenu';
@@ -28,9 +27,12 @@ import { useConstellationLines } from './hooks/useConstellationLines';
 import { useObserverLocation } from './hooks/useObserverLocation';
 import { useTargetsBelowHorizon } from './hooks/useTargetsBelowHorizon';
 import { useOverlayToggles } from './hooks/useOverlayToggles';
+import { useSunPlaces } from './hooks/useSunPlaces';
+import { useKeepOutZones } from './hooks/useKeepOutZones';
+import { useSkylineMap } from './hooks/useSkylineMap';
+import { withCells } from './utils/keepOutAreas';
 import { useEquipmentConfiguration } from '../common/hooks/useEquipmentConfiguration';
 import { useAlignmentSessionData } from './hooks/useAlignmentSessionData';
-import { useTrackingRiskMap } from './hooks/useTrackingRiskMap';
 import { useSourceMerging } from './hooks/useSourceMerging';
 import { useTargetListFilter } from '../common/starBrowser/useTargetListFilter';
 import { useDrillInColumn } from '../common/starBrowser/useDrillInColumn';
@@ -45,6 +47,7 @@ import { useTargetListLogic } from '../common/hooks/useTargetListLogic';
 import { useRemoteStatusContext } from '../common/context/RemoteStatusContext';
 import { useTelescopeStatus } from '../common/hooks/useTelescopeStatus';
 import { safeParse } from './utils/coordinateUtils';
+import { showsTheSame, useForwardedCallbacks } from './utils/steadyProps';
 import { DeepCatalogPrompt } from './components/DeepCatalogPrompt';
 import { StarSourcesStatus } from './components/StarSourcesStatus';
 import { useFilteredStars } from './hooks/useFilteredStars';
@@ -65,6 +68,13 @@ import './styles/planetariumDisplay.css';
 // the star list or handed over from the Astronomy Manager. Wide enough to
 // show the star's neighbours, tight enough that the star is easy to find.
 const STAR_PICK_FOV_DEG = 1.0;
+
+/**
+ * The left column, rendered again only when something it shows has changed. The display renders
+ * again whenever the sky view moves far enough to ask for other stars, and the column's long lists
+ * are slow to render.
+ */
+const SteadyStarBrowserColumn = React.memo(StarBrowserColumn, showsTheSame);
 
 /**
  * Gives a library target as the selected object its card shows.
@@ -109,21 +119,32 @@ export const PlanetariumDisplay: React.FC = () => {
   const [telescopeCenterRequestId, setTelescopeCenterRequestId] = useState<number>(0);
 
   // Get telescope connection and telemetry
-  const { telescopeConnection, telemetry } = useTelescopeStatus();
+  const { telescopeConnection } = useTelescopeStatus();
 
   // All overlay and plot visibility toggles
   const {
     showStars, setShowStars,
     showFOVOutline, setShowFOVOutline,
     showEnvironment, setShowEnvironment,
+    showKeepOutZones, setShowKeepOutZones,
     showGrid, setShowGrid,
     showMyStars, setShowMyStars,
     showConstellations, setShowConstellations,
     showTelescope, setShowTelescope,
   } = useOverlayToggles();
 
-  // Mount tracking risk heatmap toggle state
-  const [showTrackingRisk, setShowTrackingRisk] = useState<boolean>(false);
+  // Trees and houses that block part of the sky, as the backend's sky map says. The settings are
+  // read too, for a backend that does not send the map's cells yet.
+  const { zones: keepOutZones, lowestAltitudeDeg } = useKeepOutZones();
+  const skylineView = useSkylineMap();
+  const skylineMap = useMemo(
+    () => withCells(skylineView, keepOutZones, lowestAltitudeDeg),
+    [skylineView, keepOutZones, lowestAltitudeDeg],
+  );
+  const hasKeepOuts = !!skylineMap && (
+    skylineMap.map.cells.length > 0 || skylineMap.map.scanning || skylineMap.map.min_altitude_deg > 0
+  );
+
 
   // The alignments of a past night, or the newest of each target
   const {
@@ -131,9 +152,7 @@ export const PlanetariumDisplay: React.FC = () => {
     selectedSessionId,
     setSelectedSessionId,
     activeAlignmentTargets,
-    activePolarAlignment,
-  } = useAlignmentSessionData(telemetry);
-  const { trackingRisk } = useTrackingRiskMap(showTrackingRisk);
+  } = useAlignmentSessionData();
 
   // The Images layer: each target's stack picture laid on the sky. It is its own layer, so it
   // shows in both browse modes while its switch is on.
@@ -299,12 +318,13 @@ export const PlanetariumDisplay: React.FC = () => {
     setScopedTarget(selectedTarget.id);
   }, [selectedTarget, pickedId]);
 
+  // The Planetarium picks no default star, so the list gets no pending id and no setter. A default
+  // star written to the shared pending target would mark it on the other screens.
   const starsInScopedTarget = useSpectrumList(
     scopedTarget || undefined,
     reloadKey,
-    pendingTarget,
-    selectedTargetId,
-    setPendingTarget
+    undefined,
+    selectedTargetId
   );
 
   // The chips and their counts cover the picked target's stars while its star list is open, else the library.
@@ -329,6 +349,7 @@ export const PlanetariumDisplay: React.FC = () => {
 
   // Sync details from Backend for selectedSource visibility status
   const targetTimeIso = isLiveTime ? undefined : currentDate.toISOString();
+  const sunPlaces = useSunPlaces(targetTimeIso);
 
   // The card shows the full type our own spectrum gave (such as "Be"); the lists keep the class letter.
   const measuredTypeStarId = selectedSource?.type === 'star' && selectedSource.has_spectra ? selectedSource.id : null;
@@ -466,7 +487,6 @@ export const PlanetariumDisplay: React.FC = () => {
   const scopedTargetRef = useRef(scopedTarget);
   useEffect(() => { scopedTargetRef.current = scopedTarget; }, [scopedTarget]);
   const followedStarRef = useRef<string>('');
-  const { rememberPickedStar } = starsInScopedTarget;
 
   /**
    * Makes the left column show the list that holds a star chosen elsewhere: its own target's stars, on the
@@ -484,14 +504,10 @@ export const PlanetariumDisplay: React.FC = () => {
       if (followedStarRef.current !== starId || targetIds === undefined) return;
       const chosen = chooseTargetForStar(targetIds, scopedTargetRef.current, cameFrom);
       setLooseStarId(chosen ? '' : starId);
-      if (chosen) {
-        // Else the target's default star would be picked over this one.
-        rememberPickedStar(chosen, starId);
-        setScopedTarget(chosen);
-      }
+      if (chosen) setScopedTarget(chosen);
       setModeDrilledIn('target', chosen !== null);
     });
-  }, [rememberPickedStar, setModeDrilledIn]);
+  }, [setModeDrilledIn]);
 
   /**
    * Selects a target from the target list (level 1): scopes the star list
@@ -564,7 +580,6 @@ export const PlanetariumDisplay: React.FC = () => {
     // The sender's target shows at once; the star's own record then settles which list holds it.
     const cameFrom = typeof handoffTargetId === 'string' && handoffTargetId !== '' ? handoffTargetId : undefined;
     if (cameFrom) {
-      rememberPickedStar?.(cameFrom, source.id);
       setScopedTarget(cameFrom);
       setModeDrilledIn('target', true);
     }
@@ -594,16 +609,11 @@ export const PlanetariumDisplay: React.FC = () => {
     if (source) {
       setSelectedTargetId(source.id);
       setPendingTarget(source.id);
-      if (source.type === 'alignment' && source.alignmentAttempt?.timestamp) {
-        // source.alignmentAttempt.timestamp is in unix epoch seconds. Showing the
-        // sky at that moment sets the shared planning time.
-        setPlanningTime(new Date(source.alignmentAttempt.timestamp * 1000));
-      }
     } else {
       setSelectedTargetId('');
       setPendingTarget('');
     }
-  }, [libraryTargets, openLevelTwo, setSelectedTargetId, setPendingTarget, setPlanningTime, followStar]);
+  }, [libraryTargets, openLevelTwo, setSelectedTargetId, setPendingTarget, followStar]);
 
   /**
    * Throttled callback invoked by CelestialSkyMap when the viewport center moves.
@@ -667,52 +677,32 @@ export const PlanetariumDisplay: React.FC = () => {
   );
 
   // What the card column shows. The session's alignment content shows only with a session
-  // chosen in the toolbar: with "No Night Selected" the list of alignment points is empty.
-  // A picked object that is the session's target gets one card with both; a clicked session
-  // marker joins the matching sky object when there is one, else it is a card of its own.
-  let cardSource: PlanetariumSource | null = null;
-  let cardAlignment: { session: PlacedAlignment; attempt?: AlignmentAttempt } | null = null;
-  let alignmentOnlySource: PlanetariumSource | null = null;
-  if (selectedSource?.type === 'alignment') {
-    const session = activeAlignmentTargets.find((point) => point.id === selectedSource.id) ?? null;
-    if (session) {
-      const object = (visibleTargets as unknown as PlanetariumSource[]).find(
-        (candidate) => isSameTarget(candidate.name, session.target_name) || isSameTarget(candidate.id, session.target_name),
-      );
-      if (object) {
-        cardSource = object;
-        cardAlignment = { session, attempt: selectedSource.alignmentAttempt };
-      } else {
-        alignmentOnlySource = selectedSource;
-      }
-    }
-  } else if (selectedSource) {
-    cardSource = selectedSource;
-    const session = findAlignmentForSource(activeAlignmentTargets, selectedSource);
-    cardAlignment = session ? { session, attempt: firstOffsetOf(session) } : null;
-  }
+  // chosen in the toolbar: with "No Night Selected" the list of alignments is empty.
+  // A picked object that is the session's target gets one card with both.
+  const cardSource: PlanetariumSource | null = selectedSource ?? null;
+  const cardSession = selectedSource ? findAlignmentForSource(activeAlignmentTargets, selectedSource) : null;
+  const cardAlignment = cardSession ? { session: cardSession, attempt: firstOffsetOf(cardSession) } : null;
 
-  const leftPanel = (
-    <StarBrowserColumn
-      drill={drill}
-      targetBrowser={targetBrowser}
-      targetFilter={targetFilter}
-      targetItems={shownTargetItems}
-      targetEmptyMessage={targetEmptyMessage}
-      filterPanel={targetFilter.countedFilterPanel}
-      canFilterByHorizon={!!horizonCheck}
-      collapsedStorageKey="astrometrics:planetarium:targetListCollapsed"
-      highlightedIds={targetList.highlightedIds}
-      scopedTarget={looseStarId !== '' && looseStarId === selectedSource?.id ? '' : scopedTarget}
-      onSelectTarget={handleSelectScopedTarget}
-      isStarFilterActive={isStarFilterActive}
-      filteredStarList={filteredStars}
-      starList={starsInScopedTarget}
-      starListPaging={starsInScopedTarget}
-      selectedId={selectedTargetId}
-      onSelectStar={handleSelectScopedStar}
-    />
-  );
+  const columnProps = useForwardedCallbacks<React.ComponentProps<typeof StarBrowserColumn>>({
+    drill,
+    targetBrowser,
+    targetFilter,
+    targetItems: shownTargetItems,
+    targetEmptyMessage,
+    filterPanel: targetFilter.countedFilterPanel,
+    canFilterByHorizon: !!horizonCheck,
+    collapsedStorageKey: 'astrometrics:planetarium:targetListCollapsed',
+    highlightedIds: targetList.highlightedIds,
+    scopedTarget: looseStarId !== '' && looseStarId === selectedSource?.id ? '' : scopedTarget,
+    onSelectTarget: handleSelectScopedTarget,
+    isStarFilterActive,
+    filteredStarList: filteredStars,
+    starList: starsInScopedTarget,
+    starListPaging: starsInScopedTarget,
+    selectedId: selectedTargetId,
+    onSelectStar: handleSelectScopedStar,
+  });
+  const leftPanel = <SteadyStarBrowserColumn {...columnProps} />;
 
   const centerPanel = (
     <div className="planetarium-center">
@@ -730,6 +720,8 @@ export const PlanetariumDisplay: React.FC = () => {
             onToggleFOV={setShowFOVOutline}
             showEnvironment={showEnvironment}
             onToggleEnvironment={setShowEnvironment}
+            showKeepOutZones={showKeepOutZones}
+            onToggleKeepOutZones={hasKeepOuts ? setShowKeepOutZones : undefined}
             showGrid={showGrid}
             onToggleGrid={setShowGrid}
             showMyStars={showMyStars}
@@ -741,8 +733,6 @@ export const PlanetariumDisplay: React.FC = () => {
             onFindTelescope={telescopeConnection
               ? () => { setShowTelescope(true); setTelescopeCenterRequestId(prev => prev + 1); }
               : undefined}
-            showTrackingRisk={showTrackingRisk}
-            onToggleTrackingRisk={setShowTrackingRisk}
             availableSessions={availableSessions}
             selectedSessionId={selectedSessionId}
             onSelectSession={setSelectedSessionId}
@@ -766,16 +756,14 @@ export const PlanetariumDisplay: React.FC = () => {
           showStars={showStars}
           showFOV={showFOVOutline}
           showEnvironment={showEnvironment}
+          showKeepOutZones={showKeepOutZones}
+          skylineMap={skylineMap}
+          sunPlaces={sunPlaces}
           showGrid={showGrid}
           showMyStars={showMyStars}
           showConstellations={showConstellations}
           constellationLines={constellationLines}
           showTelescope={showTelescope}
-          showTrackingRisk={showTrackingRisk}
-          alignmentTargets={activeAlignmentTargets}
-          trackingRisk={trackingRisk}
-          polarAlignment={activePolarAlignment}
-          selectedSessionId={selectedSessionId}
           simulationDate={isLiveTime ? undefined : currentDate}
           fov={currentFOV}
           onFOVChange={setCurrentFOV}
@@ -828,13 +816,6 @@ export const PlanetariumDisplay: React.FC = () => {
             atTime={currentDate}
             visibilityPending={visibilityPendingId === cardSource.id}
             alignment={cardAlignment}
-          />
-        )}
-        {alignmentOnlySource && !isFramingOpen && (
-          <AlignmentPointCard
-            source={alignmentOnlySource}
-            observerLocation={location}
-            onClose={() => handleSelectSource(null)}
           />
         )}
         <FramingPanel

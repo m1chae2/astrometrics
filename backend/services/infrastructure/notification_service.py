@@ -155,15 +155,3 @@ class NotificationService:
         if unread_only:
             return [n for n in data if not n.get("read")]
         return data
-
-    def mark_as_read(self, notification_id: str) -> None:
-        """Mark a specific notification as read."""
-        try:
-            with self._lock:
-                data = self._read()
-                for n in data:
-                    if n.get("id") == notification_id:
-                        n["read"] = True
-                self._write(data)
-        except OSError as exc:
-            logger.debug("Failed to mark notification '%s' as read: %s", notification_id, exc)

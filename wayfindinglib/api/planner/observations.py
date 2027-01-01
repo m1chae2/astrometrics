@@ -196,6 +196,11 @@ class PlannerObservations:
             plan of a suggestion accepts it. ``notes``. ``status``:
             ``"planned"`` accepts a suggestion, ``"dismissed"`` hides it
             until its evidence changes, and ``"suggested"`` brings it back.
+            ``"complete"`` marks an observation on a night's schedule finished
+            with the pictures it has: no run takes another picture of it, and
+            its darks are still taken. While a session runs, the next
+            `~wayfindinglib.Observatory.start` takes it out of the night
+            (`~wayfindinglib.Observatory.skip` ends the target being taken).
 
         Returns
         -------
@@ -207,8 +212,9 @@ class PlannerObservations:
         Raises `ConflictError` if the observation changed since it was read,
         or its plan is changed after it has pictures. To take more, create
         another observation of the target. A new time or filter is refused
-        as by `create`. While a session runs, an observation in tonight's
-        schedule cannot be changed (`ConflictError`).
+        as by `create`. While a session runs, the target being taken and one
+        with pictures cannot be changed (`ConflictError`); any other can, and
+        `~wayfindinglib.Observatory.start` sends it to the telescope.
         """
         from wayfindinglib.observation.planning.observation_records import update_observation
 

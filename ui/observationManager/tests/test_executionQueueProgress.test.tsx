@@ -8,6 +8,8 @@ import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { callBackend } from '../../common/services/backendApi';
 import { ExecutionQueue } from '../ExecutionQueue';
 import { DarksCard, ImagingCard } from '../ImagingCard';
 import { formatTotalTime } from '../ImagingCard';
@@ -16,6 +18,11 @@ import { emitToast } from '../../common/utils/emitToast';
 import { FilterType, FrameType, Observation, ObservationChip, ObservationSchedule } from '../../common/types/backendTypes';
 
 vi.mock('../../common/utils/emitToast', () => ({ emitToast: vi.fn() }));
+
+vi.mock('../../common/services/backendApi', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../common/services/backendApi')>()),
+    callBackend: vi.fn(),
+}));
 
 vi.mock('../../common/services/sequencerService', () => ({ beginImagingSession: vi.fn() }));
 
@@ -94,7 +101,8 @@ describe('ExecutionQueue progress', () => {
     it('shows a status word on every other card', () => {
         renderQueue();
         expect(within(screen.getByText('M 13').closest('.imaging-card') as HTMLElement).queryByText('Planned')).not.toBeInTheDocument();
-        expect(within(screen.getByText('M 57').closest('.imaging-card') as HTMLElement).getByText('Done')).toBeInTheDocument();
+        // A finished target has no card.
+        expect(screen.queryByText('M 57')).not.toBeInTheDocument();
         expect(within(screen.getByText('M 51').closest('.imaging-card') as HTMLElement).getByText('Incomplete')).toBeInTheDocument();
     });
 
@@ -123,9 +131,10 @@ describe('ExecutionQueue progress', () => {
     });
 
     it('shows the same target twice, each card with its own frames', () => {
-        renderQueue({ tonight: { ...tonight, observations: [observations[2], observation('e5', 'M 57', 20, 12, 'planned')] } });
+        const stopped = observation('e3', 'M 57', 5, 3, 'incomplete');
+        renderQueue({ tonight: { ...tonight, observations: [stopped, observation('e5', 'M 57', 20, 12, 'planned')] } });
         expect(screen.getAllByText('M 57')).toHaveLength(2);
-        expect(screen.getByText('5 of 5')).toBeInTheDocument();
+        expect(screen.getByText('3 of 5')).toBeInTheDocument();
         expect(screen.getByText('12 of 20')).toBeInTheDocument();
     });
 
@@ -178,17 +187,18 @@ describe('ExecutionQueue start and keyboard', () => {
     it('saves every id in the new order, with one call, when a card is dropped', () => {
         const props = renderQueue();
         const [first, , third] = screen.getAllByRole('group');
+        // The finished M 57 has no card, so the third card is M 51.
         const carried = dataTransfer();
         fireEvent.pointerDown(third.querySelector('.queue-card__name')!);
         fireEvent.dragStart(third, { dataTransfer: carried });
         fireEvent.dragEnter(first, { dataTransfer: carried });
         // The new order shows before it is saved.
-        expect(shownOrder()).toEqual(['M 57', 'M 81', 'M 13', 'M 51']);
+        expect(shownOrder()).toEqual(['M 51', 'M 81', 'M 13']);
         expect(props.onReorder).not.toHaveBeenCalled();
         const [landed] = screen.getAllByRole('group');
         fireEvent.drop(landed, { dataTransfer: carried });
         fireEvent.dragEnd(landed, { dataTransfer: carried });
-        expect(vi.mocked(props.onReorder).mock.calls).toEqual([[['e3', 'e1', 'e2', 'e4']]]);
+        expect(vi.mocked(props.onReorder).mock.calls).toEqual([[['e4', 'e1', 'e2', 'e3']]]);
     });
 
     it('takes the order back when a drag is given up, and saves nothing', () => {
@@ -199,7 +209,7 @@ describe('ExecutionQueue start and keyboard', () => {
         fireEvent.dragStart(second, { dataTransfer: carried });
         fireEvent.dragEnter(first, { dataTransfer: carried });
         fireEvent.dragEnd(screen.getAllByRole('group')[0], { dataTransfer: carried });
-        expect(shownOrder()).toEqual(['M 81', 'M 13', 'M 57', 'M 51']);
+        expect(shownOrder()).toEqual(['M 81', 'M 13', 'M 51']);
         expect(props.onReorder).not.toHaveBeenCalled();
     });
 
@@ -210,7 +220,7 @@ describe('ExecutionQueue start and keyboard', () => {
         fireEvent.keyDown(card, { key: 'ArrowRight', altKey: true });
         expect(props.onReorder).toHaveBeenLastCalledWith(['e2', 'e1', 'e3', 'e4']);
         expect(screen.getByRole('group', { name: 'M 81' })).toHaveFocus();
-        expect(screen.getByText('M 81 is now 2 of 4')).toBeInTheDocument();
+        expect(screen.getByText('M 81 is now 2 of 3')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Move/ })).not.toBeInTheDocument();
     });
 
@@ -254,7 +264,7 @@ describe('ExecutionQueue start and keyboard', () => {
 
     it('offers no Remove on a card that has pictures', () => {
         renderQueue();
-        expect(screen.queryByRole('button', { name: 'Remove M 57' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Remove M 81' })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Remove M 13' })).toBeInTheDocument();
     });
 
@@ -305,13 +315,13 @@ describe('queue cards', () => {
         const onRemoveDarks = vi.fn();
         const night_darks = [{ exposure_s: 300, count: 20, frames_taken: 0 }];
         renderQueue({ tonight: { ...tonight, night_darks }, onRemoveDarks });
-        const card = screen.getByRole('group', { name: 'Darks' });
+        const card = screen.getByRole('group', { name: 'Calibration' });
         expect(card).toHaveTextContent('After the targets');
         expect(card).toHaveTextContent('20 × 300 s');
         expect(card).not.toHaveAttribute('draggable');
         expect(within(card).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '0 of 20');
         expect(within(card).getAllByRole('button')).toHaveLength(1);
-        await userEvent.click(within(card).getByRole('button', { name: 'Remove Darks' }));
+        await userEvent.click(within(card).getByRole('button', { name: 'Remove Calibration' }));
         await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
         expect(onRemoveDarks).toHaveBeenCalled();
     });
@@ -330,7 +340,7 @@ describe('queue cards', () => {
         ['taking', 'Taking pictures', 'After the targets']] as const)(
         'says what the session does with the darks (%s)', (state, chip, line) => {
             render(<DarksCard lines={['20 × 300 s']} taken={3} asked={20} state={state} onRemove={vi.fn()} />);
-            const card = screen.getByRole('group', { name: 'Darks' });
+            const card = screen.getByRole('group', { name: 'Calibration' });
             expect(within(card).getByText(chip)).toBeInTheDocument();
             expect(within(card).getByText(line)).toBeInTheDocument();
         }
@@ -362,14 +372,104 @@ describe('ImagingCard count of pictures with a problem', () => {
     it.each([
         [{ good: 12, clouded: 3 }, '3 clouded'],
         [{ out_of_focus: 1 }, '1 out of focus'],
-        [{ clouded: 3, drifting: 2 }, '5 with problems'],
+        [{ clouded: 2, trailed: 1 }, '2 clouded, 1 stretched'],
+        [{ clouded: 3, drifting: 2 }, '3 clouded, 2 drifting'],
     ])('writes %o as "%s"', (verdicts, text) => {
         render(<ImagingCard observation={observation(verdicts)} onRemove={vi.fn()} onEdit={vi.fn()} />);
-        expect(screen.getByText(text)).toHaveClass('queue-card__problems');
+        expect(screen.getByRole('button', { name: text })).toHaveClass('queue-card__problems');
+    });
+
+    /** The count opens the pictures, the ones with a problem at the top, without picking the card. */
+    it('opens the pictures with the problems first', async () => {
+        const taken = { started_at: '2026-10-25T20:00:00', ended_at: '2026-10-25T21:00:00', frame_count: 2 };
+        vi.mocked(callBackend).mockImplementation(async (method) => (method === 'target:get_files'
+            ? { files: [
+                { path: '/a.fits', name: 'good.fits', date: '2026-10-25 20:50:00', filter: 'L' },
+                { path: '/b.fits', name: 'cloud.fits', date: '2026-10-25 20:10:00', filter: 'L' },
+            ] }
+            : { stacked_at: null, live_verdicts: { '/b.fits': 'clouded' }, frames: [
+                { path: '/a.fits', name: 'good.fits', state: 'not_stacked' },
+                { path: '/b.fits', name: 'cloud.fits', state: 'not_stacked' },
+            ] }) as never);
+        const onEdit = vi.fn();
+        render(
+            <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+                <ImagingCard
+                    observation={{ ...observation({ clouded: 1 }), captured: taken } as unknown as Observation}
+                    onRemove={vi.fn()} onEdit={onEdit}
+                />
+            </QueryClientProvider>,
+        );
+        fireEvent.click(screen.getByRole('button', { name: '1 clouded' }));
+        const table = await screen.findByRole('group', { name: 'Pictures of M 81' });
+        await waitFor(() => expect(within(table).getByText('Clouded')).toBeInTheDocument());
+        const names = within(table).getAllByRole('row').slice(1).map((row) => row.querySelector('td')?.textContent);
+        expect(names).toEqual(['cloud.fits', 'good.fits']);
+        expect(within(table).getByText('Not stacked yet')).toBeInTheDocument();
+        expect(onEdit).not.toHaveBeenCalled();
     });
 
     it.each<[Record<string, number> | undefined]>([[undefined], [{}], [{ good: 12 }]])('writes nothing on a good night (%o)', (verdicts) => {
         const { container } = render(<ImagingCard observation={observation(verdicts)} onRemove={vi.fn()} onEdit={vi.fn()} />);
         expect(container.querySelector('.queue-card__problems')).toBeNull();
+    });
+});
+
+describe('ImagingCard note', () => {
+    const long = 'A long note about why this target is worth the night, far too long for one card. '.repeat(3).trim();
+    /** An observation of tonight with some exposure rows and a note. */
+    const noted = (rows: number, notes: string): Observation => ({
+        ...observation('n1', 'M 13', 10, 0, 'planned'),
+        notes,
+        plan: {
+            exposures: Array.from({ length: rows }, (_, index) => (
+                { frame_type: FrameType.LIGHT, filter: FilterType.L, count: 10, exposure_s: 60 + index }
+            )),
+        },
+    });
+
+    it('writes the first line of the note where a row place is free', () => {
+        for (const rows of [1, 2]) {
+            const { container, unmount } = render(
+                <ImagingCard observation={noted(rows, `${long}\nA second line`)} onRemove={vi.fn()} onEdit={vi.fn()} />
+            );
+            expect(container.querySelector('.queue-card__note')?.textContent).toBe(long);
+            unmount();
+        }
+    });
+
+    it('shows no note on a full card, when the note is empty, or for the app\'s reason alone', () => {
+        const suggested: Observation = { ...noted(1, ''), suggestion: { reason: 'It has 25 min now.', confidence: 'estimate' } };
+        for (const item of [noted(3, long), noted(1, ''), noted(1, '   '), suggested]) {
+            const { container, unmount } = render(<ImagingCard observation={item} onRemove={vi.fn()} onEdit={vi.fn()} />);
+            expect(container.querySelector('.queue-card__note')).toBeNull();
+            expect(container.querySelector('.queue-card__rows--noted')).toBeNull();
+            unmount();
+        }
+    });
+});
+
+describe('ImagingCard label of what the app made', () => {
+    const byApp = { reason: 'It has 25 min now.', confidence: 'estimate' as const };
+    /** The words of the chips of one card. */
+    const chips = (item: Observation) => {
+        const { container, unmount } = render(<ImagingCard observation={item} onRemove={vi.fn()} onEdit={vi.fn()} />);
+        const words = Array.from(container.querySelectorAll('.status-chip')).map((chip) => chip.textContent);
+        unmount();
+        return words;
+    };
+
+    it('says Suggested where the top bar is free, and never for the user\'s own', () => {
+        const item = observation('s1', 'M 13', 10, 0, 'planned');
+        expect(chips({ ...item, suggestion: byApp })).toEqual(['Suggested']);
+        expect(chips(item)).toEqual([]);
+    });
+
+    it('keeps the other chip, for which the bar has its one place', () => {
+        const item: Observation = {
+            ...observation('s2', 'M 13', 10, 0, 'planned'), suggestion: byApp,
+            chip: { code: 'calibration_missing', label: 'No 600 s darks', tone: 'warning' },
+        };
+        expect(chips(item)).toEqual(['No 600 s darks']);
     });
 });

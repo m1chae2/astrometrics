@@ -138,10 +138,10 @@ def test_a_frame_the_target_does_not_have_is_refused() -> None:
 
 
 def test_a_mixed_frame_list_is_refused_before_any_check_job_starts() -> None:
-    """A mixed list is refused by the frame check and never checked."""
+    """A check looks at one kind of frames, so a mixed list is never run."""
     calls: list[dict[str, Any]] = []
     service = make_service(calls)
-    with pytest.raises(InvalidArgumentError, match=r"3 imaging, 1 spectral"):
+    with pytest.raises(InvalidArgumentError, match=r"^Select one kind of frames to check\.$"):
         service.start_stack_check(
             "M 57",
             image_files=["/lights/L_1.fits", "/lights/L_2.fits", "/lights/L_3.fits", "/lights/SPEC_1.fits"],

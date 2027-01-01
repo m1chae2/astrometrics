@@ -12,10 +12,8 @@
  */
 
 import { describe, it, expect, inject } from 'vitest';
-import { getTargets, fetchFrameStatsGrouped } from '../common/services/targetService';
-import { fetchTelescopeStatus } from '../common/services/telescope/statusService';
+import { getTargets } from '../common/services/targetService';
 import { fetchAstronomyList, fetchAstronomyData } from '../common/services/astronomyService';
-import { previewMosaic } from '../common/services/mosaicService';
 
 /** True only when this run started its own throwaway backend (the opt-in variable was set). */
 const hasThrowawayBackend = Boolean(inject('testBackendOrigin'));
@@ -24,12 +22,6 @@ describe.skipIf(!hasThrowawayBackend)('Frontend services read-only checks (throw
     it('lists targets', async () => {
         /** Verifies the target list wrapper returns an array. */
         const res = await getTargets();
-        expect(Array.isArray(res)).toBe(true);
-    });
-
-    it('lists frame statistics for a target', async () => {
-        /** Verifies the grouped frame statistics wrapper returns an array. */
-        const res = await fetchFrameStatsGrouped('M31');
         expect(Array.isArray(res)).toBe(true);
     });
 
@@ -43,18 +35,5 @@ describe.skipIf(!hasThrowawayBackend)('Frontend services read-only checks (throw
         /** Verifies the astronomy data wrapper answers. */
         const res = await fetchAstronomyData('Vega');
         expect(res).toBeDefined();
-    });
-
-    it('reads the telescope status', async () => {
-        /** Verifies the status wrapper (a read) reports a connection state and guiding history. */
-        const res = await fetchTelescopeStatus();
-        expect(res?.connection_status).toBeDefined();
-        expect(res?.guiding_history).toBeDefined();
-    });
-
-    it('previews mosaic panels', async () => {
-        /** Verifies the mosaic preview (a calculation) returns panels. */
-        const res = await previewMosaic(83.821, -5.391, { rows: 2, cols: 2, overlap: 20 });
-        expect(Array.isArray(res)).toBe(true);
     });
 });

@@ -35,6 +35,7 @@ interface FramesUpdatedPayload {
 export interface TargetContextValue {
     selectedTarget: string;
     setSelectedTarget: (id: string) => void;
+    /** A target picked but not yet the selected one, or ''. Selecting any target clears it. */
     pendingTarget: string;
     setPendingTarget: (id: string) => void;
     reloadKey: number;
@@ -72,13 +73,7 @@ export const TargetProvider: React.FC<TargetProviderProps> = ({ children }) => {
             return '';
         }
     });
-    const [pendingTarget, setPendingTargetState] = useState<string>(() => {
-        try {
-            return window.localStorage.getItem('selectedTarget') || '';
-        } catch {
-            return '';
-        }
-    });
+    const [pendingTarget, setPendingTargetState] = useState<string>('');
     const [reloadKey, setReloadKey] = useState<number>(0);
     const [framesReloadKey, setFramesReloadKey] = useState<number>(0);
     // Read without `useQueryClient`, so the provider still works where there is no query client.
@@ -94,6 +89,8 @@ export const TargetProvider: React.FC<TargetProviderProps> = ({ children }) => {
     const holdTarget = useCallback((id: string) => {
         selectedTargetRef.current = id;
         setSelectedTargetState(id);
+        // No pick waits any longer: it is now the selected one, or another target took its place.
+        setPendingTargetState('');
         try {
             if (id) {
                 window.localStorage.setItem('selectedTarget', id);
@@ -118,11 +115,11 @@ export const TargetProvider: React.FC<TargetProviderProps> = ({ children }) => {
     useEffect(() => {
         if (!sharedTarget || sharedTarget === selectedTargetRef.current) return;
         holdTarget(sharedTarget);
-        setPendingTargetState(sharedTarget);
     }, [sharedTarget, holdTarget]);
 
+    // A pick of the target that is already selected has nothing to wait for.
     const setPendingTarget = useCallback((id: string) => {
-        setPendingTargetState(id);
+        setPendingTargetState(id === selectedTargetRef.current ? '' : id);
     }, []);
 
     // Shared editing state

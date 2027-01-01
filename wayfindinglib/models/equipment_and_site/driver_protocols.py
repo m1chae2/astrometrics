@@ -44,9 +44,6 @@ FILTER_WHEEL_PROTOCOLS = frozenset({INDI_PROTOCOL})
 ENCLOSURE_PROTOCOLS = frozenset({INDI_PROTOCOL})
 """Valid values of an enclosure's ``protocol``."""
 
-SWITCH_PROTOCOLS = frozenset({INDI_PROTOCOL})
-"""Valid protocols for a power switch."""
-
 WEATHER_PROTOCOLS = frozenset({INDI_PROTOCOL})
 """Valid protocols for a weather sensor."""
 

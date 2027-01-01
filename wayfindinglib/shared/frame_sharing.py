@@ -26,7 +26,7 @@ calculation: `TargetFrameReader` is the one place that reads the library.
 import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
 
@@ -37,7 +37,8 @@ from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import AstrometricsError, NotFoundError
 from astrometricslib.parameters import resolve_parameter
 from wayfindinglib.models.planning.observation import ExposureRequest, FrameType
-from wayfindinglib.models.planning.stored_plan import ObservationRun, StoredObservation
+from wayfindinglib.models.planning.stored_plan import ObservationRun, StoredObservation, StoredSchedule
+from wayfindinglib.shared.calibration_matching import same_calibration
 from wayfindinglib.shared.capture_overheads import EXPOSURE_MATCH_SECONDS
 
 __all__ = [
@@ -55,6 +56,11 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+_FLATS_AFTER_THE_NIGHT = timedelta(hours=6)
+"""How long after an observing night ends its flats may still be taken. A night
+ends at noon, so until six in the evening of the next day. Later ones belong to
+the next night: the camera may have been turned by then."""
 
 
 def normalize_filter(value: Any) -> str:
@@ -269,8 +275,10 @@ def share_frames(
                     item
                     for item in same_setup
                     if item.created_at <= moment
-                    # A skipped observation takes nothing taken after the skip.
+                    # A skipped observation takes nothing taken after the skip,
+                    # and a finished one nothing taken after that.
                     and (item.skipped_at is None or moment <= item.skipped_at)
+                    and (item.finished_at is None or moment <= item.finished_at)
                     and needed_row(item, frame) is not None
                 ),
                 None,
@@ -477,45 +485,141 @@ class TargetFrameReader:
         self._astrometrics = astrometrics
         self._set_aside = set_aside or SetAsideFrames(astrometrics)
         self._cache: dict[str, TargetFrames] = {}
-        self._darks: list[Any] | None = None
+        self._calibration: dict[tuple[str, str | None], list[Any]] = {}
 
     @property
     def astrometrics(self) -> Astrometrics:
         """The science library handle."""
         return self._astrometrics
 
-    def darks_taken(self, night: str, row: ExposureRequest) -> int:
-        """Count the library's darks that fill a dark row of a night.
+    def list_calibration(self, kind: str = "dark", configuration_id: str | None = None) -> list[Any]:
+        """List the library's calibration frames of a kind, once per reader.
+
+        Parameters
+        ----------
+        kind : {"dark", "flat", "bias"}, optional
+            The kind.
+        configuration_id : `str`, optional
+            The equipment. Only flats use it: a flat of another telescope or
+            camera does not count. `None` takes the default equipment.
+
+        Returns
+        -------
+        frames : `list` [`CalibrationFrame`]
+            The frames.
+
+        Notes
+        -----
+        Raises what the library raises when they cannot be listed, so that a
+        caller who must not take "none" for an answer can tell.
+        """
+        key = (kind, configuration_id if kind == "flat" else None)
+        if key not in self._calibration:
+            frames = self._astrometrics.calibration.frames
+            setup = self._setup(configuration_id) if kind == "flat" else None
+            found = frames.query(kind=kind) if setup is None else frames.query(kind=kind, configuration=setup)
+            self._calibration[key] = list(found)
+        return self._calibration[key]
+
+    def _setup(self, configuration_id: str | None) -> Any:
+        """Give the equipment of a configuration.
+
+        Returns
+        -------
+        configuration : `ObservatoryConfiguration` or `None`
+            `None` when it cannot be read.
+        """
+        try:
+            equipment = self._astrometrics.equipment
+            return equipment.get(configuration_id) if configuration_id else equipment.get_default()
+        except (AttributeError, AstrometricsError, OSError) as error:
+            logger.debug("The equipment of the flats could not be read: %s", error)
+            return None
+
+    def own_calibration_taken(self, schedule: StoredSchedule, row: ExposureRequest) -> int:
+        """Count the frames taken of a row of a night's own calibration.
+
+        Flats are always counted from the flats of that night: they are never
+        moved to another one. Of darks and biases, a night whose rows were
+        dealt with keeps what it took. A row carried over from earlier nights
+        counts the frames since the first of them, without those they kept, so
+        also ones that are downloaded late. Any other row counts as a row of a
+        plan does.
+
+        Parameters
+        ----------
+        schedule : `StoredSchedule`
+            The night's stored schedule.
+        row : `ExposureRequest`
+            A row of its ``calibration``.
+
+        Returns
+        -------
+        count : `int`
+            The frames, at most the row's count.
+        """
+        if row.frame_type == FrameType.FLAT:
+            taken = self.calibration_taken(schedule.night, row, schedule.configuration_id)
+            return min(taken, row.count)
+        if schedule.calibration_moved_on is not None:
+            return row.count
+        carried = next(
+            (item for item in schedule.carried_calibration if same_calibration(item.row, row)), None
+        )
+        if carried is None:
+            return min(self.calibration_taken(schedule.night, row), row.count)
+        taken = self.calibration_taken(carried.since_night, row)
+        return min(max(taken - carried.credited, 0), row.count)
+
+    def calibration_taken(self, night: str, row: ExposureRequest, configuration_id: str | None = None) -> int:
+        """Count the library frames that fill a calibration row of a night.
 
         Parameters
         ----------
         night : `str`
             The observing night.
         row : `ExposureRequest`
-            A dark row of a plan.
+            A dark, flat or bias row of a plan.
+        configuration_id : `str`, optional
+            The equipment of the row, which flats must fit.
 
         Returns
         -------
         count : `int`
-            The darks taken that night or later (you may take them the next
-            day) at the row's exposure, and its gain, offset and binning where
-            both the row and the frame name them.
+            The frames at the row's gain, offset and binning, where both the
+            row and the frame name them. Darks and biases taken that night or
+            later count (you may take them the next day), darks at the row's
+            exposure. Flats count when they were taken that night or by the
+            following evening, through the row's filter, and at its exposure
+            when the row names one.
         """
-        if self._darks is None:
-            try:
-                self._darks = list(self._astrometrics.calibration.frames.query(kind="dark"))
-            except (AttributeError, AstrometricsError, OSError) as error:
-                logger.debug("The darks could not be listed: %s", error)
-                self._darks = []
+        kind = str(row.frame_type.value).lower()
+        try:
+            frames = self.list_calibration(kind, configuration_id)
+        except (AttributeError, AstrometricsError, OSError) as error:
+            logger.debug("The calibration frames could not be listed: %s", error)
+            frames = self._calibration[kind, configuration_id if kind == "flat" else None] = []
         count = 0
-        for frame in self._darks:
+        for frame in frames:
             capture = frame.capture
-            length = _number(capture.exposure_s)
             taken_on = night_of_frame(frame)
-            if taken_on is None or taken_on < night or length is None:
+            if taken_on is None:
                 continue
-            if abs(length - row.exposure_s) > resolve_parameter(EXPOSURE_MATCH_SECONDS).value:
+            if kind == "flat":
+                if normalize_filter(capture.filter) != normalize_filter(row.filter):
+                    continue
+                earlier = observing_night_id((capture.started_at - _FLATS_AFTER_THE_NIGHT).timestamp())
+                if night not in (taken_on, earlier):
+                    continue
+            elif taken_on < night:
                 continue
+            # A bias is taken with the shortest exposure, whatever is asked.
+            if kind != "bias" and row.exposure_s is not None:
+                length = _number(capture.exposure_s)
+                if length is None:
+                    continue
+                if abs(length - row.exposure_s) > resolve_parameter(EXPOSURE_MATCH_SECONDS).value:
+                    continue
             wanted = ((row.gain, capture.gain), (row.offset, capture.offset), (row.binning, capture.binning))
             # What the frame does not record is unknown, and matches.
             values = ((want, _number(found)) for want, found in wanted)

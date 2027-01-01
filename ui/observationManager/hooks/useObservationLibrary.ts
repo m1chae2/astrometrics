@@ -56,8 +56,10 @@ export const useObservationLibrary = () => {
     };
 };
 
-/** The parts of a plan that the editor sends. */
+/** The parts of an observation that the editor sends: its plan, and the user's note. */
 export interface PlanFields {
+    /** The user's own text. It changes neither the plan nor the status. */
+    notes?: string;
     exposures?: ExposureRequest[];
     dither?: DitherConfig;
     /** When to run, sent together with `timing_at`; Soonest has no time. */

@@ -14,6 +14,8 @@ export interface IndiPropertyItemProps {
     perm?: string; // ro, rw, wo
     /** Whether the values can only be read. */
     disabled?: boolean;
+    /** The one switch of a Switch setting that stays on while the rest is off. */
+    enabledElement?: string;
     onApply: (newValue: string, element?: string) => void;
 }
 
@@ -31,6 +33,7 @@ export const IndiPropertyItem: React.FC<IndiPropertyItemProps> = ({
     elements,
     perm,
     disabled,
+    enabledElement,
     onApply,
 }) => {
     const handleApply = (elName: string, val: string) => {
@@ -59,6 +62,7 @@ export const IndiPropertyItem: React.FC<IndiPropertyItemProps> = ({
                 elements={elements}
                 perm={perm}
                 disabled={disabled}
+                enabledElement={enabledElement}
                 onApply={handleApply}
             />
         );

@@ -1,6 +1,7 @@
 /**
  * @fileoverview Tests that the frames the Stack button uses match the frames
  * the File Browser shows: camera, optic and search text all apply together.
+ * Also checks what a newly arrived frame may change.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -26,6 +27,7 @@ vi.mock('../../common/services/imaging/imageService', () => ({ deleteFiles: vi.f
 vi.mock('../../common/utils/emitToast', () => ({ emitToast: vi.fn() }));
 
 import { useTargetFilesLogic } from '../hooks/useTargetFilesLogic';
+import { fetchTargetFiles } from '../../common/services/targetService';
 import { getMultiOpticStatus } from '../utils/opticSelection';
 import { createQueryClientTestWrapper } from '../../tests/queryClientTestWrapper';
 
@@ -89,5 +91,43 @@ describe('useTargetFilesLogic camera and optic filters', () => {
         expect(result.current.filteredFiles).toHaveLength(3);
         act(() => { result.current.setSelectedCamera('All'); });
         expect(result.current.selectedOptic).toBe('405');
+    });
+});
+
+describe('useTargetFilesLogic when a new frame arrives', () => {
+    // Taken later than every other frame, through the optic with fewer frames.
+    const newFrame = { ...frame('new', 'Nikon DSLR DSC D5300', 300), date: '2026-12-29 21:00:00' };
+
+    /** Render the hook with a reload count that the test can raise. */
+    const renderReloadable = async () => {
+        const rendered = renderHook(({ reloadKey }) => useTargetFilesLogic('M 27', reloadKey), {
+            initialProps: { reloadKey: 0 }, wrapper: createQueryClientTestWrapper().wrapper,
+        });
+        await waitFor(() => expect(rendered.result.current.allFiles).toHaveLength(10));
+        return rendered;
+    };
+
+    /** Read the frames again, now with the new one. */
+    const deliverNewFrame = async (rendered: Awaited<ReturnType<typeof renderReloadable>>) => {
+        vi.mocked(fetchTargetFiles).mockResolvedValueOnce({ files: [...m27Files, newFrame] } as never);
+        rendered.rerender({ reloadKey: 1 });
+        await waitFor(() => expect(rendered.result.current.allFiles).toHaveLength(11));
+    };
+
+    /** With no optic picked, the list follows the newest frame. The open file stays open. */
+    it('follows the newest frame and keeps the open file', async () => {
+        const rendered = await renderReloadable();
+        act(() => { rendered.result.current.setSelectedFile('/lib/nikon405_1.fits'); });
+        await deliverNewFrame(rendered);
+        expect(rendered.result.current.selectedOptic).toBe('300');
+        expect(rendered.result.current.selectedFile).toBe('/lib/nikon405_1.fits');
+    });
+
+    /** A picked optic, and "All optics", stay as they are. */
+    it.each(['405', ''])('keeps the picked optic "%s"', async (picked) => {
+        const rendered = await renderReloadable();
+        act(() => { rendered.result.current.setSelectedOptic(picked); });
+        await deliverNewFrame(rendered);
+        expect(rendered.result.current.selectedOptic).toBe(picked);
     });
 });

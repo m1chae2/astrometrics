@@ -8,13 +8,12 @@
  * engine component free of overlay-specific sizing knowledge (reticle radii, etc.).
  */
 
-import { firstOffsetOf } from './alignmentMatch';
 import { PlanetariumSource, PlanetariumTarget } from '../../common/types/planetariumTypes';
 import { getAltAz, projectAltAz, pixelsPerDegree } from './projectionMath';
 import { shouldOccludeBelowHorizon, targetExtentDegrees } from '../layers/overlayShared';
 import { isDisplayableStar, computeLimitingMagnitude } from '../layers/StarOverlay';
 import { TARGET_MARKER_MIN_PX } from '../layers/targetMarkers';
-import { ALIGNMENT_HIT_RADIUS_PX, STAR_HIT_RADIUS_PX, TARGET_HIT_MARGIN_PX } from '../layers/constants';
+import { STAR_HIT_RADIUS_PX, TARGET_HIT_MARGIN_PX } from '../layers/constants';
 import { dropCatalogStarsOnLibraryStars } from './starDedupe';
 
 /**
@@ -45,16 +44,11 @@ export interface HitTestParams {
   lst: number;
   /** Observer latitude in degrees. */
   observerLat: number;
-  /** Whether the alignment overlay is visible. */
-  showAlignment?: boolean;
-  /** Plate solves grouped by target (from the library) to hit test against. */
-  alignmentTargets?: import('../../common/types/planetariumTypes').PlacedAlignment[];
 }
 
 /**
- * Finds the nearest visible celestial source or alignment sync point to a pixel click position.
+ * Finds the nearest visible celestial source to a pixel click position.
  *
- * Alignment points take highest priority when within 16px radius.
  * Stars are matched within a fixed 18px radius. Targets use a radius from
  * their catalog size (else a default size), with a minimum of 16px,
  * plus an 8px hit-box margin. When both a star and a target are within range, the
@@ -69,46 +63,8 @@ export function findNearestSource(params: HitTestParams): PlanetariumSource | nu
     clickX, clickY,
     sources, targets,
     showStars, showMyStars, showEnvironment,
-    showAlignment = true, alignmentTargets = [],
     canvasWidth, canvasHeight, fov, centerAlt, centerAz, lst, observerLat,
   } = params;
-
-  // 1. Highest priority: Hit test alignment sync points / sessions if alignment layer is showing
-  if (showAlignment && alignmentTargets.length > 0) {
-    const clusters = alignmentTargets;
-    let nearestAlignment: PlanetariumSource | null = null;
-    let minAlignDist = ALIGNMENT_HIT_RADIUS_PX;
-
-    clusters.forEach((cluster) => {
-      const { alt, az } = getAltAz(cluster.mean_ra_deg, cluster.mean_dec_deg, lst, observerLat);
-      if (shouldOccludeBelowHorizon(showEnvironment, centerAlt, fov, alt)) return;
-      const point = projectAltAz(alt, az, centerAlt, centerAz, fov, canvasWidth, canvasHeight);
-      if (!point.visible) return;
-
-      const distance = Math.hypot(point.x - clickX, point.y - clickY);
-      if (distance < minAlignDist) {
-        minAlignDist = distance;
-        const nameStr = cluster.target_name.startsWith('Sync') ? cluster.target_name : `Sync: ${cluster.target_name}`;
-        nearestAlignment = {
-          id: cluster.id,
-          ra: cluster.mean_ra_deg,
-          dec: cluster.mean_dec_deg,
-          name: nameStr,
-          has_spectra: false,
-          has_photometry: false,
-          type: 'alignment',
-          altitude: alt,
-          azimuth: az,
-          alignmentAttempt: firstOffsetOf(cluster),
-          alignmentSession: cluster,
-        };
-      }
-    });
-
-    if (nearestAlignment) {
-      return nearestAlignment;
-    }
-  }
 
   // Merge and filter to currently visible sources, routing by catalogSource.
   // Stars route through the shared isDisplayableStar rule (same as StarOverlay/

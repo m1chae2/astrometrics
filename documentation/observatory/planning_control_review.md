@@ -12,13 +12,17 @@ The reference equipment is a ZWO ASI 533MM Pro camera, a ZWO EFW Mini filter whe
 2. Under Telescope Connection, enter the computer name or address of the INDI server in Mount Hostname and its port in INDI Port. INDI servers often use 7624.
 3. Click Save, then open the Observatory Manager. The Devices panel lists the devices. If it reads No devices connected., check the host name, the port and the server.
 
-Reading the status never switches a device on. In Safe Mode the app sends nothing to the equipment, so the settings of a device can only be read. Switch devices on and change their settings in the program that runs the telescope, such as Ekos. When telescope commands are allowed, select the device in the Devices panel and turn on CONNECT in its settings.
+Reading the status never switches a device on. To switch a device on, select it in the Devices panel and turn on CONNECT in its settings, or do it in the program that runs the telescope, such as Ekos.
+
+When the telescope computer has been switched on, the app opens Ekos and connects the equipment by itself, once. It then connects the camera and mount of PHD2, the guiding program. It waits if the clock of the telescope computer is wrong, and it never undoes a disconnect of yours.
 
 ## Control
 
 ### Telescope command permission
 
-The app starts in Safe Mode, in which it only monitors and computes. To let the app move the mount and run the camera, tick Allow Telescope Commands under Safety in the Observatory tab of Settings. The message Controller mode enabled confirms the change.
+The app may move the mount and run the camera. There is no switch for this. The limits on where the telescope may point, the check against the Sun and the park position always apply.
+
+A script can tell the observatory library to only monitor and compute, which is called Safe Mode. The app takes command again the next time it starts.
 
 ### Running the equipment
 
@@ -28,7 +32,7 @@ In the desktop app, these steps are on the Observatory Manager and the Observati
 
 - **Slew.** A new target is added by its name with Add Target in the Observation Manager. In the Observatory Manager, pick the target on the Mount tab of the Telescope Control panel and click Slew to Target, which also releases a parked mount. Then click Tracking ON. For a place that is not a target, type its coordinates on the Manual tab and click Slew to Coordinates. The app never points the telescope below 2 degrees above the horizon, and it refuses a move that it cannot check, with a message that says why. Park parks the mount, and STOP on the Manual tab of the Telescope Control panel halts a move at once.
 - **Centering.** Start Alignment, on the Mount tab of the Telescope Control panel, has Ekos take an image, plate solve it and correct the pointing until the target is near enough. Each row of the table on the Alignment tab of the Alignment and Guiding panel is one round, with the pointing error in arcseconds.
-- **Guiding.** PHD2 or Ekos does the guiding. Start Guiding and Stop Guiding, on the Mount tab of the Telescope Control panel, start and stop it, and the app follows guiding started elsewhere. In the Guiding Trends panel and the Guiding target tab of the Alignment and Guiding panel, points near the center and flat lines indicate good guiding. The Guiding section of the Limits tab of the Telescope Control panel holds the exposure and gain of the guide camera.
+- **Guiding.** PHD2 or Ekos does the guiding. Start Guiding and Stop Guiding, on the Mount tab of the Telescope Control panel, start and stop it, and the app follows guiding started elsewhere. In the Guiding Trends panel and the Guiding target tab of the Alignment and Guiding panel, points near the center and flat lines indicate good guiding. The Guiding section of the Limits tab of the Telescope Control panel holds the exposure and gain of the guide camera. Some mounts have slack in their gears, so after a move to the east the telescope stands still for a few minutes while the motor turns through the gap. When the settings file holds the size of that gap, the telescope computer closes it each time guiding starts, and after a centering.
 - **Capture.** Test Image takes one frame and Start runs the Observation Schedule. Pause holds the session and Next target goes on to the following one. Stop ends the exposure at once while tracking goes on, and Park also parks the mount.
 - **Download.** The app normally copies new frames into the library by itself. For anything it missed, Download Frames in the Calibration Library panel opens a dialog of the same name, which copies the ticked frames from the folder named by Remote Pictures Path in Settings. For dark, bias and flat frames, use the target name Calibration.
 
@@ -45,9 +49,9 @@ In the desktop app, these steps are on the Observatory Manager and the Observati
 
 ## Planning
 
-Planning decides what to image and when. A target name is looked up in the library and, when the library does not know it, in the online SIMBAD database. The library computes when the target is high enough in the sky. The library also suggests observations. Each says which exposures to take, why, and how much of the noise one more hour would remove. The most useful come first.
+Planning decides what to image and when. A target name is looked up in the library, then in the catalogs of stars and other objects on your computer, and only then in the online SIMBAD database. If SIMBAD does not answer, the app says so. The library computes when the target is high enough in the sky. The library also suggests observations. Each says which exposures to take, why, and how much of the noise one more hour would remove. The most useful come first.
 
-Noise has two parts. Random noise falls as exposure time is added: four times the exposure halves it. The other part is the same in every frame, so more time does not remove it. The library compares the noise of a stack with the noise its frames should give, and the excess is the part that stays. When that part is large, more time barely helps, and the advice is to check the [flats and darks](../basics/images_and_calibration.md#calibration-frames). When it is not known, the forecast is marked as the best case. Only stacks made with the setup in use count. Stars are left out, and so are targets that are too low that night or planned already.
+Noise has two parts. Random noise falls as exposure time is added: four times the exposure halves it. The other part is the same in every frame, so more time does not remove it. The library compares the noise of a stack with the noise its frames should give, and the excess is the part that stays. A stack reaches its exposure target when one more hour would make faint stars less than 5% clearer. A suggestion asks for the time to that target, at most 3 hours and what fits in the night. When the part that stays is most of the noise and the stack is past its target, the advice is to check the [flats and darks](../basics/images_and_calibration.md#calibration-frames). When that part is not known, the forecast is marked as the best case. Only stacks made with the setup in use count. Stars are left out, and so are targets that are too low that night or planned already.
 
 A night has one schedule, and a target may be in it more than once.
 
@@ -80,7 +84,7 @@ Control produces status for the mount, camera, guiding and safety, and the frame
 ## Summary
 
 - The observatory library monitors and controls the equipment, plans the night and says how the equipment did.
-- The app connects to equipment through INDI and starts in Safe Mode until telescope commands are allowed.
+- The app connects to equipment through INDI and may command it, within its safety limits.
 - A night is judged only against earlier nights, and missing data is reported as not enough data.
 
 ## Sections

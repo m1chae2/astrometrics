@@ -89,7 +89,7 @@ const LiveMountPanel: React.FC = () => {
         .find((value) => value !== null);
     const flipHourAngle = optics?.flip_hour_angle_deg;
     const timeToFlip = rightAscension != null && longitude != null && flipHourAngle != null
-        && telescope?.tracking_status !== 'Parked'
+        && !telescope?.tracking_status?.startsWith('Parked')
         ? secondsToFlip(hourAngleDegrees(calculateLST(new Date(), 0, longitude), rightAscension), flipHourAngle)
         : null;
 

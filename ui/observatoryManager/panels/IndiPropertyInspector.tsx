@@ -19,6 +19,8 @@ export interface IndiPropertyInspectorProps {
     selectedDevice: string;
     /** Whether the values can only be read. */
     disabled?: boolean;
+    /** True while a session holds the equipment: a disconnected device can still be connected. */
+    connectAllowed?: boolean;
     onApply: (device: string, prop: string, val: string, element?: string) => void;
 }
 
@@ -33,6 +35,7 @@ export const IndiPropertyInspector: React.FC<IndiPropertyInspectorProps> = ({
     properties,
     selectedDevice,
     disabled,
+    connectAllowed,
     onApply,
 }) => {
     const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
@@ -45,6 +48,8 @@ export const IndiPropertyInspector: React.FC<IndiPropertyInspectorProps> = ({
             </div>
         );
     }
+
+    const isDisconnected = properties['CONNECTION']?.elements?.['CONNECT'] === 'Off';
 
     /** Draws one setting. */
     const renderProperty = (key: string) => {
@@ -59,6 +64,7 @@ export const IndiPropertyInspector: React.FC<IndiPropertyInspectorProps> = ({
                 elements={p.elements}
                 perm={p.perm}
                 disabled={disabled}
+                enabledElement={connectAllowed && isDisconnected && key === 'CONNECTION' ? 'CONNECT' : undefined}
                 onApply={(val, element) => onApply(selectedDevice, key, val, element)}
             />
         );

@@ -14,8 +14,6 @@ The code is split by job, one module each:
 - `image_processing`: `ImageProcessing`, which joins them.
 - `stacking_driver`: `SirilStackingDriver`, the `StackingDriver` the
   pipeline calls.
-- `comparison_scripts`: short register and stack scripts for the library's
-  study scripts.
 
 The names other code imports most are re-exported here, so
 ``from astrometricslib._internal.drivers.siril.stacking import ...`` works.

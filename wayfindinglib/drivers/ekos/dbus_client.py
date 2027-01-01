@@ -23,6 +23,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Protocol
 
 from astrometricslib.exceptions import ExternalServiceError, HardwareError
+from wayfindinglib.drivers.ekos import scheduler_lock
 
 if TYPE_CHECKING:
     from wayfindinglib.drivers.stellarmate_interface import StellarMateInterface
@@ -144,6 +145,22 @@ class DBusTransport(Protocol):
         """Write text files on that computer, making their folders."""
         ...
 
+    def run_detached(self, script: str, *arguments: str) -> None:
+        """Start a script there that goes on after the connection ends."""
+        ...
+
+    def take_lock(self, path: str, owner: str) -> bool:
+        """Take the scheduler lock, if nobody holds it."""
+        ...
+
+    def free_lock(self, path: str, owner: str) -> None:
+        """Give the scheduler lock back, if `owner` holds it."""
+        ...
+
+    def lock_owner(self, path: str) -> str:
+        """Say who holds the scheduler lock, or nothing."""
+        ...
+
     def read_file(self, path: str) -> str:
         """Read a text file on that computer."""
         ...
@@ -170,6 +187,10 @@ class DBusTransport(Protocol):
 
     def read_task_files(self) -> dict[str, str]:
         """Read the usual closing tasks of KStars and its task templates."""
+        ...
+
+    def read_clock(self) -> float:
+        """Read the time on that computer, in seconds since 1970."""
         ...
 
 
@@ -264,6 +285,73 @@ class SshTransport:
                 code, _ = self._batch([command])[0]
                 if code != 0:
                     raise HardwareError("The night's plan could not be saved on the telescope computer.")
+
+    def run_detached(self, script: str, *arguments: str) -> None:
+        """Start a shell script that goes on after the connection ends.
+
+        Parameters
+        ----------
+        script : `str`
+            The script.
+        *arguments : `str`
+            What it is given.
+
+        Raises
+        ------
+        HardwareError
+            If it cannot be started.
+        """
+        run = shlex.join(["setsid", "nohup", "sh", script, *arguments])
+        # A shell of its own, so that the ``&`` belongs to this command alone.
+        start = f"sh -c {shlex.quote(f'{run} >/dev/null 2>&1 </dev/null &')}"
+        code, _ = self._batch([start])[0]
+        if code != 0:
+            raise HardwareError("The telescope computer did not start the script that ends the night.")
+
+    def take_lock(self, path: str, owner: str) -> bool:
+        """Take the scheduler lock, if nobody holds it.
+
+        Parameters
+        ----------
+        path : `str`
+            The lock's folder.
+        owner : `str`
+            Who takes it.
+
+        Returns
+        -------
+        is_taken : `bool`
+            Whether `owner` now holds it.
+        """
+        command = scheduler_lock.take_command(path, owner)
+        return "taken" in self._batch([f"sh -c {shlex.quote(command)}"])[0][1]
+
+    def free_lock(self, path: str, owner: str) -> None:
+        """Give the scheduler lock back, if `owner` holds it.
+
+        Parameters
+        ----------
+        path : `str`
+            The lock's folder.
+        owner : `str`
+            Who held it.
+        """
+        self._batch([f"sh -c {shlex.quote(scheduler_lock.free_command(path, owner))}"])
+
+    def lock_owner(self, path: str) -> str:
+        """Say who holds the scheduler lock.
+
+        Parameters
+        ----------
+        path : `str`
+            The lock's folder.
+
+        Returns
+        -------
+        owner : `str`
+            Empty when it is free or was left behind.
+        """
+        return self._batch([f"sh -c {shlex.quote(scheduler_lock.owner_command(path))}"])[0][1].strip()
 
     def read_file(self, path: str) -> str:
         """Read a file.
@@ -382,6 +470,24 @@ class SshTransport:
         )
         code, output = self._batch([command])[0]
         return output if code == 0 else ""
+
+    def read_clock(self) -> float:
+        """Read the time on that computer.
+
+        Returns
+        -------
+        time_s : `float`
+            Seconds since 1970, to the whole second below.
+
+        Raises
+        ------
+        ExternalServiceError
+            If it does not say.
+        """
+        code, output = self._batch(["date +%s"])[0]
+        if code != 0 or not output.strip().isdigit():
+            raise ExternalServiceError("The telescope computer did not say its time.", report="status")
+        return float(output.strip())
 
     def read_task_files(self) -> dict[str, str]:
         """Read the usual closing tasks of KStars and its task templates.

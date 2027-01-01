@@ -360,6 +360,10 @@ class OpenNgcCatalog:
             np.array([item.dec_deg for item in objects], dtype=np.float64),
         )
         self._by_name = {_name_key(item.main_id): item for item in reversed(objects)}
+        # An object's own name comes before another one's common name.
+        for item in objects:
+            for name in (*item.common_names, *item.identifiers):
+                self._by_name.setdefault(_name_key(name), item)
 
     def find(self, name: str) -> OpenNgcObject | None:
         """Find an object by its name.
@@ -367,7 +371,8 @@ class OpenNgcCatalog:
         Parameters
         ----------
         name : `str`
-            A Messier, NGC or IC name, such as ``M 16``. Capital letters,
+            A Messier, NGC or IC name, such as ``M 16``, a common name such
+            as ``Eagle Nebula``, or another catalog's name. Capital letters,
             spaces and underscores do not matter. An object with a Messier
             number is known by that number only.
 

@@ -3,22 +3,26 @@
  */
 
 import { callBackend, CancelAnalysisResult, CancelProcessingResult } from '../backendApi';
-import { AnalysisStart, ProcessStatus, AnalysisResult, ProcessingJob } from '../../types/backendTypes';
+import { AnalysisStart, AnalysisResult, ProcessingJob, StackingStart } from '../../types/backendTypes';
 import { formatJobLogLine, toProcessingJob, type JobKind } from './jobRecords';
 
 /**
  * Initiates image processing (stacking) for a target.
+ * @param objectId The target.
+ * @param imageFiles The frames to stack. With both Luminance and spectral frames the backend does
+ *   the Luminance first.
+ * @returns The started job (and the job of the spectra, when there are two), or null.
  */
 export async function processTarget(
     objectId: string,
     imageFiles?: string[]
-): Promise<ProcessStatus | null> {
+): Promise<StackingStart | null> {
     try {
         const result = await callBackend('processing:stack', {
             target_id: objectId,
-            image_files: imageFiles
+            image_files: imageFiles,
         });
-        return result as ProcessStatus;
+        return result as StackingStart;
     } catch {
         return null;
     }
@@ -26,18 +30,6 @@ export async function processTarget(
 
 /** How many jobs a job list asks for when the caller names no limit. */
 const DEFAULT_JOBS_LIMIT = 50;
-
-/**
- * Checks if a processing job is active for a target.
- */
-export async function isProcessing(objectId: string): Promise<boolean> {
-    try {
-        const result = await callBackend('processing:status', { target_id: objectId });
-        return result?.processing ?? false;
-    } catch {
-        return false;
-    }
-}
 
 /**
  * Requests cancellation of a processing job.
@@ -119,7 +111,6 @@ export const analyzeTarget = (
     stackPath?: string
 ) => analyzeImage(objectId, imageFiles, filterType, 'photometry', stages, stackPath);
 
-
 /**
  * Fetches the results of variability analysis.
  */
@@ -133,7 +124,6 @@ export async function fetchAnalysisResults(
         return null;
     }
 }
-
 
 // useStackingJob fires two independent effects that both call fetchJobs() for
 // the same target as soon as it's selected (job-history load + process-status
@@ -238,18 +228,4 @@ export async function streamJobLog(
     return (): void => {
         cancelled = true;
     };
-}
-
-/**
- * Requests the backend to launch the Siril GUI for a specific target.
- * @param targetId The unique identifier of the target.
- * @return True if the request was successfully sent.
- */
-export async function openSiril(targetId: string): Promise<boolean> {
-    try {
-        const result = await callBackend('processing:siril_open', { target_id: targetId });
-        return !!result;
-    } catch {
-        return false;
-    }
 }

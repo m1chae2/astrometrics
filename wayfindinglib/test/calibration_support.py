@@ -103,7 +103,10 @@ def stacker_match(
     match : callable
         Takes capture settings and gives the stacker's choice for each.
     """
-    app_config = SimpleNamespace(get_library_file_path=lambda name: str(folder / name))
+    app_config = SimpleNamespace(
+        get_library_file_path=lambda name: str(folder / name),
+        get_minimum_calibration_frames=lambda: 3,
+    )
     library = CalibrationLibrary(app_config=app_config)
     for kind, sets in (("dark", darks), ("flat", flats)):
         for number, found in enumerate(sets):

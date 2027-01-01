@@ -259,3 +259,52 @@ def test_normalizing_adds_the_term_once_and_the_ensemble_weights_see_it() -> Non
     assert all(new > old for new, old in zip(errors_after_first, plain_errors, strict=True))
     stamp = with_term[2][0]
     assert analyzer.frame_reference_flux_error[stamp] > plain.frame_reference_flux_error[stamp]
+
+
+# The frames of the made-up night that a cloud crosses.
+_CLOUDY_FRAMES = [3, 17, 18, 40, 55]
+
+
+def _scatter_over_stated_error(analyzer: VariabilityAnalyzer) -> float:
+    """Find how the comparison stars scatter against their stated errors.
+
+    Returns
+    -------
+    ratio : `float`
+        The comparison set's scatter divided by its expected error. 1 when
+        the errors are right.
+    """
+    result = analyzer.comparison_set
+    assert result is not None and result.scatter_mag is not None and result.expected_error_mag is not None
+    return result.scatter_mag / result.expected_error_mag
+
+
+def test_cloudy_frames_do_not_enlarge_the_errors() -> None:
+    """The term is fitted without the frames a cloud takes out."""
+    stars, exposures, timestamps = _build_session(40, 1.3)
+    generator = np.random.default_rng(11)
+    for state in stars:
+        # A patchy cloud: 40 percent dimmer, and not equally for every star.
+        dimmed = 0.6 * (1.0 + generator.normal(0.0, 0.015, len(_CLOUDY_FRAMES)))
+        state.curve.flux[_CLOUDY_FRAMES] *= dimmed
+    analyzer = _analyzer_for(stars, exposures, timestamps)
+
+    analyzer.normalize_light_curves()
+
+    assert sorted(analyzer.rejected_files) == [f"frame_{index:03d}.fits" for index in _CLOUDY_FRAMES]
+    assert analyzer.scintillation is not None
+    assert analyzer.scintillation.coefficient == pytest.approx(1.3, rel=0.15)
+    assert _scatter_over_stated_error(analyzer) == pytest.approx(1.0, abs=0.1)
+
+
+def test_strong_twinkling_throws_out_no_frame() -> None:
+    """A noisy but clear night keeps every frame, and its errors fit."""
+    analyzer = _analyzer_for(*_build_session(40, 2.8))
+
+    analyzer.normalize_light_curves()
+
+    assert analyzer.rejected_files == []
+    assert analyzer.scintillation is not None
+    assert analyzer.scintillation.coefficient == pytest.approx(2.8, rel=0.15)
+    assert analyzer.scintillation.frame_count == _FRAME_COUNT
+    assert _scatter_over_stated_error(analyzer) == pytest.approx(1.0, abs=0.1)

@@ -1,15 +1,15 @@
 /**
  * @file blinkView.ts
- * @description The plain steps behind the Blink button. A flagged or set-aside frame is compared with a
+ * @description The plain steps behind the Blink button. A set-aside frame is compared with a
  * typical frame of its night at one star. These functions say which star to centre in the frame on
  * screen, how the frame is named in the note beside the button, and why a pair could not be made. They
  * are plain functions, so they can be tested without a screen.
  */
 
 import type { BlinkPair } from '../../common/types/backendTypes';
-import type { FrameStatusKind } from './frameStatus';
+import type { FrameStatusKind } from '../../common/utils/frameStatus';
 
-/** How far the viewer zooms in on the star when a flagged frame is first opened (screen pixels per image pixel). */
+/** How far the viewer zooms in on the star when a set-aside frame is first opened (screen pixels per image pixel). */
 export const BLINK_START_ZOOM = 4;
 
 /** The part of the viewer's view that Blink sets: a star to put at the center, and maybe a zoom. */
@@ -31,10 +31,10 @@ export interface BlinkFocus {
 /**
  * Tells whether a frame's status opens the Blink comparison.
  * @param kind The frame's status kind, or `undefined` when it has none.
- * @return True for a flagged frame and a set-aside frame.
+ * @return True for a set-aside frame.
  */
 export function opensBlink(kind: FrameStatusKind | undefined): boolean {
-    return kind === 'flagged' || kind === 'set-aside';
+    return kind === 'set-aside';
 }
 
 /**
@@ -59,7 +59,7 @@ export function frameName(path: string): string {
 export function focusForLoadedFrame(pair: BlinkPair, loadedPath: string | null, firstScale: number | undefined): BlinkFocus | null {
     if (!pair.found || loadedPath === null || !pair.width || !pair.height) return null;
     if (loadedPath === pair.path && pair.star_x != null && pair.star_y != null) {
-        return { x: pair.star_x, y: pair.star_y, width: pair.width, height: pair.height, key: `${pair.path}|${pair.typical_path}|flagged`, scale: firstScale };
+        return { x: pair.star_x, y: pair.star_y, width: pair.width, height: pair.height, key: `${pair.path}|${pair.typical_path}|picked`, scale: firstScale };
     }
     if (loadedPath === pair.typical_path && pair.typical_star_x != null && pair.typical_star_y != null) {
         return { x: pair.typical_star_x, y: pair.typical_star_y, width: pair.width, height: pair.height, key: `${pair.path}|${pair.typical_path}|typical` };
@@ -71,7 +71,7 @@ export function focusForLoadedFrame(pair: BlinkPair, loadedPath: string | null, 
  * Writes the small note beside the Blink button.
  * @param pair The pair the backend made.
  * @param blinkOn True while the typical frame is on screen.
- * @param statusLabel The frame's status chip text, for example "Set aside: trailed" or "Flagged".
+ * @param statusLabel The frame's status chip text, for example "Set aside: trailed".
  * @return For example "Frame 123 (set aside: trailed)" or "Typical: frame 079".
  */
 export function blinkNote(pair: BlinkPair, blinkOn: boolean, statusLabel: string): string {

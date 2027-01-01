@@ -3,7 +3,7 @@
 Photometry measures how bright stars are. A star that changes in brightness may be a pulsating star, an eclipsing pair of stars or a star with a planet passing in front of it. The pipeline measures every star in each frame, removes changes that affect the whole frame, such as thin cloud, and flags stars that change more than noise explains. It produces a [light curve](../basics/brightness.md#light-curves) for each star that is bright enough. The stack needs a plate solution from [astrometry](astrometry.md). This page explains the processing steps, the results, the desktop app controls and the quality checks of photometry.
 
 :::{figure} ../_static/diagrams/photometry.svg
-:alt: The seven steps of photometry, from light frames and a plate-solved stack to light curves and variability results stored in the star record.
+:alt: The eight steps of photometry, from light frames, calibration frames and a plate-solved stack to light curves and variability results stored in the star record.
 :width: 100%
 
 The steps of photometry, in order. A dashed box holds the frames a step sets aside.
@@ -25,31 +25,37 @@ The steps of photometry, in order. A dashed box holds the frames a step sets asi
    - Star positions in each frame: [`photutils.centroids.centroid_sources`](https://photutils.readthedocs.io/en/stable/api/photutils.centroids.centroid_sources.html) with the [`photutils.centroids.centroid_com`](https://photutils.readthedocs.io/en/stable/api/photutils.centroids.centroid_com.html) method.
    - Pixel-to-sky fit: [`astropy.wcs.utils.fit_wcs_from_points`](https://docs.astropy.org/en/stable/api/astropy.wcs.utils.fit_wcs_from_points.html).
    :::
-3. **Measure the brightness.** Aperture photometry adds up the light inside a small circle around the star and subtracts the sky level measured in a ring around it. Each measurement receives an error estimate. A point where the star reached the saturation level of the camera is kept and flagged, and later steps leave it out. The magnitude of a point is instrumental: it comes from the star's own light and is not tied to a catalog scale. Learn more: [*Astronomy 2e*, 17.1 The Brightness of Stars](https://openstax.org/books/astronomy-2e/pages/17-1-the-brightness-of-stars).
+3. **Calibrate each frame.** The camera adds a fixed offset (the bias) and a dark signal from its own warmth to every pixel, and the telescope dims the corners of the picture (vignetting). The pipeline subtracts the dark frame, or the bias frame when no dark frame fits, and divides by the flat field. It picks the frames by the same rules as [stacking](stacking.md). A flat taken with another telescope is not used. When a frame has no matching flat or dark, the pipeline measures it without and the job says so. A flat cannot be checked for how the camera was turned, so take new flats after turning or cleaning the camera. Learn more: [*Astronomy 2e*, 6.3 Visible-Light Detectors and Instruments](https://openstax.org/books/astronomy-2e/pages/6-3-visible-light-detectors-and-instruments).
+
+   :::{admonition} Tools used
+   :class: tip
+   - Master calibration frames: Siril's `stack` and `calibrate` commands.
+   :::
+4. **Measure the brightness.** Aperture photometry adds up the light inside a small circle around the star and subtracts the sky level measured in a ring around it. Each measurement receives an error estimate, made from the particles of light (photons) of the star and the sky, the dark signal and the noise of reading out the camera. It leaves out the noise of the calibration frames themselves, which is the same in every frame that uses them. A point where the star reached the saturation level of the camera in the raw frame is kept and flagged, and later steps leave it out. The magnitude of a point is instrumental: it comes from the star's own light and is not tied to a catalog scale. Learn more: [*Astronomy 2e*, 17.1 The Brightness of Stars](https://openstax.org/books/astronomy-2e/pages/17-1-the-brightness-of-stars).
 
    :::{admonition} Tools used
    :class: tip
    - Aperture and sky ring: [`photutils.aperture.CircularAperture`](https://photutils.readthedocs.io/en/stable/api/photutils.aperture.CircularAperture.html) and [`photutils.aperture.CircularAnnulus`](https://photutils.readthedocs.io/en/stable/api/photutils.aperture.CircularAnnulus.html).
    :::
-4. **Convert the times.** Each time is converted to BJD_TDB, the barycentric Julian date in the TDB time scale. It removes the shift in timing caused by the motion of Earth around the Sun.
+5. **Convert the times.** Each time is converted to BJD_TDB, the barycentric Julian date in the TDB time scale. It removes the shift in timing caused by the motion of Earth around the Sun.
 
    :::{admonition} Tools used
    :class: tip
    - Barycentric time: [`astropy.time.Time.light_travel_time`](https://docs.astropy.org/en/stable/api/astropy.time.Time.html#astropy.time.Time.light_travel_time).
    :::
-5. **Normalize the frames.** The pipeline chooses comparison stars in the field that are bright, never saturated and not listed as variable in a catalog, and divides each star by their combined brightness in the same frame. Cloud and haze affect all stars alike and cancel out. Outlier frames are dropped. Learn more: [*Introductory Statistics 2e*, 12.6 Outliers](https://openstax.org/books/introductory-statistics-2e/pages/12-6-outliers).
+6. **Normalize the frames.** The pipeline chooses comparison stars in the field that are bright, never saturated, a point of light in the stacked image and not listed as variable in a catalog, and divides each star by their combined brightness in the same frame. Cloud and haze affect all stars alike and cancel out. Outlier frames are dropped. Learn more: [*Introductory Statistics 2e*, 12.6 Outliers](https://openstax.org/books/introductory-statistics-2e/pages/12-6-outliers).
 
    :::{admonition} Tools used
    :class: tip
    - Outlier frames: [`astropy.stats.sigma_clip`](https://docs.astropy.org/en/stable/api/astropy.stats.sigma_clip.html).
    :::
-6. **Test for variability.** The pipeline compares the scatter of each star with that of constant stars of the same brightness. This is done separately for each setup (telescope, camera and filter), because setups differ in noise. Each test gives a chance of noise, and a second value that corrects it for the many stars tested in the field, the false-discovery value. A star that changes more than noise explains, by both values, becomes a candidate. Learn more: [*Introductory Statistics 2e*, 9.1 Null and Alternative Hypotheses](https://openstax.org/books/introductory-statistics-2e/pages/9-1-null-and-alternative-hypotheses) and [*Introductory Statistics 2e*, 11.1 Facts About the Chi-Square Distribution](https://openstax.org/books/introductory-statistics-2e/pages/11-1-facts-about-the-chi-square-distribution).
+7. **Test for variability.** The pipeline compares the scatter of each star with that of constant stars of the same brightness. This is done separately for each setup (telescope, camera and filter), because setups differ in noise. Each test gives a chance of noise, and a second value that corrects it for the many stars tested in the field, the false-discovery value. A star that changes more than noise explains, by both values, becomes a candidate. Learn more: [*Introductory Statistics 2e*, 9.1 Null and Alternative Hypotheses](https://openstax.org/books/introductory-statistics-2e/pages/9-1-null-and-alternative-hypotheses) and [*Introductory Statistics 2e*, 11.1 Facts About the Chi-Square Distribution](https://openstax.org/books/introductory-statistics-2e/pages/11-1-facts-about-the-chi-square-distribution).
 
    :::{admonition} Tools used
    :class: tip
    - Chance of scatter by noise: [`scipy.stats.chi2`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.chi2.html).
    :::
-7. **Join nights and search for periods.** The pipeline scales the nights of one setup onto one another, so that slow changes can be seen. For the target star and the brightest other stars, it then searches for a repeating rise and fall and for a repeating dip. Each search result carries the same field-wide correction as the variability test, because many searches are made. The stars that two nights share show how to scale one onto the other. A night that cannot be scaled stays out of the joined curve of relative brightness. The offsets between different setups are not measured yet, so the setups stay separate. Learn more: [*Principles of Data Science*, 5.1 Introduction to Time Series Analysis](https://openstax.org/books/principles-data-science/pages/5-1-introduction-to-time-series-analysis) and [*Astronomy 2e*, 19.3 Variable Stars: One Key to Cosmic Distances](https://openstax.org/books/astronomy-2e/pages/19-3-variable-stars-one-key-to-cosmic-distances).
+8. **Join nights and search for periods.** The pipeline scales the nights of one setup onto one another, so that slow changes can be seen. For the target star and the brightest other stars, it then searches for a repeating rise and fall and for a repeating dip. Each search result carries the same field-wide correction as the variability test, because many searches are made. The stars that two nights share show how to scale one onto the other. A night that cannot be scaled stays out of the joined curve of relative brightness. So does a night without a flat field, because the dimming in the corners cannot be removed by one scale for the whole night; such a night is not compared with the others. The offsets between different setups are not measured yet, so the setups stay separate. Learn more: [*Principles of Data Science*, 5.1 Introduction to Time Series Analysis](https://openstax.org/books/principles-data-science/pages/5-1-introduction-to-time-series-analysis) and [*Astronomy 2e*, 19.3 Variable Stars: One Key to Cosmic Distances](https://openstax.org/books/astronomy-2e/pages/19-3-variable-stars-one-key-to-cosmic-distances).
 
    :::{admonition} Tools used
    :class: tip
@@ -63,7 +69,7 @@ The steps of photometry, in order. A dashed box holds the frames a step sets asi
    - {py:meth}`astrometrics.stars.query(target=target, variable=True) <astrometricslib.StellarCatalog.query>` lists the stars in which a search found a repeating change.
    :::
 
-A light curve is saved only for a star with a high enough signal-to-noise ratio, the star signal compared with the noise. Each point is kept with the frame, night, setup and filter it came from, so a light curve is never rebuilt from a summary. A rerun replaces only the points of the frames it measures, so points from another camera or filter stay. A run with nothing new to do is skipped.
+A light curve is saved only for a star with a high enough signal-to-noise ratio, the star signal compared with the noise. Each point is kept with the frame, night, setup and filter it came from, so a light curve is never rebuilt from a summary. A rerun replaces only the points of the frames it measures, so points from another camera or filter stay. When light curves still hold points from an older version of the method, the job says how many. A run with nothing new to do is skipped.
 
 ## Results
 

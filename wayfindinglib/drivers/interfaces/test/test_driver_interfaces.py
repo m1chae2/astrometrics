@@ -16,7 +16,6 @@ from wayfindinglib.drivers.indi.enclosure_driver import IndiEnclosureDriver
 from wayfindinglib.drivers.indi.filter_wheel_driver import IndiFilterWheelDriver
 from wayfindinglib.drivers.indi.focuser_driver import IndiFocuserDriver
 from wayfindinglib.drivers.indi.mount_driver import IndiMountDriver
-from wayfindinglib.drivers.indi.switch_driver import IndiSwitchDriver
 from wayfindinglib.drivers.indi.weather_driver import IndiWeatherDriver
 from wayfindinglib.drivers.interfaces.camera_driver import CameraDriver
 from wayfindinglib.drivers.interfaces.enclosure_driver import EnclosureDriver
@@ -24,7 +23,6 @@ from wayfindinglib.drivers.interfaces.filter_wheel_driver import FilterWheelDriv
 from wayfindinglib.drivers.interfaces.focuser_driver import FocuserDriver
 from wayfindinglib.drivers.interfaces.mount_driver import MountDriver
 from wayfindinglib.drivers.interfaces.remote_transfer_driver import RemoteTransferDriver
-from wayfindinglib.drivers.interfaces.switch_driver import SwitchDriver
 from wayfindinglib.drivers.interfaces.weather_driver import WeatherDriver
 from wayfindinglib.drivers.stellarmate_interface import StellarMateInterface
 from wayfindinglib.models.equipment_and_site.enclosure import EnclosureState
@@ -124,23 +122,10 @@ def test_indi_filter_wheel_driver_conforms_to_filter_wheel_driver() -> None:
     assert isinstance(driver, FilterWheelDriver)
 
 
-def test_switch_driver_cannot_be_instantiated_directly() -> None:
-    """Verify `SwitchDriver` cannot be instantiated missing methods."""
-    with pytest.raises(TypeError):
-        SwitchDriver()  # pyrefly: ignore[bad-instantiation]
-
-
 def test_weather_driver_cannot_be_instantiated_directly() -> None:
     """Verify `WeatherDriver` cannot be instantiated missing methods."""
     with pytest.raises(TypeError):
         WeatherDriver()  # pyrefly: ignore[bad-instantiation]
-
-
-def test_indi_switch_driver_conforms_to_switch_driver() -> None:
-    """Verify `IndiSwitchDriver` implements every `SwitchDriver` method."""
-    driver = IndiSwitchDriver(session=object())
-    assert isinstance(driver, SwitchDriver)
-    assert driver.protocol_name == "indi"
 
 
 def test_indi_weather_driver_conforms_to_weather_driver() -> None:
@@ -311,65 +296,6 @@ async def test_indi_enclosure_driver_delegates_to_session_enclosure_methods() ->
 
 
 @pytest.mark.anyio
-async def test_indi_switch_driver_delegates_to_session_switch_methods() -> None:
-    """Verify `IndiSwitchDriver` delegates to the session's switch methods."""
-
-    class _FakeSession:
-        """A stand-in session recording switch command calls."""
-
-        def get_switch_states(self) -> dict[str, bool]:
-            """Report a fixed outlet state map.
-
-            Returns
-            -------
-            states : `dict` [`str`, `bool`]
-                A single fixed outlet's state.
-            """
-            return {"POWER_CONTROL_1": True}
-
-        def set_switch_state(self, switch_name: str, on: bool) -> bool:
-            """Record the requested outlet command and report success.
-
-            Returns
-            -------
-            success : `bool`
-                Always `True`.
-            """
-            self.requested = (switch_name, on)
-            return True
-
-        def get_switch_variable_values(self) -> dict[str, float]:
-            """Report a fixed dew-heater value map.
-
-            Returns
-            -------
-            values : `dict` [`str`, `float`]
-                A single fixed variable's value.
-            """
-            return {"DEW_A": 40.0}
-
-        def set_switch_variable_value(self, name: str, value: float) -> bool:
-            """Record the requested variable command and report success.
-
-            Returns
-            -------
-            success : `bool`
-                Always `True`.
-            """
-            self.requested_variable = (name, value)
-            return True
-
-    session = _FakeSession()
-    driver = IndiSwitchDriver(session=session)
-    assert await driver.get_switch_states() == {"POWER_CONTROL_1": True}
-    assert await driver.set_switch_state("POWER_CONTROL_1", False) is True
-    assert session.requested == ("POWER_CONTROL_1", False)
-    assert await driver.get_variable_values() == {"DEW_A": 40.0}
-    assert await driver.set_variable_value("DEW_A", 75.0) is True
-    assert session.requested_variable == ("DEW_A", 75.0)
-
-
-@pytest.mark.anyio
 async def test_indi_weather_driver_delegates_to_session_weather_method() -> None:
     """Verify `IndiWeatherDriver` delegates to the session's weather method."""
     from datetime import UTC, datetime
@@ -401,7 +327,6 @@ async def test_indi_weather_driver_delegates_to_session_weather_method() -> None
         ("build_focuser_driver_registry", "FOCUSER_PROTOCOLS"),
         ("build_filter_wheel_driver_registry", "FILTER_WHEEL_PROTOCOLS"),
         ("build_enclosure_driver_registry", "ENCLOSURE_PROTOCOLS"),
-        ("build_switch_driver_registry", "SWITCH_PROTOCOLS"),
         ("build_weather_driver_registry", "WEATHER_PROTOCOLS"),
         ("build_guiding_driver_registry", "GUIDING_PROTOCOLS"),
         ("build_remote_transfer_driver_registry", "REMOTE_TRANSFER_DRIVERS"),

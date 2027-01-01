@@ -31,6 +31,7 @@ from astrometricslib.models.quality.image_measurements import (
 )
 from astrometricslib.models.target import FrameRecord
 from astrometricslib.pipelines.shared.quality.star_profile_fitting import BAYER_CELL_SIZE_PX
+from astrometricslib.utilities.frame_identity import filter_is_spectral
 
 __all__ = [
     "FINDERS",
@@ -383,6 +384,9 @@ def _find_with_astrometry_finder(
         is_color_frame=color,
         with_radius=False,
         size_kernel_from_image=fwhm_px is None,
+        # A spectrum image's stars are streaks, so none is tested as a point
+        # source. An array has no header to say so.
+        test_point_sources=read.header is None or not filter_is_spectral(read.header.get("FILTER")),
     )
     return unique, {
         "sky_level": None,

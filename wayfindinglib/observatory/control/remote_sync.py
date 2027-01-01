@@ -15,12 +15,14 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import (
     AstrometricsError,
+    ConfigurationError,
     ExternalServiceError,
     InvalidArgumentError,
     NotFoundError,
@@ -75,7 +77,33 @@ def read_remote_status(context: ControlContext) -> RemoteStatus:
         A computer that is switched off is a status, so nothing is raised.
     """
     reachable = bool(tasks.check_remote_connection(context))
-    return RemoteStatus(reachable=reachable, reason="" if reachable else UNREACHABLE)
+    return RemoteStatus(
+        reachable=reachable,
+        reason="" if reachable else UNREACHABLE,
+        clock_difference_s=_clock_difference_s(context) if reachable else None,
+    )
+
+
+def _clock_difference_s(context: ControlContext) -> float | None:
+    """Say how far the telescope computer's clock is from this computer's.
+
+    Returns
+    -------
+    difference_s : `float` or `None`
+        Its time minus this one's, 0 within the time the reading took, or
+        `None` when it does not say.
+    """
+    before = time.time()
+    try:
+        answer = context.remote_transfer_driver.run_remote_command("date +%s")
+    except (ExternalServiceError, ConfigurationError, OSError) as error:
+        logger.debug("The telescope computer did not say its time: %s", error)
+        return None
+    after = time.time()
+    if not isinstance(answer, str) or not answer.strip().isdigit():
+        return None
+    there = float(answer.strip())
+    return min(there - before, 0.0) + max(there - after, 0.0)
 
 
 def query_folders(context: ControlContext, kind: str = "imaging", text: str | None = None) -> Page[str]:
@@ -367,8 +395,29 @@ def _store_night_results(context: ControlContext) -> None:
         logger.warning("The results of the finished nights were not stored: %s", error)
 
 
+def _collect_computer_health(context: ControlContext) -> None:
+    """Store how the telescope computer did, from the newest data on it.
+
+    The logs are in the library already, so a failure here is only logged.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the remote driver and the records.
+    """
+    from wayfindinglib.observatory.performance.nights.computer_health import collect_health
+
+    try:
+        collect_health(context, context.ekos_log_directory())
+    except (AstrometricsError, sqlite3.Error, OSError, ValueError) as error:
+        logger.warning("The telescope computer's health was not stored: %s", error)
+
+
 def download_logs(context: ControlContext, dry_run: bool = False) -> LogDownloadResult:
     """Bring the guide and Ekos logs into the library's database.
+
+    A real copy also stores how the telescope computer and its power did each
+    night.
 
     Parameters
     ----------
@@ -391,5 +440,6 @@ def download_logs(context: ControlContext, dry_run: bool = False) -> LogDownload
         return LogDownloadResult.model_validate(tasks.sync_remote_logs(context, True))
     with registered_job(job_type="remote_sync", target_id="logs"):
         result = LogDownloadResult.model_validate(tasks.sync_remote_logs(context, False))
+        _collect_computer_health(context)
         _store_night_results(context)
         return result

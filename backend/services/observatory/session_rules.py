@@ -7,6 +7,7 @@ and keeps nothing, so every rule can be tested on its own. The service that
 feeds it is `backend.services.observatory.target_imaging_executor`.
 """
 
+import math
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -41,6 +42,14 @@ _STEP_LABELS = {
 }
 
 
+CALIBRATION_NAME = "Calibration"
+"""The name the session gives the calibration frames in place of a target."""
+
+PICTURE_HOLD_ARCSEC = 5.0
+"""How far off the guide star may be before Ekos holds the pictures: Ekos'
+own setting ("Abort if Guiding Deviation"), as it stood on 2026-12-29."""
+
+
 class SessionExposure(BaseModel):
     """The row of the plan being taken."""
 
@@ -60,6 +69,9 @@ class SessionActions(BaseModel):
     skip: bool = False
     stop: bool = False
     park: bool = False
+    take_darks: bool = False
+    """The second choice of Stop: stop and take the night's missing calibration
+    frames."""
 
 
 PLAN_LOCKED_MESSAGE = "A session is running or paused, so tonight's plan cannot change."
@@ -82,8 +94,14 @@ class SessionState(BaseModel):
     failed: bool = False
     """Whether the latest Start was refused, or its run broke off. `message`
     says why, until the next Start."""
+    refused: bool = False
+    """With `failed`: whether the latest Start took nothing, so that no
+    session began."""
     step_label: str | None = Field(default=None)
     """The words every app shows for what the telescope does, or `None`."""
+    step_is_held: bool = Field(default=False)
+    """Whether the session waits for something that went wrong, so the words
+    are shown as a warning."""
     since: str = ""
     """When `state` last changed, as an ISO 8601 time in UTC."""
     can: SessionActions = Field(default_factory=SessionActions)
@@ -163,6 +181,7 @@ def session_actions(
     can_command: bool,
     can_skip: bool,
     can_pause: bool = True,
+    has_darks: bool = False,
 ) -> SessionActions:
     """Say which buttons a phase allows.
 
@@ -180,6 +199,9 @@ def session_actions(
         Whether a target can be skipped.
     can_pause : `bool`, optional
         Whether what is being done now can be paused.
+    has_darks : `bool`, optional
+        Whether calibration frames of tonight are still missing and not being
+        taken.
 
     Returns
     -------
@@ -200,9 +222,12 @@ def session_actions(
             skip=can_skip,
             stop=True,
             park=True,
+            take_darks=has_darks,
         )
     is_paused = phase == "paused"
-    return SessionActions(start=has_work or is_paused, stop=is_paused, park=True)
+    return SessionActions(
+        start=has_work or is_paused, stop=is_paused, park=True, take_darks=is_paused and has_darks
+    )
 
 
 _LOCKED_METHODS = frozenset({
@@ -214,6 +239,7 @@ _LOCKED_METHODS = frozenset({
     "telescope:focus_move",
     "telescope:set_filter",
     "telescope:set_indi_property",
+    "telescope:warm_camera",
     "telescope:alignment_start",
     "guiding:start",
     "guiding:stop",
@@ -223,7 +249,9 @@ _LOCKED_METHODS = frozenset({
 })
 """The app's commands that a running session refuses. Stopping a move
 (``telescope:abort_motion``, ``telescope:alignment_stop``) is never refused,
-and nor is ``telescope:refocus``, which waits for the picture and goes on."""
+and nor is ``telescope:refocus``, which waits for the picture and goes on.
+One ``telescope:set_indi_property`` is let through: the Connect of a device
+that dropped out (`connects_device`)."""
 
 _LOCKED_LIBRARY_PATHS = frozenset({
     "observatory.start",
@@ -235,6 +263,7 @@ _LOCKED_LIBRARY_PATHS = frozenset({
     "observatory.imaging.stop",
     "observatory.imaging.set_filter",
     "observatory.imaging.move_focuser",
+    "observatory.imaging.warm_camera",
     "observatory.guiding.start",
     "observatory.guiding.stop",
     "observatory.guiding.capture",
@@ -290,11 +319,12 @@ def is_locked_command(method: str, params: dict[str, Any]) -> bool:
     return method in _LOCKED_METHODS
 
 
-def is_plan_change(method: str, params: dict[str, Any], tonight_ids: set[str]) -> bool:
-    """Say whether a request changes tonight's plan.
+def connects_device(method: str, params: dict[str, Any]) -> str | None:
+    """Give the device that a request switches on, when it does only that.
 
-    The telescope was given the order and the exposures at the start, so a
-    change during a session would not reach it.
+    This one write may go out while a session runs or is paused, for a device
+    that is off: it is how a device that dropped out is connected again, and it
+    moves nothing. Whether the device is off is read by the telescope service.
 
     Parameters
     ----------
@@ -302,21 +332,39 @@ def is_plan_change(method: str, params: dict[str, Any], tonight_ids: set[str]) -
         The RPC method.
     params : `dict`
         Its parameters, not yet checked.
-    tonight_ids : `set` [`str`]
-        The ids of the observations in tonight's schedule.
+
+    Returns
+    -------
+    device : `str` or `None`
+        The device, for the app's write of ``CONNECTION``, ``CONNECT``, ``On``;
+        `None` for every other request.
+    """
+    if method != "telescope:set_indi_property":
+        return None
+    if [params.get(key) for key in ("name", "element", "value")] != ["CONNECTION", "CONNECT", "On"]:
+        return None
+    device = params.get("device")
+    return device if isinstance(device, str) and device else None
+
+
+def is_plan_change(method: str) -> bool:
+    """Say whether a request changes a plan in a way no session takes.
+
+    Arranging reorders the whole night. Adding, moving, removing and editing
+    reach a running night when the telescope has not begun the target; the
+    library refuses the others (`planner.schedules.update`).
+
+    Parameters
+    ----------
+    method : `str`
+        The RPC method.
 
     Returns
     -------
     is_change : `bool`
-        `True` for adding to tonight, reordering or removing, and editing or
-        deleting an observation of tonight. A script that calls the library
-        is refused by the library.
+        `True` for arranging tonight.
     """
-    if method in ("plan:add_to_tonight", "plan:edit_schedule", "plan:arrange_schedule"):
-        return True
-    if method == "plan:edit_observation":
-        return str(params.get("observation_id")) in tonight_ids
-    return False
+    return method == "plan:arrange_schedule"
 
 
 def wait_label(label: str, observations: list, target_id: str | None) -> str:
@@ -347,6 +395,34 @@ def wait_label(label: str, observations: list, target_id: str | None) -> str:
             # As the cards write a time, such as 10:07 PM.
             return f"{label} until {until.hour % 12 or 12}:{until:%M %p}"
     return label
+
+
+def waits_for_guiding(step: str | None, telescope: dict[str, Any]) -> bool:
+    """Say whether the pictures wait until the guide star is back in place.
+
+    Ekos stops a picture when the star is too far off, and starts none until
+    it is back. The session is still "imaging" then, with an idle camera.
+
+    Parameters
+    ----------
+    step : `str` or `None`
+        The session's step.
+    telescope : `dict` [`str`, `~typing.Any`]
+        The telescope status.
+
+    Returns
+    -------
+    waits : `bool`
+        `False` when guiding was not read.
+    """
+    if step != "imaging" or not str(telescope.get("camera_status") or "").startswith("Idle"):
+        return False
+    if telescope.get("guiding_state") == "lost":
+        return True
+    history = telescope.get("guiding_history") or []
+    if not history:
+        return False
+    return math.hypot(history[-1].get("dra") or 0.0, history[-1].get("ddec") or 0.0) > PICTURE_HOLD_ARCSEC
 
 
 def step_label(step: str | None, guiding_state: str | None, *, is_parking: bool) -> str | None:

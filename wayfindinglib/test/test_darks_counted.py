@@ -68,8 +68,8 @@ def test_darks_of_the_night_count_and_older_ones_do_not(
     night = observing_night_id(EVENING.timestamp())
     reader = TargetFrameReader(astrometrics)
 
-    assert reader.darks_taken(night, _row()) == 2
-    assert reader.darks_taken(night, _row(exposure_s=60.0)) == 1
-    assert reader.darks_taken(night, _row(gain=0)) == 1
-    assert reader.darks_taken(night, _row(offset=0)) == 0
-    assert reader.darks_taken(night, _row(binning=2)) == 0
+    assert reader.calibration_taken(night, _row()) == 2
+    assert reader.calibration_taken(night, _row(exposure_s=60.0)) == 1
+    assert reader.calibration_taken(night, _row(gain=0)) == 1
+    assert reader.calibration_taken(night, _row(offset=0)) == 0
+    assert reader.calibration_taken(night, _row(binning=2)) == 0

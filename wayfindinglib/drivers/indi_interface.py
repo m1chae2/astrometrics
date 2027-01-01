@@ -49,7 +49,6 @@ from .indi.mount_writes import PendingWrite, StoppedBeforeSendError, StopTimes, 
 from .indi.property_readings import PropertyReadings, private_copy, read_elements, typed_property
 from .indi.property_state import get_property_state, property_state_name
 from .indi.pyindi_compatibility import INDI_ERRORS, PyIndi
-from .indi.switch_controller import SwitchController
 from .indi.weather_controller import WeatherController
 from .unsafe_motion import MONITOR_MODE_REFUSAL, UnsafeMotionError, UnsafeMotionReason, refusal_details
 
@@ -642,8 +641,8 @@ class IndiInterface(IndiClient):
     def _init_runtime_state(self) -> None:
         """Create the plain in-memory state shared by every interface.
 
-        Holds the external pulse and sync queues, polar alignment
-        tracking, the exposure countdown and the reconnect flags. It
+        Holds the external pulse and sync queues, the exposure countdown and
+        the reconnect flags. It
         opens no connection, so the built-in simulator calls it too.
         Add any new state of this kind here so the two ``__init__``
         methods cannot drift apart.
@@ -670,20 +669,7 @@ class IndiInterface(IndiClient):
         # once at rest after that.
         self._given_target_name: str | None = None
         self._target_position: tuple[float, float] | None = None
-        # Polar alignment tracking state
-        self._polar_alignment_lock = threading.Lock()
-        self._polar_alignment_status: dict[str, Any] = {
-            "status": "idle",
-            "total_error_arcsec": None,
-            "alt_error_arcsec": None,
-            "az_error_arcsec": None,
-            "pole_ra": None,
-            "pole_dec": None,
-            "paa_points": [],
-            "timestamp": None,
-        }
-        self._pending_polar_alignment_record: dict[str, Any] | None = None
-        # Called when one of the three queues above got something new. It runs
+        # Called when one of the two queues above got something new. It runs
         # on the thread that listens to the devices, so it may only leave a
         # note.
         self.on_external_record: Callable[[], None] | None = None
@@ -813,7 +799,6 @@ class IndiInterface(IndiClient):
         self.filter_wheel_controller = FilterWheelController(self)
         self.camera_controller = CameraController(self)
         self.enclosure_controller = EnclosureController(self)
-        self.switch_controller = SwitchController(self)
         self.weather_controller = WeatherController()
         self.connection_manager = ConnectionManager(config.get_indi_host(), config.get_indi_port())
 
@@ -865,46 +850,12 @@ class IndiInterface(IndiClient):
 
         Points the INDI client at that host and port (``indi_port`` in
         ``[Observatory.Telescope]``, 7624 unless the settings say otherwise).
-        It does not reconnect; see `reload_connection` for that.
+        It does not reconnect.
         """
         self.hostname = self.config.get_telescope_hostname()
         self.setServer(self.hostname, self.config.get_indi_port())
         if hasattr(self, "connection_manager"):
             self.connection_manager.hostname = self.hostname
-
-    def reload_connection(self) -> None:
-        """Force a reload of the configuration and reconnection.
-
-        Useful when hostname changes.
-        """
-        logger.info("Reloading INDI connection...")
-        # Force refresh config in the injected object (it might have
-        # been updated via API). But usually the config object stays
-        # the same, its state changes.
-        self.sync_configuration()
-
-        # If we are already connected, we might need to disconnect
-        # first if host changed
-        if self.isServerConnected():
-            current_host = self.getHost()
-            known_address = self.connection_manager.known_address.cached_address
-            if current_host not in (self.hostname, known_address):
-                logger.info("Hostname changed from %s to %s. Reconnecting...", current_host, self.hostname)
-                self._expected_disconnect = True
-                self.disconnectServer()
-                # self.setServer is called in _load_config
-
-                self._reset_status()
-                # Allow slight pause?
-                time.sleep(0.5)
-                self.connect_to_server()
-            else:
-                logger.debug("Hostname unchanged.")
-                # Optional: Verify connection anyway?
-                pass
-        else:
-            # Not connected, try connecting with new config
-            self.connect_to_server()
 
     def connect_to_server(self) -> IndiInterface | None:
         """Connect to an INDI server.
@@ -1190,6 +1141,11 @@ class IndiInterface(IndiClient):
                 connection_status = "Connected"
             self.status.update(self._read_mount_switches(device_telescope))
             tracking_status = self._read_tracking_status(device_telescope)
+            # The driver's word alone says parked; the motors may say not.
+            if tracking_status == "Parked" and (
+                self.motion_gate.stands_at_park(device_telescope.getDeviceName()) is False
+            ):
+                tracking_status = "Parked elsewhere"
 
         # Mark defaults initialized without forcibly altering
         # hardware tracking state
@@ -1267,7 +1223,9 @@ class IndiInterface(IndiClient):
         Returns
         -------
         tracking_status : `str`
-            ``"Parked"``, ``"Slewing"``, ``"Tracking"`` or ``"Idle"``.
+            ``"Parking"`` on the way to the park position, ``"Parked"``,
+            ``"Slewing"``, ``"Tracking"`` or ``"Idle"``. Whether a parked
+            mount stands at its park position is checked by the caller.
         """
 
         def element_is_on(switch: Any, element_name: str) -> bool:
@@ -1285,7 +1243,7 @@ class IndiInterface(IndiClient):
 
         park = device_telescope.getSwitch("TELESCOPE_PARK")
         if element_is_on(park, "PARK"):
-            return "Slewing" if park.getState() == PyIndi.IPS_BUSY else "Parked"
+            return "Parking" if park.getState() == PyIndi.IPS_BUSY else "Parked"
 
         coordinates = device_telescope.getNumber("EQUATORIAL_EOD_COORD")
         if coordinates and coordinates.getState() == PyIndi.IPS_BUSY:
@@ -1419,46 +1377,6 @@ class IndiInterface(IndiClient):
         """
         return self.enclosure_controller.close(self._find_enclosure_device())
 
-    def get_switch_states(self) -> dict[str, bool]:
-        """Return the powerbox's `POWER_CONTROL` outlet states.
-
-        Returns
-        -------
-        states : `dict` [`str`, `bool`]
-            Outlet name to on/off state, or empty if unavailable.
-        """
-        return self.switch_controller.get_switch_states(self._find_powerbox_device())
-
-    def set_switch_state(self, switch_name: str, on: bool) -> bool:
-        """Command one powerbox `POWER_CONTROL` outlet on or off.
-
-        Returns
-        -------
-        success : `bool`
-            Whether the command was sent.
-        """
-        return self.switch_controller.set_switch_state(self._find_powerbox_device(), switch_name, on)
-
-    def get_switch_variable_values(self) -> dict[str, float]:
-        """Return the powerbox's `DEW_PWM`/`POWER_SENSORS` element values.
-
-        Returns
-        -------
-        values : `dict` [`str`, `float`]
-            Element name to value, or empty if unavailable.
-        """
-        return self.switch_controller.get_variable_values(self._find_powerbox_device())
-
-    def set_switch_variable_value(self, name: str, value: float) -> bool:
-        """Command one powerbox `DEW_PWM` element to a new duty cycle.
-
-        Returns
-        -------
-        success : `bool`
-            Whether the command was sent.
-        """
-        return self.switch_controller.set_variable_value(self._find_powerbox_device(), name, value)
-
     def get_weather_readings(self) -> dict[str, tuple[float, datetime]]:
         """Return the powerbox's `WEATHER_PARAMETERS` as sensor readings.
 
@@ -1514,20 +1432,6 @@ class IndiInterface(IndiClient):
             The guide camera device, or `None` if none is found.
         """
         return self.device_discovery.find_guide_camera()
-
-    def _refresh_device_map(self) -> None:
-        """Refresh the internal device map from the client's list."""
-        self.device_discovery.refresh_device_map()
-
-    def _find_device_with_property(self, property_name: str) -> PyIndi.BaseDevice | None:
-        """Search connected devices for one with the given property.
-
-        Returns
-        -------
-        device : `PyIndi.BaseDevice` or `None`
-            The matching device object, or `None` if none is found.
-        """
-        return self.device_discovery.find_device_with_property(property_name)
 
     def coordinate_dms_to_decimal(self, coordinate: str) -> float:
         """Convert a sexagesimal (D:M:S) coordinate to decimal.
@@ -2165,7 +2069,7 @@ class IndiInterface(IndiClient):
         self._tell_external_record()
 
     def _tell_external_record(self) -> None:
-        """Say that another program's sync, polar run or pulse was queued."""
+        """Say that another program's sync or pulse was queued."""
         if self.on_external_record is not None:
             self.on_external_record()
 
@@ -2182,41 +2086,6 @@ class IndiInterface(IndiClient):
             sync_records = list(self._external_syncs)
             self._external_syncs.clear()
         return sync_records
-
-    def drain_polar_alignment(self) -> dict[str, Any] | None:
-        """Drain and return newly detected polar alignment record, if any.
-
-        Returns
-        -------
-        record : `dict` [`str`, `Any`] | `None`
-            Latest polar alignment telemetry record for persistence, or
-            `None` if no new measurement occurred.
-        """
-        with self._polar_alignment_lock:
-            record = self._pending_polar_alignment_record
-            self._pending_polar_alignment_record = None
-        return record
-
-    def get_polar_alignment_status(self) -> dict[str, Any]:
-        """Return the current polar alignment status and metrics.
-
-        Returns
-        -------
-        status : `dict` [`str`, `Any`]
-            Dictionary containing polar error, alt/az offsets, and pole coords.
-        """
-        with self._polar_alignment_lock:
-            data = dict(self._polar_alignment_status)
-        return {
-            "status": data.get("status", "idle"),
-            "totalErrorArcsec": data.get("total_error_arcsec"),
-            "altErrorArcsec": data.get("alt_error_arcsec"),
-            "azErrorArcsec": data.get("az_error_arcsec"),
-            "poleRa": data.get("pole_ra"),
-            "poleDec": data.get("pole_dec"),
-            "paaPoints": data.get("paa_points", []),
-            "timestamp": data.get("timestamp"),
-        }
 
     def _can_handle_callbacks(self) -> bool:
         """Tell whether this interface still takes property updates.
@@ -2433,88 +2302,12 @@ class IndiInterface(IndiClient):
                                         "dec": dec_val,
                                     })
                                 self._tell_external_record()
-                                if abs(dec_val) > 65.0 and ra_deg is not None:
-                                    with self._polar_alignment_lock:
-                                        pts = self._polar_alignment_status.get("paa_points", [])
-                                        if not any(
-                                            abs(p.get("ra", 0) - ra_deg) < 0.01
-                                            and abs(p.get("dec", 0) - dec_val) < 0.01
-                                            for p in pts
-                                        ):
-                                            pts.append({"ra": ra_deg, "dec": dec_val, "time": time.time()})
-                                            self._polar_alignment_status["paa_points"] = pts[-5:]
                             self._sync_mode_active = False
                             self._pre_sync_ra = None
                             self._pre_sync_dec = None
 
                     self._last_mount_ra = ra_val
                     self._last_mount_dec = dec_val
-
-            elif property_name in ("ALIGNPOINT", "POLAR_ALIGNMENT_POINT"):
-                import time
-
-                ra_val = None
-                dec_val = None
-                for elem in number_vector:
-                    ename = elem.getName()
-                    if ename in ("ALIGNPOINT_CELESTIAL_RA", "RA", "CELESTIAL_RA"):
-                        ra_val = elem.getValue()
-                    elif ename in ("ALIGNPOINT_CELESTIAL_DE", "DEC", "DE", "CELESTIAL_DEC"):
-                        dec_val = elem.getValue()
-
-                if ra_val is not None and dec_val is not None:
-                    # In INDI, RA is reported in hours (0..24); convert
-                    # to decimal degrees (0..360).
-                    ra_deg = (ra_val * 15.0) % 360.0
-                    with self._polar_alignment_lock:
-                        pts = self._polar_alignment_status.get("paa_points", [])
-                        if not any(
-                            abs(p.get("ra", 0) - ra_deg) < 0.01 and abs(p.get("dec", 0) - dec_val) < 0.01
-                            for p in pts
-                        ):
-                            pts.append({
-                                "ra": round(ra_deg, 4),
-                                "dec": round(dec_val, 4),
-                                "time": time.time(),
-                            })
-                            self._polar_alignment_status["paa_points"] = pts[-5:]
-
-            elif property_name == "SYNCPOLARALIGN":
-                import math
-                import time
-
-                alt_err = None
-                az_err = None
-                for elem in number_vector:
-                    ename = elem.getName()
-                    if ename in ("SYNCPOLARALIGN_ALT", "ALT", "ALTITUDE"):
-                        alt_err = elem.getValue()
-                    elif ename in ("SYNCPOLARALIGN_AZ", "AZ", "AZIMUTH"):
-                        az_err = elem.getValue()
-
-                if alt_err is not None or az_err is not None:
-                    alt_val = alt_err or 0.0
-                    az_val = az_err or 0.0
-                    total_err = math.hypot(alt_val, az_val)
-                    status = "aligned" if total_err <= 60.0 else "warning"
-                    current_dec = self._last_mount_dec if self._last_mount_dec is not None else 90.0
-                    pole_dec = (
-                        90.0 - (total_err / 3600.0) if current_dec >= 0 else -90.0 + (total_err / 3600.0)
-                    )
-                    pole_record = {
-                        "status": status,
-                        "total_error_arcsec": round(total_err, 2),
-                        "alt_error_arcsec": round(alt_val, 2),
-                        "az_error_arcsec": round(az_val, 2),
-                        "pole_ra": self._last_mount_ra,
-                        "pole_dec": round(pole_dec, 5),
-                        "paa_points": list(self._polar_alignment_status.get("paa_points", [])),
-                        "timestamp": time.time(),
-                    }
-                    with self._polar_alignment_lock:
-                        self._polar_alignment_status = dict(pole_record)
-                        self._pending_polar_alignment_record = dict(pole_record)
-                    self._tell_external_record()
 
             elif property_name == "CCD_EXPOSURE":
                 if len(number_vector) > 0:
@@ -2698,19 +2491,6 @@ class IndiInterface(IndiClient):
             logger.warning("Error setting property %s: %s", property_name, property_error)
             return False
         return True
-
-    def _enforce_default_tracking_off(self, telescope_device: PyIndi.BaseDevice) -> None:
-        """Force tracking OFF.
-
-        Does not call connect_to_telescope to avoid recursion.
-        Best-effort: this runs automatically on first connection, so
-        a failure here must not break the connection/status flow that
-        called it.
-        """
-        try:
-            self.mount_controller.set_tracking(telescope_device, False)
-        except INDI_ERRORS as tracking_error:
-            logger.warning("Error enforcing default tracking: %s", tracking_error)
 
     def unpark(self, asked: int | None = None) -> bool:
         """Unparks the telescope.
@@ -2896,6 +2676,22 @@ class IndiInterface(IndiClient):
         device = self._find_guide_camera_device()
         if not device:
             return None
+        return self._read_gain(device)
+
+    @staticmethod
+    def _read_gain(device: PyIndi.BaseDevice) -> float | None:
+        """Read the gain a camera reports.
+
+        Parameters
+        ----------
+        device : `PyIndi.BaseDevice`
+            The camera.
+
+        Returns
+        -------
+        gain : `float` or `None`
+            `None` when it reports none.
+        """
         for property_name in ("CCD_GAIN", "CCD_CONTROLS"):
             values = device.getNumber(property_name)
             if not values:

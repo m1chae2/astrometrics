@@ -315,8 +315,8 @@ MISMATCH_CHI_SQUARE_RANGE = TunedParameter(
 
 
 # The systematic error of the fit, in Angstroms: the RMS bias of the recovered
-# offset when the true star's own reference is not in the library. Measured by
-# `scripts/calibrate_template_systematic.py` on synthetic spectra: each of the
+# offset when the true star's own reference is not in the library. Measured
+# 2026-12-17 on synthetic spectra: each of the
 # 90 bundled references in turn made into a star with a known shift (-13.3 and
 # +7.7 A), a smooth response and white noise at 1% and 0.3% of the continuum,
 # then fitted with that reference left out. 307 of 360 fits were well measured

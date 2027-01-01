@@ -26,6 +26,7 @@ import sqlite3
 from collections.abc import Sequence
 from typing import Any
 
+from astrometricslib._internal.drivers.calibration_library import CalibrationLibrary
 from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import AstrometricsError
@@ -36,6 +37,10 @@ from astrometricslib.models.quality.quality_summary import (
     SPECTROSCOPY_PIPELINE_VERSION,
 )
 from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.pipelines.photometry.pre_processing.run_calibration import (
+    choose_calibration_batches,
+    describe_calibration_choice,
+)
 from astrometricslib.pipelines.pipeline_base import RERUN_REASON_KEY
 from astrometricslib.pipelines.shared.analysis_configuration import (
     analysis_frames_and_configuration,
@@ -48,6 +53,7 @@ from astrometricslib.pipelines.shared.registration_record import registration_re
 from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
 from astrometricslib.pipelines.shared.stack_sidecar import file_stamp
 from astrometricslib.pipelines.shared.target_center_hint import resolve_spectral_stack_solution
+from astrometricslib.pipelines.shared.target_sessions import derive_target_sessions
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 from astrometricslib.utilities.target_object_category import catalog_major_axis_arcmin, catalog_object_type
 
@@ -586,12 +592,18 @@ class PhotometryCheck(StageCheck):
         )
         measured = [frame for frame in kept or [] if not frame_is_spectral(frame)]
         record = registration_record_path(self.stack_path)
+        batches = choose_calibration_batches(
+            derive_target_sessions(self.target.id, measured),
+            {frame.path: frame for frame in measured},
+            CalibrationLibrary(app_config=self.config),
+        )
         return {
             **self._common_inputs(),
             "astrometry": _astrometry_digest(entry),
             "registration": _digest(file_stamp(record)),
             "frames": _frames_digest(self.target, measured, self.config),
             "camera_profile": _camera_digest(most_common_camera_name(measured), self.config),
+            "calibration": _digest(describe_calibration_choice(batches)),
         }
 
     def _is_up_to_date(self) -> bool:

@@ -33,6 +33,10 @@ interface Props {
   /** Show local horizon and ground shading. */
   showEnvironment: boolean;
   onToggleEnvironment: (value: boolean) => void;
+  /** Show the site's keep-out zones. */
+  showKeepOutZones?: boolean;
+  /** Given only while there is a skyline or zones to draw; without it the menu has no such box. */
+  onToggleKeepOutZones?: (value: boolean) => void;
   /** Show RA/Dec coordinate grid. */
   showGrid: boolean;
   onToggleGrid: (value: boolean) => void;
@@ -47,9 +51,7 @@ interface Props {
   onToggleTelescope: (value: boolean) => void;
   /** Moves the view to the telescope. Given only while the telescope is connected. */
   onFindTelescope?: () => void;
-  /** Show mount tracking mechanical risk heatmap overlay. */
-  showTrackingRisk?: boolean;
-  onToggleTrackingRisk?: (value: boolean) => void;
+  /** Mark where the chosen night pointed the telescope. */
   /** The past nights with alignments or guiding. */
   availableSessions?: import('../../common/types/backendTypes').NightPerformance[];
   /** Currently selected historical session identifier. */
@@ -83,6 +85,8 @@ export const PlanetariumToolbar: React.FC<Props> = ({
   onToggleFOV,
   showEnvironment,
   onToggleEnvironment,
+  showKeepOutZones = false,
+  onToggleKeepOutZones,
   showGrid,
   onToggleGrid,
   showMyStars,
@@ -92,8 +96,6 @@ export const PlanetariumToolbar: React.FC<Props> = ({
   showTelescope,
   onToggleTelescope,
   onFindTelescope,
-  showTrackingRisk = false,
-  onToggleTrackingRisk,
   availableSessions = [],
   selectedSessionId = null,
   onSelectSession,
@@ -133,10 +135,11 @@ export const PlanetariumToolbar: React.FC<Props> = ({
     { label: 'Coordinate Grid', checked: showGrid, onChange: onToggleGrid },
     { label: 'Measured Stars', checked: showMyStars, onChange: onToggleMyStars },
     { label: 'Ground Horizon', checked: showEnvironment, onChange: onToggleEnvironment },
-    ...(onToggleTrackingRisk ? [{ label: 'Tracking Risk Heatmap', checked: showTrackingRisk, onChange: onToggleTrackingRisk }] : []),
+    ...(onToggleKeepOutZones ? [{ label: 'Keep-out Zones', checked: showKeepOutZones, onChange: onToggleKeepOutZones }] : []),
   ];
 
-  // The rig overlays: where the telescope points, the camera's field of view and the stack pictures.
+  // The rig overlays: where the telescope points and pointed, the camera's field of view and the stack
+  // pictures.
   const rigOverlays = [
     { label: 'Telescope', checked: showTelescope, onChange: onToggleTelescope },
     { label: 'FOV Outline', checked: showFOV, onChange: onToggleFOV },

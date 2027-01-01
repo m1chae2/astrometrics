@@ -68,6 +68,7 @@ def test_the_lifespan_starts_the_services_and_stops_them(monkeypatch: pytest.Mon
     with TestClient(main_backend.app):
         assert calls[:2] == ["init", "attach"]
         assert "shutdown" not in calls
+        fake_container.equipment_service.allow_commands.assert_called_once_with()
 
     # The warm-up steps run on worker threads and may finish after shutdown.
     warm_calls = [call for call in calls if call.startswith("warm")]

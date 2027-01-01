@@ -17,7 +17,9 @@ const ANNOUNCED_KEY = 'announcedAlertIds';
 const ANNOUNCED_LIMIT = 20;
 
 /** What an alert of each kind is about; it heads the desktop notification. Other kinds are "observatory". */
-const ALERT_SOURCES: Record<string, string> = { guiding_lost: 'guiding', wrong_filter: 'filter' };
+const ALERT_SOURCES: Record<string, string> = {
+    guiding_lost: 'guiding', wrong_filter: 'filter', guider_warning: 'guiding',
+};
 
 /** Reads the ids this window already announced. */
 function readAnnounced(): string[] {

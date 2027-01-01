@@ -286,6 +286,7 @@
    "session.start_needs_solar_filter": "false",
    "session.state": "\"idle\"",
    "session.step": "null",
+   "session.step_is_held": "false",
    "session.step_label": "null",
    "session.target_id": "null",
    "session.target_name": "null"

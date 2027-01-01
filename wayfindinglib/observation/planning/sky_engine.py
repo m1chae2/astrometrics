@@ -175,26 +175,6 @@ class SkyEngine:
             self, ra_deg, dec_deg, radius_deg, include_catalog, include_stars
         )
 
-    def get_library_star_summaries(
-        self,
-        ra_deg: float,
-        dec_deg: float,
-        radius_deg: float,
-        magnitude_range: tuple[float, float] | None = None,
-    ) -> list[dict[str, Any]]:
-        """Delegate get_library_star_summaries to resolution_operations.
-
-        Returns
-        -------
-        summaries : `list` [`dict`]
-            Quick summaries of the user's own stars inside the region.
-        """
-        from wayfindinglib.observation.planning import resolution_operations
-
-        return resolution_operations.get_library_star_summaries(
-            self, ra_deg, dec_deg, radius_deg, magnitude_range
-        )
-
     def list_catalog_driver_metadata(self) -> list[dict[str, Any]]:
         """Delegate list_catalog_driver_metadata to catalog_operations.
 

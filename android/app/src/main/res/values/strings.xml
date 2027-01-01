@@ -240,11 +240,16 @@
     <string name="spoken_gap">Gap of %1$s</string>
     <!-- For a screen reader: how much full darkness is left after the last target. -->
     <string name="spoken_darkness_left">Darkness left %1$s</string>
-    <!-- How many dark frames of one length, such as "20 × 300 s". -->
-    <string name="dark_row">%1$d \u00d7 %2$s</string>
+    <!-- How many dark frames of one length, such as "20 × 300 s Dark". -->
+    <string name="dark_row">%1$d \u00d7 %2$s Dark</string>
+    <!-- How many flat frames through one filter, such as "30 × L Flat". -->
+    <string name="flat_row">%1$d \u00d7 %2$s Flat</string>
+    <string name="flat_row_without_filter">%1$d \u00d7 Flat</string>
+    <string name="bias_row">%1$d \u00d7 Bias</string>
     <string name="after_targets">After the targets</string>
-    <string name="darks_question">Take the darks now?</string>
+    <string name="darks_question">Take the calibration frames now?</string>
     <string name="cover_first">Cover the telescope first.</string>
+    <string name="light_first">Put the light on the telescope first.</string>
     <!-- For a screen reader, with the time after them. -->
     <string name="spoken_sunset">Sunset %1$s</string>
     <string name="spoken_dark_starts">Fully dark %1$s</string>
@@ -287,6 +292,7 @@
     <string name="next_none">It is the last target.</string>
     <string name="stop_question">Stop?</string>
     <string name="stop_and_park">Stop and park</string>
+    <string name="stop_and_take_darks">Stop and Take Calibration</string>
     <string name="label_last_image">LAST IMAGE</string>
     <string name="last_image_description">Last image of %1$s</string>
     <string name="open_image">Open the whole picture</string>

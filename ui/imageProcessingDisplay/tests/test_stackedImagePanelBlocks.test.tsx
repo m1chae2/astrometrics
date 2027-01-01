@@ -1,10 +1,10 @@
 /**
- * @fileoverview Tests for the Data tab's stack block: the stack in use shows its own total exposure
- * (and plate rows only from its own plate solution), as a Final Stack for an image or a Spectral
- * Stack for a spectrum, followed by the target's suggestion.
+ * @fileoverview Tests for the Data tab's stack block: an image stack and a spectrum use the same block,
+ * which hands the summary the stack's buttons and the exposure of that stack's own header, and shows
+ * the plate rows only from the stack's own plate solution.
  */
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { StackedImagePanel } from '../components/StackedImagePanel';
 import type { ListedStack } from '../../common/types/backendTypes';
@@ -13,9 +13,14 @@ const headerMock = vi.fn();
 vi.mock('../../common/services/targetService', () => ({
     fetchTargetFrameHeader: (...args: unknown[]) => headerMock(...args),
 }));
-vi.mock('../components/SuggestionRow', () => ({ SuggestionRow: () => <div data-testid="suggestion" /> }));
 vi.mock('../components/StackSummaryPanel', () => ({
-    StackSummaryPanel: ({ kind }: { kind: string }) => <div data-testid={`summary-${kind}`} />,
+    StackSummaryPanel: ({ kind, exposureS, actions, children }: {
+        kind: string; exposureS?: number | null; actions?: React.ReactNode; children?: React.ReactNode;
+    }) => (
+        <div data-testid={`summary-${kind}`}>
+            <span>{actions}</span><dl>{children}</dl><span data-testid="exposure">{exposureS}</span>
+        </div>
+    ),
 }));
 vi.mock('../../common/fitsViewer/plateGeometry', () => ({
     headerEntriesToCards: (entries: Array<{ key: string }>) => ({ solved: entries.some(e => e.key === 'CD1_1') }),
@@ -53,45 +58,46 @@ const renderPanel = (useSpectrum: boolean) => {
 describe('StackedImagePanel blocks', () => {
     beforeEach(() => { headerMock.mockReset(); });
 
-    it('shows the image block, with its summary, for an image stack', async () => {
+    /** The labels of the block's rows, in order. */
+    const labels = () => Array.from(document.querySelectorAll('dt')).map((term) => term.textContent);
+
+    it('shows one block for an image stack, with its labels in order and its exposure', async () => {
         answerHeaders({ [FINAL]: entries(3600, true) });
         renderPanel(false);
-        expect(await screen.findByTestId('final-exposure')).toHaveTextContent('1.0h');
-        expect(await screen.findByTestId('final-plate-scale')).toBeInTheDocument();
-        expect(screen.queryByTestId('spectral-exposure')).toBeNull();
-        expect(screen.queryByText('Spectral Stack:')).toBeNull();
+        await waitFor(() => expect(screen.getByTestId('exposure')).toHaveTextContent('3600'));
+        expect(labels()).toEqual(['Plate scale', 'Rotation']);
+        expect(screen.queryByText('M31_final.fits')).toBeNull();
+        expect(screen.getByRole('button', { name: 'View' })).toBeInTheDocument();
         expect(screen.getByTestId('summary-imaging')).toBeInTheDocument();
         expect(screen.queryByTestId('summary-spectral')).toBeNull();
     });
 
-    it('shows no image values for a spectrum stack', async () => {
+    it('uses the same block for a spectrum, with no plate rows without a plate solution', async () => {
         answerHeaders({ [SPECTRAL]: entries(1200, false) });
         renderPanel(true);
-        expect(await screen.findByTestId('spectral-exposure')).toHaveTextContent('20m');
-        expect(screen.queryByTestId('final-exposure')).toBeNull();
-        expect(screen.queryByTestId('final-plate-scale')).toBeNull();
+        await waitFor(() => expect(screen.getByTestId('exposure')).toHaveTextContent('1200'));
+        expect(labels()).toEqual([]);
+        expect(screen.getByRole('button', { name: 'View' })).toBeInTheDocument();
         expect(screen.queryByTestId('summary-imaging')).toBeNull();
         expect(screen.getByTestId('summary-spectral')).toBeInTheDocument();
     });
 
-    it('keeps each value under its own stack and ends with the suggestion', async () => {
-        answerHeaders({ [FINAL]: entries(7200, true), [SPECTRAL]: entries(600, false) });
-        const { container } = renderPanel(false);
-        await waitFor(() => expect(screen.getByTestId('final-exposure')).toHaveTextContent('2.0h'));
-        expect(screen.getByTestId('final-plate-scale')).toBeInTheDocument();
-        expect(screen.getByTestId('final-plate-rotation')).toBeInTheDocument();
-        expect(screen.queryByTestId('spectral-exposure')).toBeNull();
-        const order = Array.from(container.querySelectorAll('[data-testid], .stacked-image-panel__row'))
-            .map(node => node.getAttribute('data-testid') ?? within(node as HTMLElement).getByText(/Stack:/).textContent);
-        expect(order.indexOf('final-exposure')).toBeLessThan(order.indexOf('summary-imaging'));
-        expect(order.indexOf('summary-imaging')).toBeLessThan(order.indexOf('suggestion'));
+    it('opens the header and the viewer from its buttons', async () => {
+        answerHeaders({ [FINAL]: entries(60, false) });
+        const onView = vi.fn();
+        const onShowHeader = vi.fn();
+        render(<StackedImagePanel stack={stackOf(FINAL, false)} targetId="M 31" onView={onView}
+            onShowHeader={onShowHeader} selectedFile={FINAL} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Header Info' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Viewing' }));
+        expect(onShowHeader).toHaveBeenCalledWith(FINAL);
+        expect(onView).toHaveBeenCalledWith(FINAL);
     });
 
-    it('shows plate rows for a solved spectrum stack and omits lines for a missing header', async () => {
+    it('shows plate rows for a solved spectrum stack', async () => {
         answerHeaders({ [SPECTRAL]: entries(300, true) });
         renderPanel(true);
-        expect(await screen.findByTestId('spectral-plate-scale')).toBeInTheDocument();
-        expect(screen.queryByTestId('final-exposure')).toBeNull();
-        expect(screen.queryByTestId('final-plate-scale')).toBeNull();
+        expect(await screen.findByTestId('stack-plate-scale')).toHaveTextContent('1.50 "/px');
+        expect(screen.getByTestId('stack-plate-rotation')).toHaveTextContent('12.0 deg');
     });
 });

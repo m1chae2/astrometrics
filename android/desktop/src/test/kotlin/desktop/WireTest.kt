@@ -5,7 +5,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
-import org.astrometrics.remote.desktop.wire.JobSummary
+import org.astrometrics.remote.desktop.wire.AppJob
 import org.astrometrics.remote.desktop.wire.Observation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -20,7 +20,7 @@ class WireTest {
     @Test
     fun missingField() {
         val text = without(json(job("stacking", "running")), "status")
-        assertThrows(SerializationException::class.java) { wireJson.decodeFromString<JobSummary>(text).status }
+        assertThrows(SerializationException::class.java) { wireJson.decodeFromString<AppJob>(text).status }
     }
 
     /** "remaining" may be empty, and then nothing is left. Without it at all, an observation is not taken for done. */
@@ -36,6 +36,6 @@ class WireTest {
     @Test
     fun unknownField() {
         val later = """{"status":"new word","new_field":{"of":"a later desktop"}}"""
-        assertEquals("new word", wireJson.decodeFromString<JobSummary>(changed(json(job("stacking", "running")), later)).status)
+        assertEquals("new word", wireJson.decodeFromString<AppJob>(changed(json(job("stacking", "running")), later)).status)
     }
 }

@@ -360,7 +360,12 @@ class RowWritingAccess:
         self.rows_written: dict[str, dict[str, Any]] = {}
 
     def write_light_curve_rows(
-        self, star_id: str, columns: dict[str, Any], *, light_curve_meta: dict[str, Any] | None = None
+        self,
+        star_id: str,
+        columns: dict[str, Any],
+        *,
+        light_curve_meta: dict[str, Any] | None = None,
+        replaced_frames: list[tuple[str, str]] | None = None,
     ) -> int:
         """Keep the columns of one star.
 
@@ -372,11 +377,34 @@ class RowWritingAccess:
             The columns written (see `light_curve_columns`).
         light_curve_meta : `dict`, optional
             The table meta.
+        replaced_frames : `list` [`tuple`], optional
+            The frames whose earlier rows go.
 
         Returns
         -------
         count : `int`
             The number of rows.
         """
-        self.rows_written[star_id] = {"columns": columns, "meta": light_curve_meta}
+        self.rows_written[star_id] = {
+            "columns": columns,
+            "meta": light_curve_meta,
+            "replaced_frames": replaced_frames,
+        }
         return len(columns["flux"])
+
+    def count_light_curve_stars_of_older_runs(
+        self, target_id: str, pipeline_version: str, job_id: str
+    ) -> int:
+        """Say that no older points remain.
+
+        Parameters
+        ----------
+        target_id, pipeline_version, job_id : `str`
+            Unused.
+
+        Returns
+        -------
+        count : `int`
+            Always 0.
+        """
+        return 0

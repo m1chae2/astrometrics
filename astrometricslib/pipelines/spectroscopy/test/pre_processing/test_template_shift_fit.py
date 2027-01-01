@@ -37,7 +37,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point
     measure_wavelength_zero_point,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import blurred_reference_spectrum
-from astrometricslib.scripts.calibrate_template_systematic import rms_bias_angstrom, run_sweep
 
 # The blur of the synthetic spectra and of the references, in Angstroms.
 BLUR_ANGSTROM = 45.0
@@ -132,19 +131,6 @@ def test_a_known_additive_shift_is_recovered_within_its_error(source_type: str, 
     assert fit.template_name != source_type
     assert fit.offset_angstrom == pytest.approx(shift, abs=max(3.0 * fit.offset_error_angstrom, 2.0))
     assert fit.offset_error_angstrom < 0.5 * SAMPLE_SPACING_ANGSTROM
-
-
-def test_a_few_templates_left_out_are_recovered_within_the_measured_systematic() -> None:
-    """The leave-one-template-out sweep, on a few references, stays near 1.7 A.
-
-    The full sweep (all 90 references) is
-    `scripts/calibrate_template_systematic.py`; this checks three of them.
-    """
-    results = run_sweep(("A2V", "G2V", "K2V"))
-    rms = rms_bias_angstrom(results)
-
-    assert rms is not None
-    assert rms < 3.0 * TEMPLATE_SYSTEMATIC_ERROR_ANGSTROM.default
 
 
 def test_the_systematic_error_is_part_of_the_combined_error() -> None:

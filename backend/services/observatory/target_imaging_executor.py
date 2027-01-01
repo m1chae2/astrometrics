@@ -17,10 +17,12 @@ is read and changed through the plan service.
 """
 
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 from astrometricslib.arguments import observing_night_id
@@ -28,7 +30,9 @@ from astrometricslib.exceptions import AstrometricsError, ConflictError, Permiss
 from astrometricslib.jobs import report_started_jobs
 from backend.services.error_logging import log_failure
 from backend.services.observatory.plan_service import PlanService
+from backend.services.observatory.plan_views import line_key, stretch_end
 from backend.services.observatory.session_rules import (
+    CALIBRATION_NAME,
     CHECKING_MESSAGE,
     GOING_PHASES,
     LOCKED_MESSAGE,
@@ -42,10 +46,14 @@ from backend.services.observatory.session_rules import (
     session_phase,
     step_label,
     wait_label,
+    waits_for_guiding,
 )
 from wayfindinglib import Wayfinder
 
 logger = logging.getLogger(__name__)
+
+_SEND_WAIT_SECONDS = 60.0
+"""How long Next target waits for a change that is still being sent."""
 
 START_WAIT_SECONDS = 10.0
 """The longest wait for a run to start or to be refused before the app gets
@@ -65,6 +73,37 @@ _RUN_CAPABILITIES = ("MOUNT_CONTROL", "CAPTURE_ORCHESTRATION")
 _SKIPPED = "Skipped"
 """The library's word for a target you skipped, which no later run takes."""
 
+_COUNTDOWN = re.compile(r"exposing\D*([\d.]+)", re.IGNORECASE)
+"""The time left of the picture under way, in the camera's status."""
+
+
+def _exposure_left_s(camera_status: Any) -> float | None:
+    """Read the seconds left of the picture under way.
+
+    Parameters
+    ----------
+    camera_status : `str` or `None`
+        What the camera does, such as ``"Exposing (49s)"``.
+
+    Returns
+    -------
+    seconds : `float` or `None`
+        `None` when no countdown is given.
+    """
+    found = _COUNTDOWN.search(str(camera_status or ""))
+    return None if found is None else float(found.group(1))
+
+
+def _darks_left(schedule: Any) -> bool:
+    """Say whether tonight's schedule has dark frames still to take.
+
+    Returns
+    -------
+    has_darks_left : `bool`
+        `False` without a schedule.
+    """
+    return any(row.count > row.frames_taken for row in getattr(schedule, "night_darks", None) or [])
+
 
 def _frames_left(observation: Any) -> bool:
     """Say whether an observation still has pictures to take.
@@ -83,9 +122,13 @@ def _frames_left(observation: Any) -> bool:
         return False
     if observation.status != "complete":
         return bool(observation.plan.exposures)
-    # Complete means the pictures of the sky: darks may still be to take.
+    # Complete means no more pictures of the sky, taken or given up by you:
+    # only darks may still be to take.
     rows = getattr(getattr(observation, "remaining", None), "exposures", None) or ()
-    return any(row.frames_taken < row.frames_planned for row in rows)
+    return any(
+        row.frames_taken < row.frames_planned and getattr(planned, "frame_type", None) != "LIGHT"
+        for planned, row in zip(observation.plan.exposures, rows, strict=False)
+    )
 
 
 def _is_left_out(observation: Any) -> bool:
@@ -178,7 +221,7 @@ def _has_work_in_time(observations: list[Any], schedule: Any) -> bool:
         `True` with darks left, or with an observation that has frames left and
         whose first picture is expected before the dark ends.
     """
-    if any(row.count > row.frames_taken for row in getattr(schedule, "night_darks", None) or []):
+    if _darks_left(schedule):
         return True
     # By day a start takes everything now, whatever the dark.
     end = None if _is_day(schedule) else getattr(schedule, "dark_ends_utc", None)
@@ -321,7 +364,7 @@ def _step_of(status: dict[str, Any]) -> SessionStep:
         ``moving``, ``aligning``, ``imaging`` or ``waiting``. The status says
         nothing about focusing or the start of guiding.
     """
-    if status.get("tracking_status") == "Slewing":
+    if status.get("tracking_status") in ("Slewing", "Parking"):
         return "moving"
     if status.get("alignment_active"):
         return "aligning"
@@ -377,6 +420,8 @@ class _LibraryRun:
         """Set from the press of Start until the run call is under way."""
         self.failed = False
         """Whether the latest start was refused, or broke off."""
+        self.refused = False
+        """Whether the latest start took nothing, so no session began."""
         # Whether the telescope has reported nothing of the latest start yet.
         self._is_own_run = False
         # Set from a start until the telescope has taken its first job. Until
@@ -397,8 +442,8 @@ class _LibraryRun:
 
     @property
     def dark_folder_wanted(self) -> bool:
-        """Whether the session takes or waits for its darks."""
-        return self._reported.target_name == "Darks"
+        """Whether the session takes or waits for its calibration frames."""
+        return self._reported.target_name == CALIBRATION_NAME
 
     @property
     def can_skip(self) -> bool:
@@ -523,13 +568,17 @@ class _LibraryRun:
         if state == "paused" or (state in GOING_PHASES and step in _SETUP_STEPS):
             return True
         if self.is_call_running():
-            return False
+            # The call may watch the night it sent for a while longer. A night
+            # that waits on a target is that one, so Next target is offered.
+            return state in GOING_PHASES and step == "waiting" and target_id is not None
         # "Taking pictures" with none taken and no move before it is what the
         # camera still showed of the last run.
         is_on_target = target_id is not None and (step == "waiting" or frames_taken > 0)
         return state not in GOING_PHASES or is_on_target
 
-    def read(self, observations: list[Any], telescope: dict[str, Any]) -> SessionState:
+    def read(
+        self, observations: list[Any], telescope: dict[str, Any], *, has_darks_left: bool = False
+    ) -> SessionState:
         """Give the session, without the buttons and the lock.
 
         Parameters
@@ -538,6 +587,8 @@ class _LibraryRun:
             Tonight's observations, as last read.
         telescope : `dict`
             The last polled telescope status, or an empty dictionary.
+        has_darks_left : `bool`, optional
+            Whether dark frames of tonight are still to take.
 
         Returns
         -------
@@ -549,13 +600,13 @@ class _LibraryRun:
         state = self._reported
         if self.is_taking and self.is_going() and not self.stop_requested:
             # One steady answer: the telescope waits for its first target.
-            starting = self._derive(observations, telescope, False)
+            starting = self._derive(observations, telescope, False, has_darks_left)
             return starting.model_copy(update={"state": "running", "step": "waiting"})
         # From the press of Start until the call returns, the night is being
         # started: what was last read of the telescope is of the night before.
         is_starting = self.is_call_running() and state.state in ("idle", "done", "offline")
         if is_starting or (self._is_own_run and state.state in ("idle", "done")):
-            return self._derive(observations, telescope, is_offline and not is_starting)
+            return self._derive(observations, telescope, is_offline and not is_starting, has_darks_left)
         if not self.is_going():
             self.stop_requested = False
         if self.stop_requested and state.state in GOING_PHASES:
@@ -567,7 +618,9 @@ class _LibraryRun:
             return state.model_copy(update={"state": "offline"})
         return state
 
-    def _derive(self, observations: list[Any], telescope: dict[str, Any], is_offline: bool) -> SessionState:
+    def _derive(
+        self, observations: list[Any], telescope: dict[str, Any], is_offline: bool, has_darks_left: bool
+    ) -> SessionState:
         """Work out the session while the telescope reports nothing of it.
 
         Parameters
@@ -578,6 +631,8 @@ class _LibraryRun:
             The last polled telescope status.
         is_offline : `bool`
             Whether the telescope cannot be reached.
+        has_darks_left : `bool`
+            Whether dark frames of tonight are still to take.
 
         Returns
         -------
@@ -592,17 +647,18 @@ class _LibraryRun:
             is_going=is_going,
             pause_requested=self.is_pausing,
             stop_requested=self.stop_requested,
-            has_work=bool(unfinished),
+            has_work=bool(unfinished) or has_darks_left,
             is_complete=bool(observations) and all(item.status == "complete" for item in observations),
             is_offline=is_offline,
         )
         # With no pictures of the sky left, a start takes the darks, and the
         # telescope's night names them before any target of the schedule.
         takeable = [item for item in unfinished if not _is_left_out(item)]
-        if is_going and takeable and all(_is_darks_only(item) for item in takeable):
+        only_darks = all(_is_darks_only(item) for item in takeable) and (takeable or has_darks_left)
+        if is_going and only_darks:
             return SessionState(
                 state=phase,
-                target_name="Darks",
+                target_name=CALIBRATION_NAME,
                 step="waiting" if phase in ("running", "pausing") else None,
                 message=self.ended_reason or None,
             )
@@ -642,6 +698,31 @@ class _LibraryRun:
         }
         return all(states.get(name) == "AUTHORITATIVE" for name in _RUN_CAPABILITIES)
 
+    def send_change(self, schedule: Any) -> None:
+        """Send the changed plan to the night the telescope runs.
+
+        Parameters
+        ----------
+        schedule : `ObservationSchedule`
+            Tonight's schedule.
+        """
+        self._wayfinder.observatory.start(schedule)
+
+    def take_darks(self, schedule: Any) -> None:
+        """End the night and hold its calibration, on a background thread.
+
+        Parameters
+        ----------
+        schedule : `ObservationSchedule`
+            Tonight's schedule.
+
+        Notes
+        -----
+        Raises the library's own refusal. A later failure is told as for a
+        run that broke off.
+        """
+        self._run_in_thread(partial(self._wayfinder.observatory.take_darks, schedule))
+
     def start(self, schedule: Any, **leaves: bool) -> None:
         """Send a schedule to be run, on a background thread.
 
@@ -663,6 +744,22 @@ class _LibraryRun:
         """
         if self._reported_going and not self.is_pause_planned:
             raise ConflictError("A session is already running.")
+        self._run_in_thread(partial(self._wayfinder.observatory.start, schedule, **leaves))
+
+    def _run_in_thread(self, call: Callable[[], Any]) -> None:
+        """Make one long library call on a background thread.
+
+        It returns once the call has its job, or after `START_WAIT_SECONDS`.
+
+        Parameters
+        ----------
+        call : callable
+            The library call, which gives a run result.
+
+        Notes
+        -----
+        Raises what the call raises before it has a job.
+        """
         answered = threading.Event()
         refusals: list[Exception] = []
 
@@ -670,8 +767,14 @@ class _LibraryRun:
             """Run the schedule; the top of a background thread."""
             try:
                 with report_started_jobs(lambda job: answered.set()):
-                    result = self._wayfinder.observatory.start(schedule, **leaves)
+                    result = call()
                 logger.info("The run call ended: %s %s", result.outcome, result.reason)
+                # Nothing was sent to the telescope, and nothing was raised:
+                # the screen says why, as for a refused start. A Stop of your
+                # own needs no words.
+                if result.outcome == "skipped" and not self.stop_requested:
+                    self.ended_reason = result.reason
+                    self.failed = True
             except Exception as error:  # ruff: ignore[blind-except] the top of a thread: never lose it
                 if answered.is_set():
                     log_failure(logger, error, "The imaging run broke off")
@@ -683,6 +786,7 @@ class _LibraryRun:
                 # A night the telescope took goes on: read that before the call
                 # counts as over, so that no look sees it idle in between.
                 self.refresh()
+                self.refused = self.failed and not (self._reported_going or self._reported_paused)
                 self._has_ended = True
                 answered.set()
                 self._on_ended()
@@ -691,6 +795,7 @@ class _LibraryRun:
         self.is_pausing = False
         self.stop_requested = False
         self.ended_reason = ""
+        self.refused = False
         self._is_own_run = True
         # Going on with a night is not taking its first job.
         self._is_taking = not (self._reported_going or self._reported_paused)
@@ -777,13 +882,27 @@ class TargetImagingExecutor:
         self._telescope_service = telescope_service
         self._astrometrics_service = astrometrics_service
         self._lock = threading.Lock()
+        # A change of tonight goes to the telescope on its own thread, one at
+        # a time; a change made meanwhile is sent after it.
+        self._send_lock = threading.Lock()
+        self._send_wanted = False
+        self._send_thread: threading.Thread | None = None
         self._schedule: Any = None
         # When the schedule was last read: monotonic clock and time of day.
         self._schedule_read: tuple[float, datetime] = (0.0, datetime.now(UTC))
         self._is_parking = False
+        # When the counts of that schedule were read from the telescope, and
+        # the end of the night as last worked out from a picture's countdown.
+        self._counts_read_at = datetime.now(UTC)
+        self._night_end: datetime | None = None
+        self._exposure_length_s = 0.0
+        self._plan_service.night_end_live = self._end_under_way
+        self._plan_service.tonight_changed = self.send_change
         self._plan_service.step_label = lambda: self._step_label
         # The darks seen taken, by exposure, and the night they are of.
-        self._darks_seen: tuple[str, dict[float, int]] = ("", {})
+        self._darks_seen: tuple[str, dict[tuple[str, str, float | None], int]] = ("", {})
+        # The folder of the calibration frames taken last.
+        self._calibration_folder = "Dark"
         self._plan_service.darks_live = self._darks_taken_tonight
         # `None` until it was read while the telescope could be reached.
         self._can_command: bool | None = None
@@ -827,6 +946,18 @@ class TargetImagingExecutor:
         """
         return self.is_locked() or (not self._is_session_read and self._is_telescope_connected())
 
+    def is_night_unsettled(self) -> bool:
+        """Say whether a new night must wait before it is taken up.
+
+        Returns
+        -------
+        is_unsettled : `bool`
+            `True` while a session runs or is paused, and until the
+            telescope's night was read once: only then can the library tell
+            that no darks of an earlier night are still being taken.
+        """
+        return self.is_session_going() or not self._is_session_read
+
     def _run_ended(self) -> None:
         """Tell every app at once that the library's run call is over."""
         self.note_plan_changed()
@@ -848,11 +979,9 @@ class TargetImagingExecutor:
             While a session runs or is paused, for any command of the
             telescope or the camera except a park or a stop. Also before the
             session was read once, while the telescope can be reached. Also
-            for a change of tonight's plan while a session runs or is paused.
+            for arranging tonight while a session runs or is paused.
         """
-        observations = self._schedule.observations if self._schedule is not None else []
-        tonight_ids = {str(getattr(item, "id", "")) for item in observations}
-        if self.is_locked() and is_plan_change(method, params, tonight_ids):
+        if self.is_locked() and is_plan_change(method):
             raise ConflictError(PLAN_LOCKED_MESSAGE, details={"session_locked": True})
         if method == "library:call" and params.get("library") == "wayfinder":
             command = _SESSION_PATHS.get(str(params.get("path")))
@@ -908,6 +1037,7 @@ class TargetImagingExecutor:
 
     def _read(self) -> None:
         """Read the session, and the schedule and command when they are old."""
+        looked_at = datetime.now(UTC)
         try:
             self._library.refresh()
         finally:
@@ -924,8 +1054,11 @@ class TargetImagingExecutor:
         self._read_at = read_at
         self._has_read = True
         try:
+            # The schedule counts the darks that this look has seen taken.
+            self._note_darks(self._library.reported)
             self._schedule = self._session_schedule()
             self._schedule_read = (read_at, datetime.now(UTC))
+            self._counts_read_at = looked_at
             announce = getattr(self._plan_service, "announce_moved_times", None)
             if announce is not None and not self._library.holds():
                 announce(self._schedule)
@@ -948,16 +1081,20 @@ class TargetImagingExecutor:
         if self._telescope_service is not None:
             telescope = self._telescope_service.get_last_status()
         observations = list(self._schedule.observations) if self._schedule is not None else []
-        state = self._library.read(observations, telescope or {})
+        state = self._library.read(observations, telescope or {}, has_darks_left=_darks_left(self._schedule))
         if state.state != self._phase:
             self._phase = state.state
-            self._since = datetime.now(UTC).isoformat()
+            # Written as the library writes it.
+            self._since = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         is_going = self._library.is_going()
         # Out of reach, a paused session is still taken to be paused.
         if state.state != "offline":
             self._is_paused = state.state == "paused"
         message = self._message or self._library.ended_reason or state.message
         label = step_label(state.step, (telescope or {}).get("guiding_state"), is_parking=self._is_parking)
+        is_held = not self._is_parking and waits_for_guiding(state.step, telescope or {})
+        if is_held:
+            label = "Waiting for guiding"
         if label is not None and state.step == "waiting":
             label = wait_label(label, observations, state.target_id)
         self._step_label = label
@@ -967,6 +1104,7 @@ class TargetImagingExecutor:
                 "message": message or None,
                 "since": state.since or self._since,
                 "step_label": label,
+                "step_is_held": is_held,
                 "can": session_actions(
                     state.state,
                     is_going=is_going,
@@ -975,8 +1113,10 @@ class TargetImagingExecutor:
                     # While the telescope parks there is no target to leave.
                     can_skip=self._library.can_skip and not self._is_parking_at(state),
                     can_pause=self._library.can_pause and not self._is_parking_at(state),
+                    has_darks=_darks_left(self._schedule) and state.target_name != CALIBRATION_NAME,
                 ),
                 "failed": self._library.failed,
+                "refused": self._library.refused,
                 **_start_leaves(
                     observations,
                     self._schedule,
@@ -987,7 +1127,7 @@ class TargetImagingExecutor:
                     self._confirmed if state.state == "paused" else frozenset(),
                 ),
                 "controls_locked": self.is_locked(),
-                **self._night_totals(state, observations),
+                **self._time_left(state, telescope or {}, self._night_totals(state, observations)),
                 "aligned_targets": _aligned_targets(state, observations),
             }
         )
@@ -1021,7 +1161,8 @@ class TargetImagingExecutor:
             The ``night_*`` fields of `SessionState`.
         """
         is_going = state.state in GOING_PHASES
-        if not observations:
+        darks = getattr(getattr(self, "_schedule", None), "night_darks", None) or []
+        if not observations and not darks:
             return {}
         _read_s, read_at = self._schedule_read
         unfinished = [item for item in observations if _frames_left(item) and not _is_left_out(item)]
@@ -1039,55 +1180,154 @@ class TargetImagingExecutor:
             ),
             0.0,
         )
-        darks = getattr(getattr(self, "_schedule", None), "night_darks", None) or []
         # The library lays the night out; its end is the one the cards show,
         # so that setups and waits count. The spare darkness after it is no
         # work. Where nothing is laid out, the exposures left are all there is.
+        # While the night goes on, what is over says nothing of the darks that
+        # follow it. Once it has ended, nothing is left of it.
+        is_over = state.state in ("done", "idle")
         ends = [
             event.end_utc
             for event in getattr(getattr(self, "_schedule", None), "night_events", None) or []
-            if event.kind != "dark" and event.end_utc is not None
+            if event.kind != "dark"
+            and event.end_utc is not None
+            and (is_over or getattr(event, "state", "next") != "done")
         ]
         if ends and (lights or darks) and state.step != "parking":
             left_s = max((max(ends) - read_at).total_seconds(), 0.0)
         else:
             left_s = sum(item.light_left_s for item in lights)
-            left_s += sum(row.exposure_s * max(row.count - row.frames_taken, 0) for row in darks)
+            left_s += sum((row.exposure_s or 0.0) * max(row.count - row.frames_taken, 0) for row in darks)
         ends_at = None
         if is_going and left_s > 0:
             ends_at = (read_at + timedelta(seconds=left_s)).isoformat(timespec="seconds")
+        # Equal darks of several rows are taken once, so they are added once.
+        planned_s = sum(getattr(item.plan, "exposure_s", 0.0) for item in observations)
+        if darks:
+            planned_s -= sum(
+                (getattr(row, "exposure_s", 0.0) or 0.0) * getattr(row, "count", 0)
+                for item in observations
+                for row in item.plan.exposures
+                if getattr(row, "frame_type", None) not in (None, "LIGHT")
+            )
+            planned_s += sum((row.exposure_s or 0.0) * row.count for row in darks)
         return {
-            "night_exposure_s": sum(getattr(item.plan, "exposure_s", 0.0) for item in observations),
+            "night_exposure_s": planned_s,
             "night_left_s": left_s,
             "night_setup_s": setup_s,
             "night_ends_at": ends_at,
         }
 
-    def _note_darks(self, state: Any) -> None:
-        """Keep how many darks the session has seen taken.
+    def _time_left(
+        self, state: SessionState, telescope: dict[str, Any], totals: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Take off the part of the picture under way that is already over.
 
-        A dark is on the telescope computer for a while before it is here to
-        be counted. Darks that stopped to wait for you were set aside.
+        A picture counts as not taken until it is saved, so the totals hold the
+        whole of the one under way, and the end would move later as it runs.
+        The camera's countdown says how much of it is over. The end is worked
+        out only from counts that were read after this picture began, and is
+        kept while the picture is saved.
+
+        Parameters
+        ----------
+        state : `SessionState`
+            The session.
+        telescope : `dict`
+            The last polled telescope status.
+        totals : `dict`
+            As `_night_totals`.
+
+        Returns
+        -------
+        totals : `dict`
+            The same, with the end and the time left corrected.
         """
-        if state.target_name != "Darks":
+        events = getattr(self._schedule, "night_events", None) or []
+        ends_at = totals.get("night_ends_at")
+        is_taking = state.state in GOING_PHASES and state.step in ("imaging", "dithering")
+        if ends_at is None or not is_taking:
+            self._night_end = None
+            return totals
+        # A target that waits for its set time ends then, however far this
+        # one is: only what comes before the wait ends sooner.
+        is_held = any(event.kind == "gap" and event.state == "next" for event in events)
+        counted = stretch_end(events) if is_held else datetime.fromisoformat(ends_at)
+        read_at = self._schedule_read[1]
+        now = datetime.now(UTC)
+        left_s = _exposure_left_s(telescope.get("camera_status"))
+        length_s = None if state.exposure is None else state.exposure.exposure_s
+        if counted is not None and left_s is not None and length_s and left_s <= length_s + 1:
+            began = now - timedelta(seconds=max(length_s - left_s, 0.0))
+            if began <= self._counts_read_at:
+                self._night_end = counted - (read_at - began)
+                self._exposure_length_s = length_s
+            else:
+                # A picture was saved since the counts were read: read again.
+                self._read_at = None
+        if is_held or self._night_end is None or self._night_end < now:
+            return totals
+        return {
+            **totals,
+            "night_left_s": max((self._night_end - read_at).total_seconds(), 0.0),
+            "night_ends_at": self._night_end.isoformat(timespec="seconds"),
+        }
+
+    def _end_under_way(self) -> tuple[datetime, float] | None:
+        """Give when what is under way ends, for the times on the cards.
+
+        Returns
+        -------
+        end, exposure_s : `tuple` [`datetime`, `float`] or `None`
+            As `_time_left` worked it out, with the length of the picture
+            under way in seconds. `None` without one.
+        """
+        end = self._night_end
+        if end is None or end < datetime.now(UTC):
+            return None
+        return end, self._exposure_length_s
+
+    def _note_darks(self, state: Any) -> None:
+        """Keep how many calibration frames the session has seen taken.
+
+        A frame is on the telescope computer for a while before it is here to
+        be counted. Darks and biases that stopped to wait for you were set
+        aside; a flat that was saved fitted.
+        """
+        if state.target_name != CALIBRATION_NAME:
             return
         night = observing_night_id(time.time())
+        seen = self._darks_seen[1] if self._darks_seen[0] == night else {}
         if state.state == "paused":
-            self._darks_seen = (night, {})
+            self._darks_seen = (night, {key: count for key, count in seen.items() if key[0] == "FLAT"})
             return
         exposure = state.exposure
         if exposure is None or exposure.exposure_s is None:
             return
-        seen = self._darks_seen[1] if self._darks_seen[0] == night else {}
-        self._darks_seen = (night, {**seen, exposure.exposure_s: exposure.frames_taken})
+        # The session names the frame being taken: "Dark", "Bias" or "Flat L".
+        kind, _, filter_name = exposure.filter.partition(" ")
+        key = (
+            kind.upper(),
+            filter_name if kind == "Flat" else "",
+            exposure.exposure_s if kind == "Dark" else None,
+        )
+        taken = exposure.frames_taken
+        schedule = getattr(self, "_schedule", None)
+        rows = [row for row in getattr(schedule, "night_darks", None) or [] if line_key(row) == key]
+        # Ekos counts its own job alone, which was sent with the frames then
+        # missing: after a second start, the earlier frames count too.
+        planned = getattr(exposure, "frames_planned", None)
+        if len(rows) == 1 and planned is not None and rows[0].count >= planned:
+            taken = rows[0].count - (planned - taken)
+        self._darks_seen = (night, {**seen, key: taken})
 
-    def _darks_taken_tonight(self) -> dict[float, int]:
-        """Give the darks seen taken tonight, by exposure.
+    def _darks_taken_tonight(self) -> dict[tuple[str, str, float | None], int]:
+        """Give the calibration frames seen taken tonight, by line.
 
         Returns
         -------
-        taken : `dict` [`float`, `int`]
-            Empty on another night.
+        taken : `dict` [`tuple`, `int`]
+            By `line_key`. Empty on another night.
         """
         night, seen = self._darks_seen
         return seen if night == observing_night_id(time.time()) else {}
@@ -1117,15 +1357,73 @@ class TargetImagingExecutor:
         """
         return _picture_step(self._publish().get("step")) if self._has_read else None
 
+    def night_phase(self) -> str | None:
+        """Say where the session stands, for the watch on the equipment.
+
+        Returns
+        -------
+        phase : `str` or `None`
+            ``"running"``, ``"paused"``, ``"closing"`` while the session ends
+            or the telescope parks, or ``"offline"`` while a session that holds
+            the telescope cannot be read. `None` without a session or before
+            the first read. It never waits for the telescope.
+        """
+        if not self._has_read:
+            return None
+        state = self._publish()
+        if self._is_parking or state.get("step") == "parking" or state.get("state") == "stopping":
+            return "closing"
+        if state.get("state") in ("running", "pausing"):
+            return "running"
+        if state.get("state") == "paused":
+            return "paused"
+        return "offline" if state.get("state") == "offline" and self.is_locked() else None
+
+    def waits_for_time(self) -> bool:
+        """Say whether the session waits for a set time now. Reads no device.
+
+        Returns
+        -------
+        waits : `bool`
+            `True` while the night's layout, as last read, holds a gap that is
+            under way.
+        """
+        events = getattr(self._schedule, "night_events", None) or []
+        return any(event.kind == "gap" and event.state == "running" for event in events)
+
+    def reads_unasked_park(self) -> bool:
+        """Say whether the session reads "parking" with no end under way.
+
+        The step reads so once every target has ended, also the ones that were
+        given up, while the night may only wait. A real end shows as
+        ``stopping``, or is a park of this app.
+
+        Returns
+        -------
+        is_unasked : `bool`
+            `True` for such a reading. It never waits for the telescope.
+        """
+        if not self._has_read or self._is_parking:
+            return False
+        state = self._publish()
+        return state.get("step") == "parking" and state.get("state") in ("running", "pausing")
+
     def dark_folder(self) -> str | None:
-        """Give the folder the session's darks come from. Reads no device.
+        """Give the folder of the calibration frames. Reads no device.
 
         Returns
         -------
         folder : `str` or `None`
-            ``"Dark"`` while the session takes or waits for its darks.
+            ``"Flat"``, ``"Dark"`` or ``"Bias"`` while the session takes or
+            waits for its calibration frames: that of the frames taken last.
         """
-        return "Dark" if self._library.reported.target_name == "Darks" else None
+        report = self._library.reported
+        if report.target_name != CALIBRATION_NAME:
+            return None
+        if report.exposure is not None:
+            kind = report.exposure.filter.partition(" ")[0]
+            self._calibration_folder = kind if kind in ("Flat", "Bias") else "Dark"
+        return self._calibration_folder
 
     def taking(self) -> tuple[str, tuple[str, ...], tuple[float, ...]] | None:
         """Say what is being taken and through which filters. Reads no device.
@@ -1226,16 +1524,14 @@ class TargetImagingExecutor:
         is_resume = self._is_paused or self._library.is_pause_planned
         if not self._library.is_going():
             self._library.ended_reason = ""
-            self._library.failed = False
+            self._library.failed = self._library.refused = False
         try:
-            # A paused night's plan is locked, so the last read serves and the
-            # resume does not wait for a new one.
-            schedule = self._schedule if is_resume else None
             self._library.is_starting = True
             try:
                 self._publish()
-                schedule = schedule or self._session_schedule()
-                if schedule is None or not schedule.observations:
+                schedule = self._session_schedule()
+                # A night may hold darks alone, with no observation.
+                if schedule is None or not (schedule.observations or getattr(schedule, "night_darks", None)):
                     raise ConflictError("Nothing is planned for tonight.")
                 asked = {"in_daylight": in_daylight, "solar_filter_attached": solar_filter_attached}
                 leaves = {name: True for name, is_given in asked.items() if is_given}
@@ -1247,7 +1543,7 @@ class TargetImagingExecutor:
             # Every app shows why, not only the one that pressed Start.
             if not self._library.is_going():
                 self._library.ended_reason = str(getattr(error, "message", error))
-                self._library.failed = True
+                self._library.failed = self._library.refused = True
                 self._publish()
             raise
         self.note_plan_changed()
@@ -1298,9 +1594,132 @@ class TargetImagingExecutor:
         if target_id is not None and self.get_status()["target_id"] != target_id:
             raise ConflictError("The telescope has already moved on to the next target.")
         self._refuse_unless_offered("skip")
+        # A change still on its way goes in first, so that it is not left out.
+        sending = self._send_thread
+        if sending is not None:
+            sending.join(timeout=_SEND_WAIT_SECONDS)
         self._library.skip()
         self.note_plan_changed()
         return self._answer()
+
+    def send_change(self) -> None:
+        """Give a running night what was just changed of tonight's plan.
+
+        It returns at once; the telescope gets the plan on another thread. A
+        paused night gets it with Resume.
+        """
+        # The last read serves here, so that the click is answered at once.
+        if not self._library.can_command() or self.current_state()["state"] != "running":
+            return
+        with self._send_lock:
+            self._send_wanted = True
+            if self._send_thread is not None:
+                return
+            self._send_thread = threading.Thread(target=self._send_changes, name="send-change", daemon=True)
+            self._send_thread.start()
+
+    def _send_changes(self) -> None:
+        """Send the plan until no newer change waits."""
+        while True:
+            with self._send_lock:
+                if not self._send_wanted:
+                    self._send_thread = None
+                    return
+                self._send_wanted = False
+            try:
+                # Read anew: a pause or a stop pressed since holds.
+                self._library.refresh()
+                if self._publish()["state"] != "running":
+                    continue
+                schedule = self._session_schedule()
+                if schedule is None:
+                    continue
+                self._library.send_change(schedule)
+                self.note_plan_changed()
+                self._plan_service.note_sent()
+            except (AstrometricsError, OSError, ValueError) as error:
+                # A night this app did not send, or a telescope that is gone.
+                logger.warning("The change of tonight's plan was not sent: %s", error)
+            except Exception:  # a send that breaks must not end the sending
+                logger.exception("The change of tonight's plan was not sent")
+
+    def take_darks(self) -> SessionState:
+        """End the night, park, and hold the missing calibration for you.
+
+        Returns
+        -------
+        state : `dict`
+            The state after the request.
+
+        Raises
+        ------
+        ConflictError
+            If nothing is planned for tonight.
+
+        Notes
+        -----
+        Also raises `PermissionDeniedError` while this app may not command the
+        telescope, and the library's own refusal.
+        """
+        self._refuse_without_the_telescope()
+        if self._library.is_call_running():
+            return self._answer()
+        schedule = self._session_schedule()
+        if schedule is None:
+            raise ConflictError("Nothing is planned for tonight.")
+        self._confirmed = frozenset()
+        self._message = ""
+        self._library.take_darks(schedule)
+        self.note_plan_changed()
+        return self._answer()
+
+    def finish_observation(self, observation_id: str) -> SessionState:
+        """Mark one observation of tonight finished.
+
+        The one being taken is ended first, and the night goes on with the
+        next target. A later one is taken out of the running night.
+
+        Parameters
+        ----------
+        observation_id : `str`
+            The observation.
+
+        Returns
+        -------
+        state : `dict`
+            The state after the request.
+
+        Notes
+        -----
+        Raises the library's own refusal, such as to end the target being
+        taken while the session is paused.
+        """
+        schedule = self._session_schedule()
+        observation = next(
+            (item for item in getattr(schedule, "observations", []) if item.id == observation_id), None
+        )
+        if (self._library.is_going() or self._is_paused) and observation is not None:
+            current = self.get_status()["target_id"]
+            if observation.target_id == current:
+                self.skip_target(current)
+        self._plan_service.edit_observation(observation_id, status="complete")
+        self.note_plan_changed()
+        return self._answer()
+
+    def _refuse_without_the_telescope(self) -> None:
+        """Refuse a command while this app may not command the telescope.
+
+        Raises
+        ------
+        PermissionDeniedError
+            If another program runs it, or it was not read yet.
+        """
+        if not self._library.can_command():
+            raise PermissionDeniedError(
+                "The telescope is run by another program."
+                if self._is_telescope_reached()
+                else CHECKING_MESSAGE
+            )
 
     def _refuse_unless_offered(self, command: str) -> None:
         """Refuse a command that the session's buttons do not offer.

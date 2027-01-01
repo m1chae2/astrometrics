@@ -52,6 +52,10 @@ _SECTION_COMMENTS = {
         "the median coefficient of variation "
         "of the unsaturated stars, in percent."
     ),
+    "notebook_m13": (
+        "Numbers of the M 13 tutorial notebook run with the real Siril (test_golden_m13_notebook.py, "
+        "build/linux/run_picture_check.sh). A change detector, kept apart from that file's other checks."
+    ),
     "source_detection": (
         "Source detection on one frame. The detector draws a random subsample for its background "
         "only when the 2-D background map fails; on these 3008 x 3008 frames the map works, so the "

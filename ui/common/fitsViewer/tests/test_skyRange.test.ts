@@ -7,7 +7,6 @@ import {
   computeSkyRange,
   NEIGHBOR_DIFFERENCE_SPACING_PX,
   measureSkyFromSample,
-  sampleNeighborDifferences,
   sampleSkyAndDifferences,
   skyRangeFromSample,
 } from '../skyRange';
@@ -63,54 +62,6 @@ describe('skyRangeFromSample', () => {
     const crowded = skyRangeFromSample(withGalaxy)!;
     expect(crowded.low).toBeCloseTo(plain.low, 2);
     expect(crowded.high).toBeCloseTo(plain.high, 2);
-  });
-});
-
-describe('noise from neighbor differences', () => {
-  it('ignores a large smooth galaxy and a gradient when measuring the noise', () => {
-    const width = 400;
-    const height = 400;
-    const trueSigma = 0.01;
-    const noise = makeNoise(width * height, 0, trueSigma, 7);
-    const image = new Float32Array(width * height);
-    for (let row = 0; row < height; row++) {
-      for (let column = 0; column < width; column++) {
-        const dx = column - 200;
-        const dy = row - 200;
-        const galaxy = 0.5 * Math.exp(-(dx * dx + dy * dy) / (2 * 90 * 90));
-        const gradient = 0.1 * (column / width);
-        image[row * width + column] = 0.2 + galaxy + gradient + noise[row * width + column];
-      }
-    }
-    const sample = sampleImageGrid(image, width, height, 1);
-    const differences = sampleNeighborDifferences(image, width, height, 1);
-    const withDifferences = measureSkyFromSample(sample, differences)!;
-    const sampleOnly = measureSkyFromSample(sample)!;
-    expect(Math.abs(withDifferences.sigma - trueSigma) / trueSigma).toBeLessThan(0.1);
-    expect(sampleOnly.sigma).toBeGreaterThan(2 * trueSigma);
-    const range = computeSkyRange(image, width, height, 1)!;
-    expect((range.high - range.low) / 12).toBeCloseTo(trueSigma, 2);
-  });
-});
-
-describe('noise that is correlated between neighbors', () => {
-  it('recovers the true per-pixel noise of smoothed noise', () => {
-    const width = 400;
-    const height = 400;
-    const rawSigma = 0.02;
-    const raw = makeNoise(width * height, 0, rawSigma, 11);
-    // Averaging each pixel with its right neighbor mimics resampling: neighbors share noise.
-    const image = new Float32Array(width * height);
-    for (let index = 0; index < image.length; index++) {
-      const right = index + 1 < image.length ? raw[index + 1] : raw[index];
-      image[index] = 0.2 + (raw[index] + right) / 2;
-    }
-    // Averaging two independent pixels lowers the noise by the square root of 2.
-    const trueSigma = rawSigma / Math.SQRT2;
-    const sample = sampleImageGrid(image, width, height, 1);
-    const differences = sampleNeighborDifferences(image, width, height, 1);
-    const measured = measureSkyFromSample(sample, differences)!;
-    expect(Math.abs(measured.sigma - trueSigma) / trueSigma).toBeLessThan(0.1);
   });
 });
 

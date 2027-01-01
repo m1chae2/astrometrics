@@ -1,11 +1,16 @@
 """Purpose: Ekos session log ingestion.
 
 Description: The download, parse and store chain for the logs Ekos writes on
-the telescope computer. Two kinds of file are read. The guide logs
+the telescope computer. Three kinds of file are read. The guide logs
 (``guide_log-*.txt``, PHD2 format) give the guiding error frame by frame;
 they are stored as guiding samples. The analyze logs (``ekos-*.analyze``)
 give the rest of a session (pointing, temperature, exposures, autofocus,
-plate-solve and guider states); they are stored as session records.
+plate-solve and guider states); they are stored as session records. The
+KStars text logs (``kstars_logs/log_*.txt``) give what Ekos's Polar Alignment
+Assistant measured, which is the one source of the polar alignment error.
+
+Dates are those of the telescope computer's clock, as each log has them. A
+clock that was wrong dates its night wrongly.
 
 Ekos is the incumbent control software, still in charge of the hardware
 (Delegated phase, `Wayfinding_Library_Architecture.md` Sections 2.3 and
@@ -43,7 +48,9 @@ from astrometricslib.parameters import (
     TunedParameter,
     resolve_parameter,
 )
+from wayfindinglib.drivers.control_record_store import POLAR_FROM_EKOS_ASSISTANT
 from wayfindinglib.drivers.ekos.analyze_log_parser import parse_ekos_analyze_log
+from wayfindinglib.drivers.ekos.kstars_log_parser import parse_polar_alignments
 from wayfindinglib.drivers.phd2.guide_log_parser import parse_guide_log_file
 from wayfindinglib.models.equipment_and_site.equipment_fingerprint import build_equipment_fingerprint
 from wayfindinglib.models.session.ekos_session import EkosSessionContext, SessionEquipmentAttribution
@@ -90,6 +97,9 @@ Guiding sometimes starts a few minutes before the first entry of the
 analyze log and frames are stamped at the start of exposure, so a margin of
 half an hour avoids missing either without reaching a different night.
 """
+
+_POLAR_ALIGNED_ARCSEC = 60.0
+"""The largest polar alignment error that reads as aligned, in arcseconds."""
 
 FrameLookup = Callable[[float, float], list[tuple[str | None, str | None]]]
 """Given a start and end time, return each frame's (telescope, camera)."""
@@ -330,6 +340,36 @@ def _sorted_paths(directory: str, prefixes: tuple[str, ...], suffix: str) -> lis
     )
 
 
+def _store_polar_alignments(records: Any, directory: str) -> set[str]:
+    """Store what the Polar Alignment Assistant measured, from the KStars logs.
+
+    Parameters
+    ----------
+    records : `ControlRecordStore`
+        Stores the runs; a run already stored keeps one row.
+    directory : `str`
+        The folder of the downloaded logs.
+
+    Returns
+    -------
+    nights : `set` [`str`]
+        The observing nights of the runs read.
+    """
+    nights: set[str] = set()
+    for path in _sorted_paths(os.path.join(directory, "kstars_logs"), ("log_",), ".txt"):
+        for run in parse_polar_alignments(path):
+            night = observing_night_id(run["timestamp"])
+            status = "aligned" if run["total_error_arcsec"] <= _POLAR_ALIGNED_ARCSEC else "warning"
+            records.record_polar_alignment({
+                **run,
+                "session_id": night,
+                "status": status,
+                "source": POLAR_FROM_EKOS_ASSISTANT,
+            })
+            nights.add(night)
+    return nights
+
+
 def ingest_ekos_session_logs_from_directory(
     context: ControlContext,
     records: Any,
@@ -347,7 +387,7 @@ def ingest_ekos_session_logs_from_directory(
         Stores the guiding samples.
     directory : `str`
         Folder holding ``guide_log*.txt``, ``PHD2_GuideLog_*.txt`` and
-        ``ekos-*.analyze`` files.
+        ``ekos-*.analyze`` files, and a ``kstars_logs`` folder.
     frame_lookup : `FrameLookup` or `None`, optional
         Finds the library frames taken in a time span, to name the imaging
         equipment. Without it the imaging equipment is left unknown.
@@ -400,6 +440,7 @@ def ingest_ekos_session_logs_from_directory(
         summary.session_contexts_stored += 1
         nights.add(record.session_id)
 
+    nights |= _store_polar_alignments(records, directory)
     summary.nights = sorted(nights)
     return summary
 
@@ -414,9 +455,9 @@ def fetch_and_ingest_ekos_session_logs(
 
     Files already present and unchanged in `destination_dir` are not
     downloaded again. The recent KStars text logs are fetched too, into a
-    ``kstars_logs`` folder, for reading by hand; they are not ingested. If
-    the configured remote-transfer driver cannot fetch these logs, whatever
-    is already in `destination_dir` is still ingested.
+    ``kstars_logs`` folder; only the polar alignment results are taken from
+    them. If the configured remote-transfer driver cannot fetch these logs,
+    whatever is already in `destination_dir` is still ingested.
 
     Parameters
     ----------

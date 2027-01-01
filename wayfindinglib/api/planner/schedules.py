@@ -52,9 +52,10 @@ class PlannerSchedules:
         -------
         schedule : `ObservationSchedule`
             The night's schedule with its times: darkness, the Moon, the
-            events and each observation's ``expected``. With nothing planned
-            it is empty and not stored, and its id is empty. A suggested
-            schedule is found with `query`.
+            events and each observation's ``expected``, and the frames taken
+            of its own calibration rows (``calibration_taken``). With
+            nothing planned it is empty and not stored, and its id is empty. A
+            suggested schedule is found with `query`.
         """
         from wayfindinglib.observation.planning.schedule_records import get_schedule
 
@@ -150,8 +151,17 @@ class PlannerSchedules:
             The schedule as last read; its revision must be the stored one.
         **changes : `Any`
             ``observations``: the whole new list, so you add, take out and
-            reorder with it. ``checklist``: the whole new list; an item whose
-            ``ticked_at`` changed is ticked. ``night``: another night.
+            reorder with it. ``calibration``: the whole new list of the
+            night's own calibration frames, `ExposureRequest` rows of frame
+            type ``DARK``, ``FLAT`` or ``BIAS``. A flat with ``exposure_s``
+            `None` gets its exposure found automatically, and names its
+            filter when the telescope has a filter wheel. A bias may leave
+            ``exposure_s`` `None`: it is taken with the camera's shortest. A
+            gain or offset left out is that of the camera's newest light
+            frame, a binning left out is 1. ``checklist``: the whole new list;
+            an item whose ``ticked_at`` changed is ticked. ``night``: another
+            night.
+            ``calibration_taken`` cannot be set: it is worked out on each read.
 
         Returns
         -------
@@ -161,8 +171,12 @@ class PlannerSchedules:
         Notes
         -----
         Raises `ConflictError` if the schedule changed since it was read, an
-        observation that has pictures is left out, or an observation is in
-        another schedule.
+        observation that has pictures is left out, an observation is in
+        another schedule, or a session runs and the change would come ahead
+        of the target being taken, reorder those with pictures, or change
+        tonight's calibration or night. Raises `InvalidArgumentError` for a
+        calibration row that is not a dark, flat or bias row, or that the
+        camera cannot take.
         """
         from wayfindinglib.observation.planning.schedule_records import update_schedule
 
@@ -176,8 +190,9 @@ class PlannerSchedules:
         With a schedule, or when the night has one, only its order changes,
         and what does not fit the night goes to its end. Without one, or with
         an empty one, it is filled from your planned observations and then the
-        suggestions, with what fits wholly in the dark. A start at or finish
-        by time is kept. No exposure is changed.
+        suggestions, with what fits wholly in the dark. A night that holds only
+        dark frames counts as empty, and keeps them. A start at or finish by
+        time is kept. No exposure is changed.
 
         Owner:
             wayfindinglib.observation.planning.night_scheduling.arrange
@@ -205,7 +220,11 @@ class PlannerSchedules:
         return arrange(self._context, schedule, night)
 
     def delete(self, schedule: ObservationSchedule) -> DeleteResult:
-        """Remove a schedule. Its observations stay planned, with no night.
+        """Remove a schedule. Its observations are taken out of it.
+
+        They stay planned, with no night. A suggestion that `arrange` or a
+        suggested schedule chose, unchanged and never run, is a suggestion
+        again.
 
         Owner:
             wayfindinglib.observation.planning.schedule_records.delete_schedule

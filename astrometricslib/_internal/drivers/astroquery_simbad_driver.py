@@ -5,8 +5,8 @@ interface (`drivers/interfaces/simbad_driver.py`). It holds no client and no
 retry logic of its own. Each question goes to the outside-service gateway
 (``outside_services``), which owns the process's one astroquery client and
 applies the rate limit (4 requests per second per host), the server choice
-(`[Catalogs] simbad_preferred_server` first, then the other server), the
-"too busy" repeats, and the pause after repeated trouble or a 429 or 503 reply.
+(`[Catalogs] simbad_preferred_server`; the other server is the same service),
+one try, and no more in the same run after a failure.
 
 A failed question (no network, a server error, a reply that cannot be read, or
 a service that is paused) is raised as `ExternalServiceError`, so callers catch

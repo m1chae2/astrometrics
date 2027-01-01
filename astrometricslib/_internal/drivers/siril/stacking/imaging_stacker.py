@@ -503,33 +503,14 @@ class SirilImagingStacker(SirilSpectralStacker):
             when clipped flat frames were left out.
         """
         job_logger = run.job_logger
-        counts = staged.counts
-        # The flats are assessed before the cache is searched: clipped frames
-        # are taken out of the staged folder first, so the cache key is the
-        # key of the frames that are used.
-        flat_assessment = None
-        if counts.flats > 0:
-            flat_assessment = self.assess_staged_flats(
-                staged.target_folder,
-                staged.uses_color_filter_array,
-                job_logger=job_logger,
-                camera=run.camera_filter,
-                assess_flats=run.steps.assess_flats,
-            )
-            counts = dataclasses.replace(
-                counts, flats=len(os.listdir(os.path.join(staged.target_folder, "flats")))
-            )
-        restored_master_kinds = self.restore_cached_calibration_masters(
-            staged.target_folder, job_logger=job_logger
+        restored_master_kinds, flat_smoothing_sigma, counts = self.assess_and_restore_masters(
+            staged.target_folder,
+            staged.counts,
+            staged.uses_color_filter_array,
+            run.camera_filter,
+            run.steps.assess_flats,
+            job_logger,
         )
-        flat_smoothing_sigma = None
-        if flat_assessment is not None:
-            self.last_run_diagnostics["flat_calibration"] = flat_assessment.as_diagnostics()
-            # A master restored from the cache was built, smoothed or
-            # not, under the same recipe, so only a master built now
-            # is blurred.
-            if "flat" not in restored_master_kinds:
-                flat_smoothing_sigma = flat_assessment.smoothing_sigma_pixels
 
         # A master built from fewer frames than the minimum is still
         # built (the library can legitimately hold one flat), but the run

@@ -68,6 +68,10 @@ class ParkWatch:
         kept = self._failure
         return kept[1] if kept is not None and kept[0] == context.mount_commands else None
 
+    def forget(self) -> None:
+        """Say no more of the last failed park: a new night has the mount."""
+        self._failure = None
+
     def begin(self, context: ControlContext) -> None:
         """Watch the park that the mount has just taken.
 

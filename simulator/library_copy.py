@@ -95,7 +95,9 @@ REPORT_FILE_NAME = "library_copy.json"
 #: The folders of downloaded catalog files, under ``astrometrics/catalogs``
 #: in the user's cache folder. Without them the app knows fewer object types,
 #: star names and variable stars.
-OFFLINE_CATALOG_FOLDERS = ("bsc", "hipparcos", "iau", "openngc", "skiff", "stellarium", "vsx")
+#: ``gaia`` is one database of 11 GB. It is only opened for reading, so just
+#: its small ``-shm`` and ``-wal`` files are copied.
+OFFLINE_CATALOG_FOLDERS = ("bsc", "gaia", "hipparcos", "iau", "openngc", "skiff", "stellarium", "vsx")
 #: Do not copy more than this many bytes of databases.
 MAXIMUM_COPY_BYTES = 5 * 1024**3
 #: Seconds to wait for an unmount before it is made lazy.

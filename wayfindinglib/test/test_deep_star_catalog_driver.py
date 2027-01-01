@@ -2,8 +2,9 @@
 
 The Planetarium's faint-star layer reads from a copy of Gaia DR3 saved on
 this computer. These tests check what the driver hands the map, that it
-copes with the catalog not being downloaded yet, and (end to end, through
-the real local store and database) that a downloaded star comes back.
+copes with the catalog not being downloaded yet, (end to end, through
+the real local store and database) that a downloaded star comes back, and
+that a small circle is read from the full Gaia catalog when that answers.
 """
 
 from pathlib import Path
@@ -11,8 +12,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from wayfindinglib.drivers.catalog import deep_star_catalog_driver
-from wayfindinglib.drivers.catalog.deep_star_catalog_driver import DeepStarCatalogDriver
+from astrometricslib._internal.drivers.local_catalogs import gaia_catalog
+from astrometricslib._internal.drivers.sky_tiles import (
+    healpix_pixels_of_points,
+    pixel_source_id_range,
+    tiles_for_cone,
+)
+from wayfindinglib.drivers.catalog import deep_star_catalog_driver, deep_star_store
+from wayfindinglib.drivers.catalog.deep_star_catalog_driver import DeepStarCatalogDriver, LocalDeepStarStore
 from wayfindinglib.observation.planning.catalog_operations import build_catalog_driver_registry
 
 
@@ -186,3 +193,96 @@ def test_downloaded_stars_come_back_through_the_local_store(tmp_path: Path) -> N
     assert [star.id for star in stars] == ["Gaia DR3 111", "Gaia DR3 222"]
     assert deep_star_store.read_catalog_status(config)["installed"] is True
     assert star_source.find_deep_stars(100.0, -20.0, 0.5, 16.0) == [(333, 100.0, -20.0, 12.0)]
+
+
+def _deep_store_with_one_star(library_path: Path) -> LocalDeepStarStore:
+    """Save one star, number 111, in a deep-star catalog.
+
+    Returns
+    -------
+    store : `LocalDeepStarStore`
+        The store that reads it.
+    """
+    config = _LibraryConfig(library_path)
+    deep_star_store.record_downloaded_pixel(
+        config, 0, np.array([111], dtype=np.int64), np.array([250.0]), np.array([36.0]), np.array([9.0])
+    )
+    return LocalDeepStarStore(config)
+
+
+class _RecordingFullCatalog:
+    """A stand-in for `find_local_gaia_stars` that remembers each call."""
+
+    def __init__(self, stars: list[tuple[int, float, float, float]] | None) -> None:
+        self._stars = stars
+        self.calls: list[tuple] = []
+
+    def __call__(self, *arguments: object) -> list[tuple[int, float, float, float]] | None:
+        """Record the request and return the canned stars.
+
+        Returns
+        -------
+        stars : `list` [`tuple`] or `None`
+            The canned stars, or `None` to mean "cannot answer".
+        """
+        self.calls.append(arguments)
+        return self._stars
+
+
+@pytest.mark.parametrize("answer", [[(222, 250.0, 36.0, 10.0)], []])
+def test_a_circle_of_two_degrees_is_read_from_the_full_catalog_when_it_answers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: list[tuple[int, float, float, float]]
+) -> None:
+    """Its answer is used as it is, an empty one too."""
+    full_catalog = _RecordingFullCatalog(answer)
+    monkeypatch.setattr(deep_star_catalog_driver, "find_local_gaia_stars", full_catalog)
+    store = _deep_store_with_one_star(tmp_path)
+
+    assert store.find_deep_stars(250.0, 36.0, 2.0, 16.0, maximum_stars=7) == answer
+    assert full_catalog.calls == [(250.0, 36.0, 2.0, 16.0, 7)]
+
+
+def test_a_wider_circle_is_read_from_the_deep_catalog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Past 2 degrees the full catalog is not asked."""
+    full_catalog = _RecordingFullCatalog([(222, 250.0, 36.0, 10.0)])
+    monkeypatch.setattr(deep_star_catalog_driver, "find_local_gaia_stars", full_catalog)
+    store = _deep_store_with_one_star(tmp_path)
+
+    assert [star[0] for star in store.find_deep_stars(250.0, 36.0, 2.01, 16.0)] == [111]
+    assert full_catalog.calls == []
+
+
+def test_the_deep_catalog_answers_when_the_full_one_cannot(tmp_path: Path) -> None:
+    """With no full catalog on the computer, everything is as before."""
+    store = _deep_store_with_one_star(tmp_path)
+
+    assert [star[0] for star in store.find_deep_stars(250.0, 36.0, 1.0, 16.0)] == [111]
+
+
+def test_zooming_in_reads_the_full_catalog_on_the_computer(tmp_path: Path) -> None:
+    """End to end: the zoomed circle finds a star the deep catalog lacks."""
+    tile = int(healpix_pixels_of_points(7, 250.0, 36.0))
+    number = pixel_source_id_range(7, tile)[0]
+    unknown = np.full(1, np.nan)
+    writer = gaia_catalog.GaiaCatalogWriter(gaia_catalog.gaia_catalog_path(), "a test")
+    writer.plan([("test", 1)])
+    rows = gaia_catalog.encode_stars(
+        np.array([number], dtype=np.int64),
+        np.array([250.0]),
+        np.array([36.0]),
+        np.array([12.0]),
+        unknown,
+        unknown,
+        unknown,
+        unknown,
+        unknown,
+        np.zeros(1),
+    )
+    writer.store_file("test", rows, tiles_for_cone(250.0, 36.0, 1.5, 7), 1)
+    writer.close()
+    driver = DeepStarCatalogDriver(star_source=_deep_store_with_one_star(tmp_path))
+
+    assert [star.id for star in driver.query_region(250.0, 36.0, 1.0, 16.0)] == [f"Gaia DR3 {number}"]
+    assert [star.id for star in driver.query_region(250.0, 36.0, 3.0, 16.0)] == ["Gaia DR3 111"]

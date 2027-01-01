@@ -1,11 +1,8 @@
 """Runs the standard analyses on one extracted spectrum.
 
-Both the spectroscopy pipeline (when a spectrum is first extracted) and
-the recompute script (when stored spectra are re-analyzed) need the same
-steps: compare an already response-corrected spectrum with the reference
-spectra, and test for the named absorption features and emission lines.
-Keeping them here means the two can never drift apart. Removing the
-instrument's own tilt happens before this, alongside the
+It compares an already response-corrected spectrum with the reference
+spectra, and tests for the named absorption features and emission lines.
+Removing the instrument's own tilt happens before this, alongside the
 quantum-efficiency correction (see `pre_processing.instrument_response`).
 
 The analysis reads the spectrum alone. It takes no catalog value: not the

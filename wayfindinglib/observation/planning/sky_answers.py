@@ -13,11 +13,14 @@ Nothing here is stored, and nothing talks to hardware.
 from collections.abc import Sequence
 from typing import Any
 
+from astropy.coordinates import EarthLocation
+from astropy.time import Time
 from pydantic import ValidationError
 
 from astrometricslib import ObservatoryConfiguration, SkyPosition, StellarObject, Target
 from astrometricslib.arguments import TimeInput, check_include
 from astrometricslib.exceptions import InvalidArgumentError
+from wayfindinglib.astronomy.solar_system import body_position, is_body
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 from wayfindinglib.data_access.equipment_settings_file import active_horizon_zones
 from wayfindinglib.models.planning.framing import MosaicPanel
@@ -54,6 +57,38 @@ def _as_sky_object(
         return item
     name = f"{item.ra_deg:.4f} {item.dec_deg:+.4f}"
     return SkySource(id=name, name=name, common_name=name, ra=item.ra_deg, dec=item.dec_deg, type="star")
+
+
+def _where_it_is(
+    item: Target | StellarObject | SkyPosition | dict[str, Any], location: EarthLocation, moment: Time
+) -> Target | StellarObject | SkyPosition | SkySource | dict[str, Any]:
+    """Give a moving body of the solar system its place at a moment.
+
+    No library holds a lasting position for the Sun, the Moon or a planet, so
+    a target of that name with none stands where the body is at `moment`, as
+    a slew to it does.
+
+    Parameters
+    ----------
+    item : `Target`, `StellarObject`, `SkyPosition` or `dict`
+        An object asked about.
+    location : `EarthLocation`
+        The site.
+    moment : `Time`
+        The moment.
+
+    Returns
+    -------
+    sky_object : `SkySource` or the item's own type
+        The body as a sky source, or the item itself for anything else.
+    """
+    if not (isinstance(item, Target) and item.sky is None and is_body(item.id)):
+        return item
+    place = body_position(item.id, location, moment)
+    name = item.name or item.id
+    return SkySource(
+        id=item.id, name=name, common_name=name, ra=place.ra_deg % 360.0, dec=place.dec_deg, type="target"
+    )
 
 
 def _check_objects(objects: Sequence[Target | StellarObject | SkyPosition | dict[str, Any]] | None) -> None:
@@ -104,7 +139,9 @@ def get_visibility(
         The shared planning state.
     objects : `Sequence`, optional
         Each a `Target`, `StellarObject`, `SkyPosition` or point `dict`.
-        Every library target, highest first, when omitted.
+        Every library target, highest first, when omitted. A `Target` with no
+        position that names the Sun, the Moon or a planet stands where the
+        body is at ``time``.
     time : `TimeInput`, optional
         The moment, or the start of the span. Now when omitted.
     until : `TimeInput`, optional
@@ -149,6 +186,9 @@ def get_visibility(
         ) from error
     start = visibility_report.to_astropy_time(time, "time")
     end = visibility_report.to_astropy_time(until, "until") if until is not None else None
+    if objects is not None:
+        location = context.sky_engine.location
+        objects = [_where_it_is(item, location, start) for item in objects]
     resolved = visibility_report.resolve_sky_objects(
         context.sky_engine, None if objects is None else [_as_sky_object(item) for item in objects]
     )

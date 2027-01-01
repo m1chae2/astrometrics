@@ -1,15 +1,15 @@
 {
   "camera_name": "ZWO ASI 533MM Pro",
   "coefficients": [
-    0.5611108250744217,
-    0.31551730109325815,
-    -0.8027134647225322,
-    -0.3272218641273729,
-    10.901765459091369
+    0.5867578774676787,
+    0.27830160969195833,
+    -0.829896416878543,
+    -0.30772494753696816,
+    -1.4596929556944915
   ],
   "minimum_wavelength_angstrom": 4200.0,
   "maximum_wavelength_angstrom": 8000.0,
   "reference_type": "A0V",
-  "source": "Vega spectroscopy set A: 40 frames at 0.25 s (unclipped), dark-subtracted, zero order tracked from a plate solve of the first frame; extracted with the exact-position extractor and grating distance 16.50 mm; derived 2026-09-25",
+  "source": "Vega spectroscopy set A: 40 frames at 0.25 s (unclipped), dark-subtracted and stacked (38 frames used), star at pixel (1513, 1491), reference blurred with the line-spread profile of 2027-01-01 (46 A), derived 2027-01-01 with derive_instrument_response.py",
   "reference_airmass": 1.15
 }

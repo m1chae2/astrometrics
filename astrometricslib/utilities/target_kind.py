@@ -25,7 +25,7 @@ from astrometricslib.utilities.target_object_category import (
     target_object_category,
 )
 
-__all__ = ["KIND_NAMES", "target_kind"]
+__all__ = ["CLUSTER_WITH_NEBULA_TYPE", "KIND_NAMES", "target_kind", "target_kind_code"]
 
 CLUSTER_WITH_NEBULA_TYPE = "Cl+N"
 """How OpenNGC marks a star cluster with its nebula."""
@@ -234,8 +234,8 @@ def _holds_nebula(target: Any, openngc: Any) -> bool:
     return any(found.catalog_type in NEBULA_IN_CLUSTER_TYPES for found in near)
 
 
-def target_kind(target: Any) -> str | None:
-    """Name what a target is in plain words.
+def target_kind_code(target: Any) -> str | None:
+    """Find the type code that best says what a target is.
 
     Parameters
     ----------
@@ -244,10 +244,10 @@ def target_kind(target: Any) -> str | None:
 
     Returns
     -------
-    kind : `str` or `None`
-        The name, or `None` when neither SIMBAD nor OpenNGC gave a type, or
-        the type is not in `KIND_NAMES`. Without the OpenNGC file, SIMBAD's
-        type is used.
+    code : `str` or `None`
+        SIMBAD's main type code, OpenNGC's where it knows better (see the
+        module's description), `CLUSTER_WITH_NEBULA_TYPE`, or `None` when
+        neither gave a type. Without the OpenNGC file, SIMBAD's type is used.
     """
     code = catalog_object_type(target)
     if code is None or target_object_category(code) in ("cluster", "star"):
@@ -267,4 +267,22 @@ def target_kind(target: Any) -> str | None:
             and _holds_nebula(target, openngc)
         ):
             code = CLUSTER_WITH_NEBULA_TYPE
+    return code
+
+
+def target_kind(target: Any) -> str | None:
+    """Name what a target is in plain words.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+
+    Returns
+    -------
+    kind : `str` or `None`
+        The name, or `None` when `target_kind_code` has no type for it, or
+        the type is not in `KIND_NAMES`.
+    """
+    code = target_kind_code(target)
     return None if code is None else _kind_name(code)

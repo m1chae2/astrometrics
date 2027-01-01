@@ -48,11 +48,31 @@ class PreviewSettings:
         Cosmic Clarity's denoise strength for this run.
     star_toning : `bool` or `None`
         Turn the star toning on or off for this run.
+    sharpen : `bool` or `None`
+        Turn the sharpening of bright parts on or off for this run.
     """
 
     denoise: bool | None = None
     denoise_strength: float | None = None
     star_toning: bool | None = None
+    sharpen: bool | None = None
+
+
+def sharpening_enabled(configuration: Any) -> bool:
+    """Say whether the settings have the preview's sharpening switched on.
+
+    Parameters
+    ----------
+    configuration : `AppConfiguration`
+        The settings.
+
+    Returns
+    -------
+    enabled : `bool`
+        The setting ``preview_sharpening_enabled``, on when it is not set.
+    """
+    value = configuration.get_value("Processing.Siril", "preview_sharpening_enabled", fallback="true")
+    return str(value).lower() == "true"
 
 
 def preview_configuration() -> dict[str, Any]:
@@ -60,8 +80,9 @@ def preview_configuration() -> dict[str, Any]:
 
     These are the settings `_picture_script` reads: the GraXpert and Cosmic
     Clarity programs, the denoise strength, the star width matching, the
-    colour calibration, Remove Green Noise and star toning. Program paths are
-    kept as text, with an empty string for a program that is not set up.
+    colour calibration, Remove Green Noise, the sharpening and star toning.
+    Program paths are kept as text, with an empty string for a program that is
+    not set up.
 
     Returns
     -------
@@ -77,6 +98,9 @@ def preview_configuration() -> dict[str, Any]:
         "colour_calibration_method": str(configuration.get_preview_colour_calibration_method()),
         "remove_green_noise": bool(configuration.get_preview_remove_green_noise_enabled()),
         "star_toning": bool(configuration.get_preview_star_tone_enabled()),
+        # A record saved before the sharpening lacks the key, so that stack's
+        # picture is made again, now sharpened where the step applies.
+        "sharpening": sharpening_enabled(configuration),
         "star_width_match": bool(configuration.get_preview_star_width_match_enabled()),
         # A change of the limit changes which stacks get a plane instead of
         # GraXpert, so a stack's picture is made again when it changes. A

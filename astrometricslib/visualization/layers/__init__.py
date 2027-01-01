@@ -5,7 +5,6 @@ from .image_overlay import ImageOverlay
 from .photometry_overlay import PhotometryOverlay
 from .spectrum_overlay import SpectrumOverlay
 from .star_overlay import StarOverlay
-from .star_selection_overlay import StarSelectionOverlay
 from .track_overlay import TrackOverlay
 
 __all__ = [
@@ -14,6 +13,5 @@ __all__ = [
     "PhotometryOverlay",
     "SpectrumOverlay",
     "StarOverlay",
-    "StarSelectionOverlay",
     "TrackOverlay",
 ]

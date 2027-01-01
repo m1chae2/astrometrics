@@ -24,7 +24,6 @@ from astropy.table import MaskedColumn, Table
 
 from astrometricslib._internal.drivers.astroquery_gaia_reddening_driver import (
     A_G_PER_E_B_V,
-    CONSECUTIVE_FAILURE_LIMIT,
     E_BP_RP_PER_E_B_V,
     GAIA_BATCH_SIZE,
     GAIA_REDDENING_TABLE,
@@ -37,6 +36,7 @@ from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.interfaces.reddening_driver import ReddeningDriver, ReddeningEstimate
 from astrometricslib._internal.drivers.outside_services import ServicePausedError
 from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.foundation.service_run import service_run
 
 SOURCE_ID = 1328045433153485824
 
@@ -295,31 +295,6 @@ def test_a_failed_query_is_raised_as_an_external_service_error_and_not_remembere
     assert len(attempts) == 2
 
 
-def test_the_driver_stops_asking_after_repeated_failures() -> None:
-    """Verify the failure limit makes the next call raise without a query."""
-    attempts: list[str] = []
-
-    def broken_archive(query: str) -> Table:
-        """Fail every time.
-
-        Raises
-        ------
-        OSError
-            Always.
-        """
-        attempts.append(query)
-        raise OSError("no route to host")
-
-    driver = AstroqueryGaiaReddeningDriver(run_query=broken_archive)
-    for offset in range(CONSECUTIVE_FAILURE_LIMIT):
-        with pytest.raises(ExternalServiceError):
-            driver.get_reddening(SOURCE_ID + offset)
-
-    with pytest.raises(ExternalServiceError, match="switched off"):
-        driver.get_reddening(SOURCE_ID + 100)
-    assert len(attempts) == CONSECUTIVE_FAILURE_LIMIT
-
-
 def hung_gaia_client(monkeypatch: pytest.MonkeyPatch, release: threading.Event) -> list[str]:
     """Replace the Gaia client with one that hangs.
 
@@ -355,20 +330,21 @@ def hung_gaia_client(monkeypatch: pytest.MonkeyPatch, release: threading.Event) 
     return sent
 
 
-def test_a_query_that_does_not_answer_in_time_pauses_the_archive(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify a stalled archive pauses after one timeout.
+def test_a_query_that_does_not_answer_in_time_is_asked_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify a stalled archive is left alone after one timeout.
 
-    The deadline is kept inside the gateway call, so the timeout pauses the
-    archive and the second star's query is refused without reaching Gaia.
+    The deadline is kept inside the gateway call, so the timeout silences the
+    archive for the run and the second star's query does not reach Gaia.
     """
     release = threading.Event()
     sent = hung_gaia_client(monkeypatch, release)
     driver = AstroqueryGaiaReddeningDriver(timeout_seconds=0.2)
     try:
-        with pytest.raises(ExternalServiceError):
-            driver.get_reddening(SOURCE_ID)
-        with pytest.raises(ServicePausedError):
-            driver.get_reddening(SOURCE_ID + 1)
+        with service_run():
+            with pytest.raises(ExternalServiceError):
+                driver.get_reddening(SOURCE_ID)
+            with pytest.raises(ServicePausedError):
+                driver.get_reddening(SOURCE_ID + 1)
     finally:
         release.set()
     assert len(sent) == 1
@@ -619,7 +595,7 @@ def test_a_prefetch_after_failures_still_succeeds_and_clears_the_verdict() -> No
         return batch_table({SOURCE_ID: (0.134, None)})
 
     driver = AstroqueryGaiaReddeningDriver(run_query=archive)
-    for _ in range(CONSECUTIVE_FAILURE_LIMIT + 1):
+    for _ in range(2):
         with pytest.raises(ExternalServiceError):
             driver.prefetch_reddening([SOURCE_ID])
     state["fail"] = False

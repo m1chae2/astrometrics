@@ -1,12 +1,19 @@
 """Session background-homogeneity check.
 
-Detects when a stacking session mixes two different sky conditions,
-like when clouds roll in partway through the night. It looks for
-sudden jumps in sky brightness, ignoring normal slow changes (like
-the moon rising).
+Detects when the sky changed partway through a night, like when clouds
+roll in. It looks for sudden jumps in sky brightness, ignoring normal slow
+changes (like the moon rising).
+
+A frame is compared only with frames of its own observing night, camera
+gain, camera offset and exposure length. The sky level differs from night to
+night, and the offset adds a constant to every pixel, so frames that differ
+in any of these cannot be compared. The check therefore does not judge one
+night against another: a night that was bright or clouded from start to end
+is not left out here.
 """
 
 import statistics
+from datetime import date
 from typing import Any
 
 from astrometricslib.foundation.parameters import resolve
@@ -17,7 +24,9 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
+from astrometricslib.pipelines.shared.target_sessions import compute_session_night
 from astrometricslib.pipelines.stacking.pre_processing.assess_input_quality import describe_background_splits
+from astrometricslib.utilities.iso_text import canonical_iso_text
 
 __all__ = [
     "DEFAULT_GAP_RATIO_THRESHOLD",
@@ -169,12 +178,18 @@ def find_dominant_background_subset(
     return dominant_subset, excluded, split_summary
 
 
-def _frames_by_exact_exposure(frames: list[Any]) -> list[tuple[float | None, list[Any]]]:
-    """Sort frames into buckets of one exact exposure length.
+def _comparable_frame_sets(frames: list[Any]) -> list[tuple[date | None, float | None, list[Any]]]:
+    """Sort frames into the sets whose sky levels can be compared.
+
+    A set holds the frames of one observing night (noon to noon, see
+    `compute_session_night`), one camera gain, one camera offset and one
+    exact exposure length. An offset that is not known counts as 0, the way
+    the calibration library files it. Frames with no start time make up sets
+    of their own.
 
     The length is rounded the way exposure groups round it
     (`exposure_group_key`). This is not the exposure group: a short list of
-    frames folded into a group of another length stays in a bucket of its own.
+    frames folded into a group of another length stays in a set of its own.
 
     Parameters
     ----------
@@ -183,45 +198,72 @@ def _frames_by_exact_exposure(frames: list[Any]) -> list[tuple[float | None, lis
 
     Returns
     -------
-    buckets : `list` [`tuple` [`float` or `None`, `list` [`Any`]]]
-        The rounded length (`None` for frames with no readable length) and
-        the frames of that length, shortest first.
+    sets : `list` [`tuple`]
+        For each set, the night (`None` for frames with no start time), the
+        rounded length (`None` for frames with no readable length) and the
+        frames. Earliest night first, then shortest length first.
     """
     from astrometricslib.pipelines.shared.frame_grouping import frame_exposure_s
     from astrometricslib.pipelines.stacking.processing.exposure_groups import exposure_group_key
 
-    by_key: dict[float | None, list[Any]] = {}
+    by_key: dict[tuple[date | None, float | None, str, int], list[Any]] = {}
     for frame in frames:
+        started = frame.capture._started_unix
         exposure = frame_exposure_s(frame)
-        by_key.setdefault(None if exposure is None else exposure_group_key(exposure), []).append(frame)
-    return sorted(by_key.items(), key=lambda item: (item[0] is None, item[0] or 0.0))
+        key = (
+            None if started is None else compute_session_night(started),
+            None if exposure is None else exposure_group_key(exposure),
+            canonical_iso_text(frame.capture.gain),
+            int(frame.capture.offset or 0),
+        )
+        by_key.setdefault(key, []).append(frame)
+    ordered = sorted(
+        by_key.items(),
+        key=lambda item: (
+            item[0][0] is None,
+            item[0][0] or date.min,
+            item[0][1] is None,
+            item[0][1] or 0.0,
+            item[0][2:],
+        ),
+    )
+    return [(night, length, members) for (night, length, _gain, _offset), members in ordered]
 
 
 def find_dominant_background_subset_by_exposure(
     frames: list[Any], gap_ratio_threshold: float | None = None
 ) -> tuple[list[Any], list[Any], list[dict[str, Any]]]:
-    """Check for a sky-background split within each exact exposure length.
+    """Check for a sky-background split among frames that can be compared.
+
+    Frames are compared only within one observing night, camera gain, camera
+    offset and exact exposure length (see `_comparable_frame_sets`).
 
     The sky background of a frame grows with its exposure length, so frames of
     different lengths cannot be compared with each other. Checked together, a
     60 s group and a 300 s group of the NGC 2403 session (backgrounds of 480
     and 2256 counts, a gap ratio of 8.0) looked like a change of sky, and all
-    fourteen 60 s frames were excluded (measured 2026-09-21). Each exposure
-    length is therefore checked on its own.
+    fourteen 60 s frames were excluded (measured 2026-09-21).
+
+    The sky also differs from night to night, and a camera offset adds a
+    constant to every pixel. On M 45, six 300 s frames of 2026-01-14 (about
+    2132 counts, offset 0) and six of 2026-12-29 (about 4086 counts, offset
+    10) read as one change of sky (a gap ratio of 15.6), and the whole newer
+    night was excluded (2026-12-30).
 
     The check is made on the frames of one exact length, not on the exposure
     groups. A frame folded into a group of another length has a sky level
     that scales with its own length, so inside that group it would look like
     a change of sky (on 2026-11-22 twelve valid folded frames were excluded
-    this way). A length with fewer than `MINIMUM_MEASURED_FRAMES_TO_JUDGE`
-    measured frames cannot be judged and is kept.
+    this way). A set with fewer than `MINIMUM_MEASURED_FRAMES_TO_JUDGE`
+    measured frames cannot be judged and is kept. Because the larger side of
+    a split is kept, the check never leaves out a whole night.
 
     Parameters
     ----------
     frames : `list` [`Any`]
         The images to check.
     gap_ratio_threshold : `float`, optional
-        The threshold to decide if conditions changed within a length.
+        The threshold to decide if conditions changed within a set.
 
     Returns
     -------
@@ -229,11 +271,12 @@ def find_dominant_background_subset_by_exposure(
         The images to keep, in their original order.
     excluded : `list` [`Any`]
         The images rejected because they look different from the rest of their
-        own exposure length.
+        own set.
     split_summaries : `list` [`dict`]
-        One entry per exposure length in which a split was found, as returned
-        by `find_dominant_background_subset` with an ``"exposure_s"``
-        entry added.
+        One entry per set in which a split was found, as returned by
+        `find_dominant_background_subset` with an ``"exposure_s"`` entry
+        added, and a ``"night"`` entry (``YYYY-MM-DD``) when the frames have
+        a start time.
     """
     if gap_ratio_threshold is None:
         gap_ratio_threshold = resolve(DEFAULT_GAP_RATIO_THRESHOLD).value
@@ -244,18 +287,17 @@ def find_dominant_background_subset_by_exposure(
     kept_ids: set[int] = set()
     excluded: list[Any] = []
     split_summaries: list[dict[str, Any]] = []
-    for length, bucket in _frames_by_exact_exposure(frames):
-        measured = [f for f in bucket if f.quality.sky_level_adu is not None]
+    for night, length, members in _comparable_frame_sets(frames):
+        measured = [f for f in members if f.quality.sky_level_adu is not None]
         if len(measured) < minimum_measured:
-            kept_ids.update(id(frame) for frame in bucket)
+            kept_ids.update(id(frame) for frame in members)
             continue
-        dominant, bucket_excluded, split_summary = find_dominant_background_subset(
-            bucket, gap_ratio_threshold
-        )
+        dominant, set_excluded, split_summary = find_dominant_background_subset(members, gap_ratio_threshold)
         kept_ids.update(id(frame) for frame in dominant)
-        excluded.extend(bucket_excluded)
+        excluded.extend(set_excluded)
         if split_summary:
-            split_summaries.append({**split_summary, "exposure_s": length})
+            when = {} if night is None else {"night": night.isoformat()}
+            split_summaries.append({**split_summary, **when, "exposure_s": length})
     return [frame for frame in frames if id(frame) in kept_ids], excluded, split_summaries
 
 
@@ -280,19 +322,19 @@ MINIMUM_MEASURED_FRAMES_TO_JUDGE = TunedParameter(
 def background_homogeneity_gate(
     frames: list[Any], split_summaries: list[dict[str, Any]] | None, enabled: bool = True
 ) -> GateResult:
-    """Record whether the background check could judge any exposure length.
+    """Record whether the background check could judge any set of frames.
 
     A frame whose background could not be measured is skipped by the check,
-    and an exposure length with fewer than three measured frames cannot show a
-    split. If no exposure length can be judged, nothing was checked, and the
-    gate says so instead of passing.
+    and a set of one night, camera setting and exposure length with fewer than
+    three measured frames cannot show a split. If no set can be judged,
+    nothing was checked, and the gate says so instead of passing.
 
     Parameters
     ----------
     frames : `list` [`Any`]
         The frames handed to `find_dominant_background_subset_by_exposure`.
     split_summaries : `list` [`dict`] or `None`
-        What that function found: one entry per exposure length with a split.
+        What that function found: one entry per set of frames with a split.
     enabled : `bool`, optional
         Whether the check is switched on in the settings.
 
@@ -300,7 +342,7 @@ def background_homogeneity_gate(
     -------
     gate : `GateResult`
         ``failed`` when a split was found, ``not_checked`` when the check is
-        off or no exposure length could be judged, otherwise ``passed``.
+        off or no set of frames could be judged, otherwise ``passed``.
     """
     default_gap_ratio_threshold = resolve(DEFAULT_GAP_RATIO_THRESHOLD).value
     minimum_measured_frames_to_judge = resolve(MINIMUM_MEASURED_FRAMES_TO_JUDGE).value
@@ -320,20 +362,24 @@ def background_homogeneity_gate(
             limit=default_gap_ratio_threshold,
             limit_source=source,
         )
-    judged = 0
-    for _, bucket in _frames_by_exact_exposure(frames) if frames else []:
-        measured = [f for f in bucket if f.quality.sky_level_adu is not None]
-        if len(measured) >= minimum_measured_frames_to_judge:
-            judged += 1
-    if judged == 0:
+    judged_lengths = {
+        length
+        for _night, length, members in _comparable_frame_sets(frames)
+        if sum(f.quality.sky_level_adu is not None for f in members) >= minimum_measured_frames_to_judge
+    }
+    if not judged_lengths:
         return unchecked_gate(
             BACKGROUND_GATE_NAME,
-            "no exposure length had enough frames with a measured background to check for a split",
+            "no night had enough frames of one camera setting and exposure length with a measured "
+            "background to check for a split",
             source,
         )
     return passed_gate(
         BACKGROUND_GATE_NAME,
         limit=default_gap_ratio_threshold,
         limit_source=source,
-        detail=f"{judged} exposure length(s) checked, no split",
+        detail=(
+            f"{len(judged_lengths)} exposure length(s) checked, each night and camera setting on its "
+            "own, no split"
+        ),
     )

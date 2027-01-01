@@ -11,7 +11,7 @@ import statistics
 from types import SimpleNamespace
 
 from astrometricslib import PlannedExposures, Target
-from astrometricslib._internal.stacking import noise_ratio_after
+from astrometricslib._internal.stacking import hour_still_helps, noise_ratio_after
 
 
 def forecasts_from(noise_over_predicted: float | None) -> SimpleNamespace:
@@ -42,7 +42,13 @@ def forecasts_from(noise_over_predicted: float | None) -> SimpleNamespace:
         added_s = planned.count * planned.exposure_s
         skies = [frame.quality.sky_glow for frame in own if frame.quality.sky_glow]
         sky = planned.sky_rate_e_per_s_per_px
-        doubled = noise_ratio_after(1.0, 1.0, noise_over_predicted=noise_over_predicted)
+        usual_over_planned = statistics.median(skies) / sky if sky and skies else 1.0
+        helps = hour_still_helps(
+            exposure_s,
+            added_s,
+            noise_over_predicted=noise_over_predicted,
+            usual_over_planned_sky=usual_over_planned,
+        )
         return SimpleNamespace(
             forecast=SimpleNamespace(
                 exposure_s=exposure_s + added_s,
@@ -50,9 +56,9 @@ def forecasts_from(noise_over_predicted: float | None) -> SimpleNamespace:
                     exposure_s,
                     added_s,
                     noise_over_predicted=noise_over_predicted,
-                    usual_over_planned_sky=statistics.median(skies) / sky if sky and skies else 1.0,
+                    usual_over_planned_sky=usual_over_planned,
                 ),
-                more_time_helps=None if noise_over_predicted is None else doubled <= 0.9,
+                more_time_helps=helps if noise_over_predicted is not None else (None if helps else False),
                 limiting_magnitude=None,
             )
         )

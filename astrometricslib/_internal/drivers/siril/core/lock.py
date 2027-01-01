@@ -157,11 +157,11 @@ def siril_process_lock(
         if job_logger:
             job_logger.info(waiting_message)
 
-    # A free slot is taken at once, so the message only appears when the
-    # wait lasts past a second. Otherwise every run would read as queued.
+    # The message only appears when every slot is held and the wait then
+    # lasts past a second. A busy computer that is slow to take a free slot
+    # must not read as queued, and a slot freed at once is not worth a line.
     wait_announcer = threading.Timer(_SIRIL_WAIT_ANNOUNCE_SECONDS, _announce_wait)
     wait_announcer.daemon = True
-    wait_announcer.start()
 
     wait_started_at = time.monotonic()
     # A stack's timeout reads this tally from another thread while this one
@@ -171,7 +171,12 @@ def siril_process_lock(
     stop_open_wait = bound_tally.start_open_wait() if bound_tally is not None else None
     try:
         with acquire_resource_slot(
-            configuration, "job", slot_count, work_name=work_name, wait_logger=job_logger
+            configuration,
+            "job",
+            slot_count,
+            work_name=work_name,
+            wait_logger=job_logger,
+            on_wait=wait_announcer.start,
         ):
             # Recorded whether or not the wait was long: the stacking
             # timeout adds this back to its budget, and a queue that exists

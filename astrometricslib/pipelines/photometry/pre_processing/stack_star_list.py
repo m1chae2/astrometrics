@@ -55,12 +55,14 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
+from astrometricslib.pipelines.astrometry.processing.detections import read_kept_extended_positions
 from astrometricslib.pipelines.astrometry.processing.gaia_field_matching import propagate_gaia_positions
 from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import (
     load_field_gaia_stars,
     tiles_under_image,
 )
 from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import APERTURE_RADIUS_PX
+from astrometricslib.pipelines.shared.catalog_star_identity import CATALOG_MATCH_RADIUS_ARCSEC
 from astrometricslib.utilities.gaia_record_ids import gaia_record_id
 from astrometricslib.utilities.stack_labels import read_stack_wcs
 
@@ -71,6 +73,7 @@ __all__ = [
     "SeedStars",
     "add_stars_outside_the_stack",
     "merge_blended_stars",
+    "read_extended_star_ids",
     "read_run_star_list",
     "seed_stars_for_session",
 ]
@@ -212,6 +215,10 @@ class RunStarList:
     merged_into : `dict` [`str`, `str`]
         For each star `merge_blended_stars` removed, the id of the brighter
         star that absorbed it.
+    extended_ids : `set` [`str`]
+        The ids of the stars whose image in the stack is extended (see
+        `read_extended_star_ids`). They are measured, and never used as
+        comparison stars.
     """
 
     library_ids: list[str] = field(default_factory=list)
@@ -237,6 +244,7 @@ class RunStarList:
     outside_gaia_rows: dict[str, Any] = field(default_factory=dict)
     without_position_ids: list[str] = field(default_factory=list)
     merged_into: dict[str, str] = field(default_factory=dict)
+    extended_ids: set[str] = field(default_factory=set)
 
     def __len__(self) -> int:
         """Count the stars.
@@ -267,6 +275,49 @@ class RunStarList:
             pmra_mas_per_year=self.pmra_mas_per_year[indices],
             pmdec_mas_per_year=self.pmdec_mas_per_year[indices],
         )
+
+
+def read_extended_star_ids(detections: Any, stack_path: str) -> set[str]:
+    """Find the stars whose light is mixed with an image that is not a point.
+
+    The star finder lists an extended detection only when a bright catalog
+    star sits on it (see `catalog_matching.keep_bright_star_detections`).
+    The saved list next to the stack says which those are. Every row of the
+    ``detections`` table within one measuring circle of such an image, or
+    within the catalog match radius when that is wider, holds its light. The
+    reach also covers a row that the run placed a little off the saved
+    position (a close pair kept as one star, or a clipped star's center).
+
+    Parameters
+    ----------
+    detections : `astropy.table.QTable`
+        The stack's ``detections`` table (``star_id``, ``xcentroid`` and
+        ``ycentroid``, in 0-based pixels).
+    stack_path : `str`
+        The stack.
+
+    Returns
+    -------
+    ids : `set` [`str`]
+        The star ids. Empty when the stack has none, or has no saved list or
+        plate solution.
+    """
+    positions = read_kept_extended_positions(stack_path)
+    stack_wcs = read_stack_wcs(stack_path) if positions else None
+    if stack_wcs is None or len(detections) == 0:
+        return set()
+    pixel_scale_arcsec = float(np.mean(proj_plane_pixel_scales(stack_wcs.celestial))) * 3600.0
+    radius_px = max(
+        float(resolve(CATALOG_MATCH_RADIUS_ARCSEC).value) / pixel_scale_arcsec,
+        float(resolve(APERTURE_RADIUS_PX).value),
+    )
+    x = np.array([getattr(value, "value", value) for value in detections["xcentroid"]], dtype=float)
+    y = np.array([getattr(value, "value", value) for value in detections["ycentroid"]], dtype=float)
+    found: set[str] = set()
+    for column, row in positions:
+        near = np.flatnonzero(np.hypot(x - column, y - row) <= radius_px)
+        found.update(str(detections["star_id"][index]) for index in near.tolist())
+    return found
 
 
 def read_run_star_list(detections: Any, catalog_access: Any, chunk_size: int = 2000) -> RunStarList:
@@ -373,9 +424,10 @@ def add_stars_outside_the_stack(
 ) -> None:
     """Add the Gaia stars that lie on a frame but outside the stack's area.
 
-    The Gaia stars come from the local cache only; nothing is downloaded. A
-    tile that is not in the cache is counted in `missing_gaia_tile_count` and
-    its stars are left out.
+    The Gaia stars come from the stored catalogs only; nothing is
+    downloaded. A tile not stored to the depth wanted is counted in
+    `missing_gaia_tile_count`; its stars are left out unless the downloaded
+    Gaia catalog holds its brighter ones.
 
     Parameters
     ----------

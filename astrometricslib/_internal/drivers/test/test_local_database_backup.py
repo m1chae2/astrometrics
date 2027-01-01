@@ -1,15 +1,13 @@
-"""Purpose: Tests for the safe SQLite snapshot and the catalog backup.
+"""Purpose: Tests for the safe SQLite snapshot.
 
 Description: Checks that a snapshot holds the data (including changes still in
-the write-ahead log), that a broken source leaves no copy behind, and that
-`backup_catalog_database` keeps its return contract.
+the write-ahead log), and that a broken source leaves no copy behind.
 """
 
 import sqlite3
 from pathlib import Path
-from types import SimpleNamespace
 
-from astrometricslib._internal.drivers.local_database import backup_catalog_database, snapshot_sqlite_database
+from astrometricslib._internal.drivers.local_database import snapshot_sqlite_database
 
 
 def _make_wal_database(database_path: Path) -> sqlite3.Connection:
@@ -55,18 +53,3 @@ def test_snapshot_of_a_non_database_leaves_no_copy(tmp_path: Path) -> None:
 
     assert not snapshot_sqlite_database(str(source_path), str(destination_path))
     assert not destination_path.exists()
-
-
-def test_backup_catalog_database_returns_path_or_none(tmp_path: Path) -> None:
-    """The backup returns None with no database, and a usable path with one."""
-    app_config = SimpleNamespace(get_library_path=lambda: tmp_path)
-    assert backup_catalog_database(app_config) is None
-
-    _make_wal_database(tmp_path / "astrometrics.db").close()
-    backup_path = backup_catalog_database(app_config)
-
-    assert backup_path is not None
-    assert backup_path.endswith(".bak")
-    copy = sqlite3.connect(backup_path)
-    assert copy.execute("SELECT count(*) FROM targets").fetchone() == (1,)
-    copy.close()

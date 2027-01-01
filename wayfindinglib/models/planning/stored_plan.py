@@ -17,10 +17,10 @@ from typing import Literal
 
 from pydantic import AliasChoices, BaseModel, Field
 
-from wayfindinglib.models.planning.observation import ObservationPlan
+from wayfindinglib.models.planning.observation import ExposureRequest, ObservationPlan
 from wayfindinglib.models.planning.observation_schedule import ChecklistItem, Fault, WeatherSample
 
-__all__ = ["ObservationRun", "StoredObservation", "StoredSchedule", "SuggestionRecord"]
+__all__ = ["CarriedCalibration", "ObservationRun", "StoredObservation", "StoredSchedule", "SuggestionRecord"]
 
 
 class ObservationRun(BaseModel):
@@ -55,7 +55,8 @@ class ObservationRun(BaseModel):
 class SuggestionRecord(BaseModel):
     """Why the library suggested an observation, and what it was based on.
 
-    An observation the user accepted keeps this.
+    It stays on the observation for good, whatever its status becomes. An
+    observation that someone creates has none.
     """
 
     reason: str = Field(default="", description="The reason, in plain words.")
@@ -87,11 +88,21 @@ class StoredObservation(BaseModel):
     state: Literal["suggested", "dismissed", "planned"] = "planned"
     plan: ObservationPlan = Field(default_factory=ObservationPlan)
     suggestion: SuggestionRecord | None = None
+    placed_by_app: bool = Field(
+        default=False,
+        description="Set while a suggestion is in a schedule because the app chose it, and you have not "
+        "changed it. Taken out before it ran, it is a suggestion again.",
+    )
     runs: list[ObservationRun] = Field(default_factory=list, description="Oldest first.")
     notes: str = ""
     skipped_at: datetime | None = Field(
         default=None,
         description="When the user ended this target for good tonight. No later run takes it.",
+    )
+    finished_at: datetime | None = Field(
+        default=None,
+        description="When the user marked it finished with the pictures it has. No run takes another "
+        "picture of it; its darks are still taken.",
     )
     telescope_rows: dict[int, int] | None = Field(
         default=None,
@@ -110,6 +121,14 @@ class StoredObservation(BaseModel):
     revision: int = Field(default=0, ge=0)
 
 
+class CarriedCalibration(BaseModel):
+    """A `calibration` row that earlier nights did not finish."""
+
+    row: ExposureRequest = Field(description="The settings the row is counted by.")
+    since_night: str = Field(description="The first night whose frames count for it.")
+    credited: int = Field(description="How many of the frames since then the earlier nights kept.")
+
+
 class StoredSchedule(BaseModel):
     """One row of the table ``night_schedules``."""
 
@@ -119,6 +138,19 @@ class StoredSchedule(BaseModel):
     state: Literal["suggested", "planned"] = "planned"
     reason: str = Field(default="", description="Why the last run ended early. Empty when it did not.")
     observation_ids: list[str] = Field(default_factory=list, description="In the order to take them.")
+    calibration: list[ExposureRequest] = Field(
+        default_factory=list,
+        description="The night's own dark, flat and bias rows. A record without any has none.",
+    )
+    carried_calibration: list[CarriedCalibration] = Field(
+        default_factory=list, description="The rows of `calibration` that came from earlier nights."
+    )
+    calibration_moved_on: int | None = Field(
+        default=None,
+        description="Set once the night is over and its calibration was dealt with: the dark and bias "
+        "frames that moved on to a later night, 0 when none did. `calibration` then holds what the night "
+        "took of darks and biases, which is not counted again, and its flat rows as they were.",
+    )
     checklist: list[ChecklistItem] = Field(default_factory=list)
     weather: list[WeatherSample] = Field(default_factory=list)
     faults: list[Fault] = Field(default_factory=list)

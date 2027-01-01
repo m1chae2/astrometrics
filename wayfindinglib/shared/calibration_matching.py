@@ -3,7 +3,8 @@
 Description: Which darks and flats fit light frames is the stacker's rule,
 asked through `calibration.match`. `covering_frames` reads its answer, and
 `missing_calibration` lists the dark and flat rows that a plan could add for
-what the library does not cover.
+what the library does not cover. `same_calibration` and `merge_calibration`
+say which dark, flat and bias rows of a plan are taken as the same frames.
 """
 
 import math
@@ -28,8 +29,11 @@ __all__ = [
     "MASTER_FRAMES",
     "covering_frames",
     "filter_name",
+    "flat_start_exposure",
+    "merge_calibration",
     "missing_calibration",
     "read_number",
+    "same_calibration",
 ]
 
 CalibrationCover = Any
@@ -49,7 +53,7 @@ from. Design estimate."""
 
 _UNKNOWN_FLAT_EXPOSURE_S = 1.0
 """The exposure of a flat row when no flat through the filter was ever taken.
-The model needs one; the apps show no exposure for a flat row."""
+Also the first try of an automatic flat then."""
 
 
 def read_number(value: object) -> float | None:
@@ -140,6 +144,96 @@ def _agrees(row: ExposureRequest, light: ExposureRequest) -> bool:
             (row.binning, light.binning),
         )
     )
+
+
+def same_calibration(first: ExposureRequest, second: ExposureRequest) -> bool:
+    """Say whether two calibration rows are taken as the same frames.
+
+    Parameters
+    ----------
+    first, second : `ExposureRequest`
+        Two dark, flat or bias rows.
+
+    Returns
+    -------
+    is_same : `bool`
+        Whether they are of one frame type, and gain, offset and binning agree
+        where both rows name them. Darks also have the same exposure, flats
+        the same filter and the same exposure (or both none). A bias is always
+        taken with the shortest exposure, so its own says nothing.
+    """
+    if first.frame_type != second.frame_type or not _agrees(first, second):
+        return False
+    if first.frame_type == FrameType.BIAS:
+        return True
+    if first.frame_type == FrameType.FLAT and filter_name(first.filter) != filter_name(second.filter):
+        return False
+    if first.exposure_s is None or second.exposure_s is None:
+        return first.exposure_s is None and second.exposure_s is None
+    return math.isclose(first.exposure_s, second.exposure_s)
+
+
+def merge_calibration(rows: Sequence[ExposureRequest]) -> list[ExposureRequest]:
+    """Take equal calibration rows once, with the largest count asked for.
+
+    Parameters
+    ----------
+    rows : `~collections.abc.Sequence` [`ExposureRequest`]
+        The dark, flat and bias rows of a night.
+
+    Returns
+    -------
+    rows : `list` [`ExposureRequest`]
+        Each once, in the order first asked for. A gain or offset that only a
+        later row names is kept.
+    """
+    merged: list[ExposureRequest] = []
+    for row in rows:
+        place = next((index for index, other in enumerate(merged) if same_calibration(other, row)), None)
+        if place is None:
+            merged.append(row)
+            continue
+        other = merged[place]
+        merged[place] = other.model_copy(
+            update={
+                "count": max(other.count, row.count),
+                "gain": row.gain if other.gain is None else other.gain,
+                "offset": row.offset if other.offset is None else other.offset,
+            }
+        )
+    return merged
+
+
+def flat_start_exposure(flats: Sequence[Any], row: ExposureRequest) -> float:
+    """Give the exposure an automatic flat is tried with first.
+
+    Parameters
+    ----------
+    flats : `~collections.abc.Sequence`
+        The library's flat frames through the row's filter.
+    row : `ExposureRequest`
+        The flat row.
+
+    Returns
+    -------
+    exposure_s : `float`
+        The median of the flats at the row's gain and offset, else of all of
+        them, else 1 second.
+    """
+    wanted = ((row.gain, "gain"), (row.offset, "offset"))
+    usual, fitting = [], []
+    for frame in flats:
+        exposure_s = frame.capture.exposure_s
+        if exposure_s is None or exposure_s <= 0:
+            continue
+        usual.append(float(exposure_s))
+        if all(
+            value is None or read_number(getattr(frame.capture, name)) in (None, value)
+            for value, name in wanted
+        ):
+            fitting.append(float(exposure_s))
+    found = fitting or usual
+    return median(found) if found else _UNKNOWN_FLAT_EXPOSURE_S
 
 
 def covering_frames(found: Any) -> int:

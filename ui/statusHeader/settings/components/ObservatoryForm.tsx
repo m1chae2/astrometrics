@@ -1,7 +1,7 @@
-import { Checkbox } from '../../../common/components/Checkbox';
 import { TextInput } from '../../../common/components/TextInput';
 import { SettingsRow } from './SettingsRow';
 import { ObservatorySourceControl } from './ObservatorySourceControl';
+import { TelescopeComputerSetup } from './TelescopeComputerSetup';
 import { ConfigData } from '../utils/configUtils';
 import { useAstrometrics } from '../../../common/context/AstrometricsContext';
 import { UseCurrentLocation } from './UseCurrentLocation';
@@ -11,9 +11,6 @@ interface ObservatoryFormProps {
     configData: ConfigData;
     handleConfigChange: (section: string, key: string, value: string) => void;
     loadingConfig?: boolean;
-    controllerModeEnabled: boolean;
-    isChangingControlMode: boolean;
-    onSetControlMode: (enterController: boolean) => void;
     /** The values the user changed and has not saved. */
     configPatch?: ConfigData;
     /** True while the form has changes that are not saved. */
@@ -33,9 +30,6 @@ export const ObservatoryForm: React.FC<ObservatoryFormProps> = ({
     configData,
     handleConfigChange,
     loadingConfig = false,
-    controllerModeEnabled,
-    isChangingControlMode,
-    onSetControlMode,
     hasUnsavedChanges = false,
     configPatch = {},
 }) => {
@@ -56,6 +50,7 @@ export const ObservatoryForm: React.FC<ObservatoryFormProps> = ({
                         disabled={loadingConfig}
                     />
                 </SettingsRow>
+                <TelescopeComputerSetup />
                 <SettingsRow label="INDI Port" isInput>
                     <TextInput
                         value={String(configData[TELESCOPE_SECTION]?.['indi_port'] ?? '')}
@@ -91,18 +86,6 @@ export const ObservatoryForm: React.FC<ObservatoryFormProps> = ({
                     onFill={(key, value) => handleConfigChange(LOCATION_SECTION, key, value)}
                     disabled={loadingConfig || isSessionOn}
                 />
-            </div>
-
-            <div className="settings__divider">
-                <h4>Safety</h4>
-                <div>
-                    <Checkbox
-                        className="settings__field settings__field--row"
-                        label="Allow Telescope Commands"
-                        checked={controllerModeEnabled} onChange={(e) => onSetControlMode(e.target.checked)} disabled={loadingConfig || isChangingControlMode}
-                    />
-                    <div className="settings__help settings__help--checkbox">When off, the app only watches the telescope.</div>
-                </div>
             </div>
         </div>
     );

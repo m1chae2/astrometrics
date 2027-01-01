@@ -1,8 +1,16 @@
 """Purpose: Test the simulated motors of the mount, with a clock of our own."""
 
+from pathlib import Path
+
 import pytest
 
-from simulator.motor_controller import FASTEST_DEG_PER_SECOND, STEP_ORIGIN, MotorController
+from simulator.motor_controller import (
+    FASTEST_DEG_PER_SECOND,
+    PARK_DEC_STEPS,
+    STEP_ORIGIN,
+    MotorController,
+    read_hidden_steps,
+)
 
 
 class Motors:
@@ -123,3 +131,59 @@ def test_wrong_commands_are_refused() -> None:
     motors.answer("G110")
     motors.answer("J1")
     assert motors.answer("G110") == "!2"
+
+
+@pytest.mark.parametrize(("short_deg", "stops_at_deg"), [(0.0, 90.0), (29.0, 119.0)])
+def test_a_park_can_stop_short_of_home(short_deg: float, stops_at_deg: float) -> None:
+    """As on 29 December 2026: the move ends early, only for the park."""
+    now = [0.0]
+    motors = MotorController(lambda: now[0], park_short_deg=short_deg)
+    motors.answer("F3")
+    per_degree = 8064
+
+    def slew(turn: str, degrees: float) -> float:
+        """Slew the declination axis and wait for it.
+
+        Returns
+        -------
+        degrees : `float`
+            Where it stands then, from where the count began.
+        """
+        motors.answer(f"G20{turn}")
+        motors.answer(f"H2{_text(round(degrees * per_degree))}")
+        motors.answer("J2")
+        now[0] += 60.0
+        answer = motors.answer("j2")
+        return (int.from_bytes(bytes.fromhex(answer[1:]), "little") - STEP_ORIGIN) / per_degree
+
+    assert PARK_DEC_STEPS - STEP_ORIGIN == 90 * per_degree
+    assert slew("0", 150.0) == pytest.approx(150.0)
+    assert slew("1", 60.0) == pytest.approx(stops_at_deg)
+
+
+def test_a_count_put_back_after_a_slew_hides_the_turn() -> None:
+    """As the driver does to take up play. A count set at connect does not."""
+    now = [0.0]
+    told: list[tuple[float, float]] = []
+    motors = MotorController(lambda: now[0], on_hidden=lambda ra, dec: told.append((ra, dec)))
+    motors.answer("F3")
+    motors.answer(f"E2{_text(PARK_DEC_STEPS)}")
+    start = motors.answer("j1")[1:]
+
+    for command in ("G120", f"H1{_text(5040)}", "J1"):
+        motors.answer(command)
+    now[0] += 60.0
+    assert motors.answer("j1")[1:] != start
+    motors.answer(f"E1{start}")
+
+    assert motors.answer("j1")[1:] == start
+    assert told == [(5040.0, 0.0)]
+    motors.answer(f"E1{_text(STEP_ORIGIN + 100)}")
+    assert told == [(5040.0, 0.0)]
+
+
+def test_the_hidden_steps_are_read_and_are_none_without_a_file(tmp_path: Path) -> None:
+    """The pointing reads them from the file that the motors write."""
+    assert read_hidden_steps(tmp_path / "steps") == (0.0, 0.0)
+    (tmp_path / "steps").write_text("5040.0 -87.0\n")
+    assert read_hidden_steps(tmp_path / "steps") == (5040.0, -87.0)

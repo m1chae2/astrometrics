@@ -17,7 +17,7 @@ import logging
 import os
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -35,6 +35,10 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.shared.quality.clipped_frames import CLIPPED_FRAME_ZERO_FRACTION
+from astrometricslib.pipelines.shared.quality.saturation import (
+    SATURATED_FRAME_FRACTION,
+    clip_and_linearity_levels,
+)
 from astrometricslib.pipelines.stacking.post_processing.exposure_saturation import (
     DEFAULT_STAR_FWHM_PIXELS,
     FrameSaturation,
@@ -46,6 +50,9 @@ from astrometricslib.pipelines.stacking.processing.group_combination import FRAM
 from astrometricslib.pipelines.stacking.processing.group_gains import (
     GroupGainMeasurement,
 )
+
+if TYPE_CHECKING:
+    from astrometricslib._internal.drivers.driver_set import Drivers
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +104,18 @@ CLIPPING_PEAK_FRACTION = TunedParameter(
 with a margin of 20% for a change in seeing or sky. Design estimate."""
 
 
+def _spread_frames(frames: list[Any], count: int) -> list[Any]:
+    """Pick a few frames spread evenly through a group.
+
+    Returns
+    -------
+    picked : `list`
+        At most `count` frames, in their order.
+    """
+    positions = {round(position) for position in np.linspace(0, len(frames) - 1, min(count, len(frames)))}
+    return [frames[position] for position in sorted(positions)]
+
+
 def measure_group_saturation(frames: list[Any], sample_count: int | None = None) -> list[FrameSaturation]:
     """Measure saturation in a few raw frames spread through an exposure group.
 
@@ -119,12 +138,8 @@ def measure_group_saturation(frames: list[Any], sample_count: int | None = None)
     default_star_fwhm_pixels = resolve(DEFAULT_STAR_FWHM_PIXELS).value
     if not frames:
         return []
-    positions = sorted({
-        round(position) for position in np.linspace(0, len(frames) - 1, min(sample_count, len(frames)))
-    })
     measurements = []
-    for position in positions:
-        frame = frames[position]
+    for frame in _spread_frames(frames, sample_count):
         try:
             data = np.asarray(read_data(frame.path))
         except OSError as read_error:
@@ -133,6 +148,42 @@ def measure_group_saturation(frames: list[Any], sample_count: int | None = None)
         ceiling_adu = resolve_camera_profile(frame.capture.camera).clip_ceiling_adu.value
         measurements.append(measure_frame_saturation(data, ceiling_adu, float(default_star_fwhm_pixels)))
     return measurements
+
+
+def clipped_spectrum_share(frames: list[Any], drivers: Drivers | None = None) -> float | None:
+    """Count in which share of the frames the brightest spectrum is too bright.
+
+    Too bright means outside the range in which the camera's counts follow the
+    light (its linearity limit, or its clip level when the limit is not known).
+    The star's own dot is not counted. It is often clipped while the spectrum
+    beside it is sound.
+
+    Parameters
+    ----------
+    frames : `list` [`FrameRecord`]
+        The spectral frames of one exposure length. A few of them are read.
+    drivers : `Drivers`, optional
+        The outside services the caller chose.
+
+    Returns
+    -------
+    share : `float` or `None`
+        The share of the frames that show the spectrum, or `None` when none
+        does.
+    """
+    # Spectroscopy is a sibling pipeline that itself uses stacking.
+    from astrometricslib.pipelines.spectroscopy.frame_check import spectrum_peak_fraction
+
+    if not frames:
+        return None
+    sampled = _spread_frames(frames, resolve(FRAMES_SAMPLED_PER_GROUP).value)
+    profile = resolve_camera_profile(frames[0].capture.camera)
+    levels = clip_and_linearity_levels(profile)
+    limit_adu = min(levels.clip_level_adu, levels.linearity_level_adu or levels.clip_level_adu)
+    limit = limit_adu / float(profile.clip_ceiling_adu.value)
+    peaks = [peak for frame in sampled if (peak := spectrum_peak_fraction(frame, drivers)) is not None]
+    clipped = [peak >= limit for peak in peaks]
+    return sum(clipped) / len(clipped) if clipped else None
 
 
 @dataclass(frozen=True)
@@ -570,8 +621,9 @@ def raw_frame_clipping_gate(diagnostics: dict[str, Any]) -> GateResult:
     diagnostics : `dict`
         The stacking run's diagnostics. The measured zero shares are read from
         ``"exposure_group_frame_zero_fractions"``: a list of
-        ``{"exposure_s", "frame_zero_fraction"}`` entries, one per
-        stacked group.
+        ``{"exposure_s", "frame_zero_fraction"}`` entries, one per group. A
+        group of a length that ``"exposure_group_summaries"`` shows left out
+        is not judged.
 
     Returns
     -------
@@ -585,7 +637,15 @@ def raw_frame_clipping_gate(diagnostics: dict[str, Any]) -> GateResult:
         "share of raw pixels at exactly zero; 0.2 sits between the clipped 1 s and the clean 2 s "
         "groups of the Vega session (ASI533MM Pro, offset 0)"
     )
-    measured = diagnostics.get("exposure_group_frame_zero_fractions") or []
+    groups = diagnostics.get("exposure_group_summaries") or []
+    combined = {float(group["exposure_s"]) for group in groups if not group.get("left_out_reason")}
+    left_out = {float(group["exposure_s"]) for group in groups if group.get("left_out_reason")} - combined
+    # A length whose every group was left out says nothing of the stack.
+    measured = [
+        entry
+        for entry in diagnostics.get("exposure_group_frame_zero_fractions") or []
+        if float(entry["exposure_s"]) not in left_out
+    ]
     if not measured:
         return unchecked_gate(
             RAW_FRAME_CLIPPING_GATE_NAME,
@@ -619,13 +679,17 @@ def raw_frame_clipping_gate(diagnostics: dict[str, Any]) -> GateResult:
 
 
 def brightest_star_clipping_gate(
-    groups: Sequence[ExposureGroupSummary], saturated_share_of: Callable[[float], float | None]
+    groups: Sequence[ExposureGroupSummary],
+    saturated_share_of: Callable[[float], float | None],
+    is_spectral: bool = False,
 ) -> GateResult:
     """Judge whether the exposure is too long for the stars.
 
     A clipped star loses the top of its light, so its brightness and color are
     wrong. Nearly every field has a few such stars, so the check fails only
-    when they are a large share of the stars.
+    when they are a large share of the stars. A spectral stack is judged by its
+    brightest spectrum. It fails when no exposure length is short enough for
+    it, because where a long exposure is clipped a shorter one fills in.
 
     Parameters
     ----------
@@ -634,35 +698,60 @@ def brightest_star_clipping_gate(
     saturated_share_of : `Callable` [[`float`], `float` or `None`]
         Gives the share of the listed stars that are clipped in the frames of
         an exposure length, or `None` when it is not known. Asked only for a
-        group whose brightest star is clipped.
+        group whose brightest star is clipped. For a spectral stack, the share
+        of the frames whose brightest spectrum is clipped.
+    is_spectral : `bool`, optional
+        Whether the stack is spectral.
 
     Returns
     -------
     result : `GateResult`
         Failed when the share is above the limit in a group. The measured
-        value is the largest share. Not checked when no group has a peak, or
+        value is the largest share, or the smallest for a spectral stack. Not
+        checked when no group has a peak, or
         no share could be measured.
     """
     limit = float(resolve(SATURATED_STAR_SHARE).value)  # type: ignore[arg-type]
     clipping = float(resolve(CLIPPING_PEAK_FRACTION).value)  # type: ignore[arg-type]
     limit_source = "a share that sets overlong exposures apart from fields with a few bright stars"
-    peaks = [
-        (group, group.brightest_star_peak_fraction)
+    # A star can be clipped so heavily that its peak cannot be estimated.
+    judged = [
+        group
         for group in groups
-        if group.brightest_star_peak_fraction is not None and not group.left_out_reason
+        if not group.left_out_reason and (group.saturated or group.brightest_star_peak_fraction is not None)
     ]
-    if not peaks:
+    if not judged:
         return unchecked_gate(
             BRIGHTEST_STAR_CLIPPING_GATE_NAME, "no star's peak could be measured in the frames", limit_source
         )
-    shares = {
-        group.exposure_s: saturated_share_of(group.exposure_s) if peak >= clipping else 0.0
-        for group, peak in peaks
-    }
-    known = {exposure_s: share for exposure_s, share in shares.items() if share is not None}
+    known: dict[float, float] = {}
+    for group in judged:
+        clips = group.saturated or (group.brightest_star_peak_fraction or 0.0) >= clipping
+        share = saturated_share_of(group.exposure_s) if clips else 0.0
+        if share is not None:
+            # Two groups can have one length (different camera offsets), so
+            # the worse of them stands for it.
+            known[group.exposure_s] = max(share, known.get(group.exposure_s, 0.0))
     if not known:
-        return unchecked_gate(
-            BRIGHTEST_STAR_CLIPPING_GATE_NAME, "the stars of the frames could not be counted", limit_source
+        missing = (
+            "no spectrum was found in the frames"
+            if is_spectral
+            else "the stars of the frames could not be counted"
+        )
+        return unchecked_gate(BRIGHTEST_STAR_CLIPPING_GATE_NAME, missing, limit_source)
+    if is_spectral:
+        limit = float(resolve(SATURATED_FRAME_FRACTION).value)
+        limit_source = "half of the frames that were looked at"
+        best = min(known.values())
+        if best < limit:
+            return passed_gate(BRIGHTEST_STAR_CLIPPING_GATE_NAME, best, limit, limit_source)
+        return failed_gate(
+            BRIGHTEST_STAR_CLIPPING_GATE_NAME,
+            "The brightest spectrum is too bright for the camera at every exposure length in the stack. "
+            f"Its color and lines are wrong. Exposures shorter than {min(known):g} s would help.",
+            measured_value=best,
+            limit=limit,
+            limit_source=limit_source,
         )
     worst = max(known.values())
     if worst <= limit:

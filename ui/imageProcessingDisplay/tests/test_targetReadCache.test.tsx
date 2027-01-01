@@ -161,14 +161,14 @@ describe('useGroupedFrameStats keeps its answer', () => {
         expect(countCalls('target:get_frames_grouped', 'M 81')).toBe(1);
     });
 
-    /** The stacking panel and the calibration line mount together and share one call. */
+    /** Two users of the hook mount together and share one call. */
     it('makes one call for two users of the same target at once', async () => {
         const queryClient = new QueryClient();
         const { wrapper } = createQueryClientTestWrapper(queryClient);
         const stackingPanel = renderHook(() => useGroupedFrameStats('M 81'), { wrapper });
-        const calibrationLine = renderHook(() => useGroupedFrameStats('M 81'), { wrapper });
+        const secondUser = renderHook(() => useGroupedFrameStats('M 81'), { wrapper });
         await waitFor(() => expect(stackingPanel.result.current.groups).toHaveLength(1));
-        await waitFor(() => expect(calibrationLine.result.current.groups).toHaveLength(1));
+        await waitFor(() => expect(secondUser.result.current.groups).toHaveLength(1));
         expect(countCalls('target:get_frames_grouped', 'M 81')).toBe(1);
     });
 });

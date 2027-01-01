@@ -24,6 +24,8 @@ from astrometricslib._internal.drivers.siril.stacking.spectral_stacker import ST
 from astrometricslib.foundation.work_progress import WorkLabel, current_work_label
 from astrometricslib.models.target import FrameRecord
 from astrometricslib.models.test.frame_support import make_frame
+from astrometricslib.pipelines.stacking import stack_runner
+from astrometricslib.pipelines.stacking.processing import group_combination
 from astrometricslib.pipelines.stacking.stack_runner import (
     MINIMUM_REGISTERED_FRACTION,
     run_siril_stack,
@@ -488,6 +490,108 @@ def test_each_group_reports_its_frames_dark_and_where_its_stack_is_kept(
     assert manifest["combined_stack"] == "Vega_SPEC.fits"
     assert [group["exposure_s"] for group in manifest["groups"]] == [0.5, 5.0]
     assert "weight" in manifest["groups"][0]
+
+
+def _offset_frames(exposure: str, offset: int, name: str) -> list[FrameRecord]:
+    """Build six frames of one exposure length and camera offset.
+
+    Returns
+    -------
+    frames : `list` [`FrameRecord`]
+        The frames, numbered after `name`.
+    """
+    return [make_frame(path=f"{name}_{index}", exposure_s=exposure, offset=offset) for index in range(6)]
+
+
+def test_two_groups_of_one_length_at_different_offsets_keep_their_own_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two 300 s groups never share a file (NGC 2403, three groups)."""
+    real_combine = group_combination.combine_exposure_group_images
+    combined_skies: list[float] = []
+
+    def recording_combine(images: list[np.ndarray], *arguments: Any, **options: Any) -> Any:
+        """Note the sky of every image the combine is given, then combine.
+
+        Returns
+        -------
+        combination : `ExposureGroupCombination`
+            What the real combine gives.
+        """
+        combined_skies.extend(float(np.median(image)) for image in images)
+        return real_combine(images, *arguments, **options)
+
+    def unmoved(
+        stacked: list[Any], _reference_index: int, _target_id: str
+    ) -> tuple[list[np.ndarray], list[np.ndarray], list[None]]:
+        """Stand in for Siril's alignment: leave the images where they are.
+
+        Returns
+        -------
+        images, masks, alignments : `list`
+            The group stacks, full data masks and no alignment records.
+        """
+        images = [result.image for result in stacked]
+        return images, [np.ones(image.shape, dtype=bool) for image in images], [None] * len(images)
+
+    monkeypatch.setattr(group_combination, "combine_exposure_group_images", recording_combine)
+    monkeypatch.setattr(stack_runner, "_siril_alignment", unmoved)
+    frames = (
+        _offset_frames("58.0", 10, "short")
+        + _offset_frames("300.0", 0, "february")
+        + _offset_frames("300.0", 10, "december")
+    )
+    driver = FakeSirilDriver(
+        tmp_path,
+        [{"registered": 6, "fill": 0.05}, {"registered": 6, "fill": 0.2}, {"registered": 6, "fill": 0.25}],
+    )
+    names = [
+        "NGC_2403_L_Stacked_exp58s.fits",
+        "NGC_2403_L_Stacked_exp300s_offset0.fits",
+        "NGC_2403_L_Stacked_exp300s_offset10.fits",
+    ]
+
+    path, diagnostics = run_siril_stack(driver, frames, "NGC 2403", "NGC_2403_L_Stacked.fits", None, False)
+
+    assert [call["output_file"] for call in driver.calls] == names
+    assert path == str(tmp_path / "NGC_2403_L_Stacked.fits")
+    kept = tmp_path / "groups"
+    assert sorted(entry.name for entry in kept.glob("*.fits")) == sorted(names)
+    skies = [0.05, 0.2, 0.25]
+    assert [float(np.median(fits.getdata(kept / name))) for name in names] == pytest.approx(skies, abs=0.01)
+    assert combined_skies == pytest.approx(skies, abs=0.01)
+    entries = diagnostics["exposure_group_summaries"]
+    assert [entry["stack_path"] for entry in entries] == [str(kept / name) for name in names]
+    assert [entry["frames_stacked"] for entry in entries] == [6, 6, 6]
+    assert fits.getheader(path)["STACKCNT"] == 18
+    assert len((tmp_path / "NGC_2403_L_Stacked_Registration.seq").read_text().splitlines()) == 18
+
+
+def test_log_lines_tell_two_groups_of_one_length_apart(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A warning about one of two 300 s groups says which offset it is."""
+    frames = _offset_frames("300.0", 0, "february") + _offset_frames("300.0", 10, "december")
+    driver = FakeSirilDriver(tmp_path, [{"ok": False}, {"registered": 6}])
+
+    with caplog.at_level(logging.INFO):
+        run_siril_stack(driver, frames, "NGC 2403", "NGC_2403_L_Stacked.fits", None, False)
+
+    assert "as 2 exposure groups (300 s (offset 0), 300 s (offset 10))" in caplog.text
+    assert "The 300 s (offset 0) exposure group (6 frames) of 'NGC 2403' could not be stacked" in caplog.text
+
+
+def test_a_length_that_occurs_once_keeps_its_plain_file_name(tmp_path: Path) -> None:
+    """Different offsets add nothing to names that already differ."""
+    frames = _offset_frames("58.0", 0, "short") + _offset_frames("300.0", 10, "long")
+    driver = FakeSirilDriver(tmp_path, [{"registered": 6, "fill": 0.05}, {"registered": 6, "fill": 0.2}])
+
+    run_siril_stack(driver, frames, "NGC 2403", "NGC_2403_L_Stacked.fits", None, False)
+
+    assert [call["output_file"] for call in driver.calls] == [
+        "NGC_2403_L_Stacked_exp58s.fits",
+        "NGC_2403_L_Stacked_exp300s.fits",
+    ]
 
 
 def test_a_group_that_shares_no_field_with_the_others_is_left_out(tmp_path: Path) -> None:

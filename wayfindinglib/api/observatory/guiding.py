@@ -3,19 +3,15 @@
 Description: Starts and stops guiding, takes guide
 exposures, computes the pulse that corrects a measured drift and follows
 the guiding going on now (its root-mean-square (RMS) error, through the
-guiding driver the ``guiding_protocol`` setting picks). It runs the
-guider calibrations (the pulse-to-pixel calibration, the declination
-backlash probe and the guide exposure test). The saved models and the live
-guiding are the ``guiding`` part of `observatory.get_status`.
+guiding driver the ``guiding_protocol`` setting picks). It saves the
+guider's calibrations. The saved models and the live guiding are the
+``guiding`` part of `observatory.get_status`.
 Pulses and guide exposures need `AUTOGUIDING` to be `AUTHORITATIVE`.
 """
 
 from typing import Any
 
-from astrometricslib.exceptions import ConfigurationError, ExternalServiceError
-from astrometricslib.parameters import resolve_parameter
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
-from wayfindinglib.models.session.guide_exposure_ladder import GuideExposureLadder
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
 from wayfindinglib.models.session.telemetry import GuidingSpectrumAnalysis
 from wayfindinglib.observatory.control.context import ControlChild
@@ -143,84 +139,6 @@ class GuidingControl(ControlChild):
         from wayfindinglib.observatory.control import hardware_operations
 
         return hardware_operations.drain_external_pulses(self._context)
-
-    def _run_exposure_test(
-        self,
-        exposure_s: tuple[float, ...] = (0.5, 1.0, 2.0, 4.0),
-        frames_per_exposure: int | None = None,
-        gain: float | None = None,
-    ) -> GuideExposureLadder:
-        """Find the shortest guide exposure this guide camera needs.
-
-        Takes a short series of guide frames at each exposure length while
-        the mount tracks without guiding, and measures how bright the
-        guide star is, whether it saturates, and how much its measured
-        position jumps from frame to frame. The answer is the shortest
-        length that works, or a statement that none did and what to check.
-        This commands the guide camera only. Point the guide scope at a
-        bright star first.
-
-        Parameters
-        ----------
-        exposure_s : `tuple` [`float`, ...], optional
-            The exposure lengths to try.
-        frames_per_exposure : `int`, optional
-            Frames at each length. At least 5 are needed. `None` uses
-            `FRAMES_PER_EXPOSURE_TEST` (8).
-        gain : `float`, optional
-            Guide camera gain for the test. `None` leaves it alone.
-
-        Returns
-        -------
-        test : `GuideExposureLadder`
-            One result per length and the recommended exposure.
-
-        Raises
-        ------
-        ExternalServiceError
-            If the telescope computer cannot be reached.
-        ConfigurationError
-            If no guide camera and guide optics are configured.
-        """
-        from wayfindinglib.observatory.control import hardware_operations, remote_transfer_tasks
-        from wayfindinglib.observatory.performance.guiding import guide_exposure_ladder_tasks
-        from wayfindinglib.observatory.performance.guiding.guide_exposure_ladder import (
-            FRAMES_PER_EXPOSURE_TEST,
-            GUIDE_NOISE_BLUR_FRACTION,
-            analyze_guide_exposure_ladder,
-        )
-        from wayfindinglib.observatory.performance.nights import envelope_assembly, night_analysis
-
-        if frames_per_exposure is None:
-            frames_per_exposure = int(resolve_parameter(FRAMES_PER_EXPOSURE_TEST).value)
-        context = self._context
-        if not remote_transfer_tasks.check_remote_connection(context):
-            raise ExternalServiceError(
-                "The telescope host is not reachable, so the guide camera cannot be used."
-            )
-        guide_camera = context.active_guide_camera()
-        plate_scale = context.guider_plate_scale_arcsec_per_px()
-        if guide_camera is None or plate_scale is None:
-            raise ConfigurationError("No guide camera and guide optics are configured.")
-        contexts, runs = night_analysis.recorded_sessions(context)
-        envelope = night_analysis.performance_envelope(context, None, None, contexts, runs, {})
-        ceiling = envelope_assembly.sensor_limits_for_camera(
-            context.astrometrics, guide_camera.name
-        ).clip_ceiling_adu
-        frames = guide_exposure_ladder_tasks.capture_guide_ladder(
-            lambda seconds, camera_gain: hardware_operations.guide_expose(context, seconds, camera_gain),
-            lambda: hardware_operations.guide_image(context),
-            exposure_s,
-            frames_per_exposure,
-            gain,
-        )
-        return analyze_guide_exposure_ladder(
-            frames,
-            plate_scale,
-            ceiling,
-            envelope.value("guiding_rms_limit") if envelope else None,
-            resolve_parameter(GUIDE_NOISE_BLUR_FRACTION).value,
-        )
 
     def _save_calibration(self, calibration: GuiderCalibration) -> None:
         """Save a measured guider calibration.

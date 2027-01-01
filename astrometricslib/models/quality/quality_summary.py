@@ -210,13 +210,10 @@ class PipelineQualitySummaryBase(BaseModel):
     # saved before gates were recorded.
     gates: list[GateResult] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC), alias="createdAt")
-    # The id of the IVOA provenance Activity (see
-    # astrometricslib.models.provenance) this run was recorded as --
-    # always the same id as the run's job_id. `None` when no job was
-    # open for this run (the job store could not be written), matching
-    # the job log's own behavior of recording nothing in that case.
+    # The id of the job that made this run. `None` when no job was open
+    # for it (the job store could not be written).
     provenance_activity_id: str | None = Field(default=None, alias="provenanceActivityId")
-    # The id of the upstream provenance Entity this run actually
+    # The id of the input this run actually
     # consumed (for example the specific stacked image astrometry
     # solved), superseding upstream_quality_summary_reference's plain
     # category name with a real, resolvable reference. `None` when this
@@ -513,7 +510,9 @@ class AstrometryQualitySummary(PipelineQualitySummaryBase):
 # meaningfully.
 # 1.6.0: a session is tied to the field with stars of at least 2 points (was
 # 5), and a session left untied is kept out of the joined normalized series.
-PHOTOMETRY_PIPELINE_VERSION = "1.6.0"
+# 1.7.0: frames are calibrated with the dark, bias and flat masters before
+# measuring, and the flux error counts the sky level as a median.
+PHOTOMETRY_PIPELINE_VERSION = "1.7.0"
 
 
 class FrameEnsembleComposition(BaseModel):
@@ -687,7 +686,7 @@ class PhotometryQualitySummary(PipelineQualitySummaryBase):
 
 # Bumped whenever SpectroscopyPipelineQualityMetrics's shape changes
 # meaningfully.
-SPECTROSCOPY_PIPELINE_VERSION = "1.12.0"
+SPECTROSCOPY_PIPELINE_VERSION = "1.13.0"
 
 
 class SpectroscopyPipelineQualityMetrics(StarIdentificationMetrics):

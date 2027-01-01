@@ -1,25 +1,59 @@
+/**
+ * @file ExecutionQueue.tsx
+ * @description The Observation Schedule row: tonight's cards in the order they run, the night's times at
+ * its two ends and the buttons of the session. A finished target has no card here; the Complete tab lists
+ * it. An observation that plans only calibration frames has none either: the Calibration card stands for
+ * it. Both stay in the night's plan, and a new order still names them. The night may hold dark, flat and
+ * bias frames of its own, with no target: Add Calibration sets them, and their line of the Calibration card
+ * changes them.
+ */
 import React, { useState } from 'react';
 import { DarksCard, formatTotalTime, ImagingCard } from './ImagingCard';
 import { NightPanel } from './NightPanel';
 import { GapCard } from './GapCard';
 import { SetupCard } from './SetupCard';
+import { DarksForm, DarkValues, STARTING_COUNTS } from './DarksForm';
 import { liveCardId } from './liveCard';
 import { beforeTargets } from './nightEvents';
-import { darkLines, formatAsOfTime, plainMessage } from './observationModel';
+import {
+    darkLines, darkRowSource, formatAsOfTime, isCalibrationOnly, isOfDarkLine, isOwnDarkLine, plainMessage,
+} from './observationModel';
 import type { ObservingSession } from '../common/hooks/useObservingSession';
-import { Observation, ObservationSchedule } from '../common/types/backendTypes';
+import {
+    DarkRow, ExposureRequest, FilterType, FrameType, Observation, ObservationSchedule,
+} from '../common/types/backendTypes';
 import { SectionPanel } from '../common/components/SectionPanel';
 import { useAstrometrics } from '../common/context/AstrometricsContext';
 import { tellRefusal } from '../common/utils/sessionFailures';
 import { ConfirmDialog } from '../common/components/ConfirmDialog';
 import {
-    beginImagingSession, pauseImagingSession, skipImagingTarget, stopImagingSession,
+    beginImagingSession, finishObservation, pauseImagingSession, skipImagingTarget, stopImagingSession,
+    takeSessionDarks,
 } from '../common/services/sequencerService';
 import '../common/styles/panels.css';
 import './executionQueue.css';
 import './observationManagerLayout.css';
 import './queueProgress.css';
 import { Button } from '../common/components/Button';
+
+/** The exposure the form starts darks with when tonight has no pictures to match. */
+const NEW_DARK_EXPOSURE_S = 60;
+
+/** The session's name for the calibration frames, in place of a target. */
+const CALIBRATION_NAME = 'Calibration';
+
+/**
+ * The backend's sentences while the session waits for the light: the card writes them without the period.
+ * With any other sentence it waits for the cover.
+ */
+const LIGHT_SENTENCES = [
+    'Put the light on the telescope, then press Resume.',
+    'Too bright. Dim the light, then press Resume.',
+    'Too dim. Brighten the light, then press Resume.',
+];
+
+/** The backend's sentence after the calibration, while a target added meanwhile waits for the cover to come off. */
+const UNCOVER_SENTENCE = 'Uncover the telescope, then press Resume.';
 
 /** How near an end of the row a dragged card scrolls it, and by how much. */
 const SCROLL_EDGE_PX = 40;
@@ -32,8 +66,13 @@ interface Props {
     readAt?: number;
     /** Takes an observation out of the package. */
     onRemove: (id: string) => void;
-    /** Takes the dark rows out of every observation of tonight. */
+    /** Takes the night's calibration out: its own rows and those of every observation. */
     onRemoveDarks?: () => void;
+    /** Adds calibration frames to the night, or changes a line of the Calibration card. Left out, neither is
+     * offered. */
+    onSaveDarks?: (values: DarkValues, line: DarkRow | null) => void;
+    /** Takes one line of the Calibration card out. */
+    onRemoveDarkLine?: (line: DarkRow) => void;
     /** Loads an exposure row of an observation into the Image Planner. */
     onEditRow?: (observation: Observation, index: number) => void;
     /** The exposure row loaded into the Image Planner, or null. */
@@ -69,15 +108,16 @@ interface Props {
  * Writes the line of the title bar about time, from the totals the backend sends with the session.
  * A backend that does not send the time left for an observation gets the time the package was read.
  * @param observations Tonight's observations.
+ * @param hasDarks True when the night holds dark frames.
  * @param readAt When the package was read, in milliseconds since 1970.
  * @param session The session, with tonight's totals.
  * @return Text such as "Done about 2:40 AM" or "6 h 10 min planned", or null to show nothing.
  */
 function queueTimeText(
-    observations: Observation[], readAt: number | undefined, session: ObservingSession | null
+    observations: Observation[], hasDarks: boolean, readAt: number | undefined, session: ObservingSession | null
 ): string | null {
-    if (observations.length === 0) return null;
-    if (observations.every((item) => item.remaining === undefined)) {
+    if (observations.length === 0 && !hasDarks) return null;
+    if (observations.length > 0 && observations.every((item) => item.remaining === undefined)) {
         const asOfTime = formatAsOfTime(readAt);
         return asOfTime ? `as of ${asOfTime}` : null;
     }
@@ -86,6 +126,18 @@ function queueTimeText(
         return `Done about ${doneAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
     }
     return session?.night_left_s ? `${formatTotalTime(session.night_left_s)} planned` : null;
+}
+
+/**
+ * Says whether an observation has a card in the row. One that plans only calibration has none, because no
+ * picture of its target is planned. A finished one has none either, unless the session is still on it.
+ * @param item The observation.
+ * @param liveId The id of the card under way, if any.
+ * @return True when its card is shown.
+ */
+function hasCard(item: Observation, liveId: string | undefined): boolean {
+    if (isCalibrationOnly(item)) return false;
+    return item.status !== 'complete' || item.id === liveId;
 }
 
 /**
@@ -101,7 +153,7 @@ export const ExecutionQueue: React.FC<Props> = ({
     tonight, readAt, onRemove, onEdit, onReorder, selectedId = null, isSaving = false, orderResets = 0, failedRemovals, addStates,
     onSchedule, scheduleState = 'idle', onUndoSchedule = null, nothingFits = false,
     isLoading = false, loadError = null, onRetry,
-    onRemoveDarks, onEditRow, editingRow = null,
+    onRemoveDarks, onEditRow, editingRow = null, onSaveDarks, onRemoveDarkLine,
 }) => {
     const observations = React.useMemo(() => tonight?.observations ?? [], [tonight]);
 
@@ -110,18 +162,34 @@ export const ExecutionQueue: React.FC<Props> = ({
     /** The button whose question is open, or null. */
     const [asking, setAsking] = useState<'skip' | 'stop' | null>(null);
     const { session = null } = useAstrometrics();
-    const can = session?.can ?? { start: false, pause: false, skip: false, stop: true, park: true };
-    const timeText = queueTimeText(observations, readAt, session);
+    const can = session?.can
+        ?? { start: false, pause: false, skip: false, stop: true, park: true, take_darks: false };
     /** While a session runs or is paused, tonight's order and exposures cannot change. */
     const isLocked = !!session?.controls_locked;
     /** The target shown when Next target was pressed, so a late confirm cannot end another one. */
     const [skipTargetId, setSkipTargetId] = useState<string | null>(null);
     const darks = tonight?.night_darks ?? [];
-    /** What the session does with the darks: it names them "Darks". */
-    let darkState: 'waiting' | 'taking' | null = null;
-    const isDarks = session?.target_name === 'Darks';
-    // Named with nothing going on, the darks were not taken.
-    if (isDarks && session.state !== 'idle') darkState = session.state === 'paused' ? 'waiting' : 'taking';
+    const timeText = queueTimeText(observations, darks.length > 0, readAt, session);
+    /** The night's own dark rows. A backend that knows none names none. */
+    const ownDarks = tonight?.calibration ?? [];
+    /** False for a plan from a backend that cannot keep darks of the night's own. */
+    const canKeepDarks = !!onSaveDarks && !(tonight && tonight.calibration === undefined);
+    /** The darks form in the title bar: null when closed, else the line it changes, or none when it adds. */
+    const [darkForm, setDarkForm] = useState<{ line: DarkRow | null } | null>(null);
+    /** The line being changed in the form, which closes when a session takes the controls. */
+    const formLine = isLocked ? null : darkForm?.line ?? null;
+    /** What the session does with the calibration: it names it "Calibration", and after it says to uncover. */
+    let darkState: 'waiting' | 'paused' | 'taking' | 'uncover' | null = null;
+    const isDarks = session?.target_name === CALIBRATION_NAME;
+    /** What the card says while the session waits: for the light, or else for the cover. */
+    const waitingText = LIGHT_SENTENCES.includes(session?.message ?? '')
+        ? session!.message!.slice(0, -1) : 'Cover the telescope, then press Resume';
+    // Named with nothing going on, the calibration was not taken. Paused with no sentence, the pause is
+    // yours; with one, the session waits for you.
+    if (isDarks && session.state !== 'idle') {
+        darkState = session.state !== 'paused' ? 'taking' : session.message ? 'waiting' : 'paused';
+    }
+    if (session?.state === 'paused' && session.message === UNCOVER_SENTENCE) darkState = 'uncover';
     /** The id of the card under way, if any. None while the dark frames are taken. */
     const liveId = darkState ? undefined : liveCardId(observations, tonight?.night_events, session?.target_id);
     // Takes the plan's order, except while a card is being dragged. A change that was not saved takes
@@ -133,6 +201,19 @@ export const ExecutionQueue: React.FC<Props> = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps -- a drag that ends takes no order by itself
     }, [observations, orderResets]);
 
+    /** For each row of the Darks card, whether the night's own darks hold what it says. */
+    const isOwnLine = darks.map((dark) => canKeepDarks && isOwnDarkLine(dark, observations, ownDarks));
+    /** For each row of the Darks card, the plan row that it edits, or null when none can change. */
+    const darkSources = darks.map((dark, line) => (isOwnLine[line] ? null : darkRowSource(dark, observations)));
+    /** The row of the Darks card that is being changed, in the form or in the Image Planner, or -1. */
+    const pickedDarkLine = formLine
+        // A backend that names no frame type knows darks alone.
+        ? darks.findIndex((dark) => isOfDarkLine(
+            { ...formLine, frame_type: formLine.frame_type ?? FrameType.DARK } as ExposureRequest, dark,
+        ))
+        : darkSources.findIndex(
+            (source) => !!source && source.observation.id === editingRow?.id && source.index === editingRow?.index
+        );
     /** The gap and setup before each target. */
     const before = beforeTargets(tonight?.night_events, observations);
     /** The darkness left after the last target, or nothing. */
@@ -154,11 +235,12 @@ export const ExecutionQueue: React.FC<Props> = ({
             ?.querySelector('[data-running="true"], [aria-current="step"]')
             ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }, [runningKey]);
-    // While the session waits for the darks, their card says what to do, so it is brought into view.
+    // While the session waits for you about the calibration, its card says what to do, so it is brought into
+    // view.
     React.useEffect(() => {
-        if (darkState !== 'waiting') return;
+        if (darkState !== 'waiting' && darkState !== 'uncover') return;
         listRef.current
-            ?.querySelector('[role="group"][aria-label="Darks"]')
+            ?.querySelector('[role="group"][aria-label="Calibration"]')
             ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }, [darkState, darks.length]);
     /** Where a card was just moved to by keyboard, read out once. */
@@ -169,9 +251,10 @@ export const ExecutionQueue: React.FC<Props> = ({
     React.useEffect(() => {
         if (movedId.current === null) return;
         const cards = listRef.current?.querySelectorAll<HTMLElement>('.imaging-card') ?? [];
-        cards[localQueue.findIndex((item) => item.id === movedId.current)]?.focus();
+        cards[localQueue.filter((item) => hasCard(item, liveId)).findIndex((item) => item.id === movedId.current)]
+            ?.focus();
         movedId.current = null;
-    }, [localQueue]);
+    }, [localQueue, liveId]);
 
     /**
      * Saves an order with one call. Every observation of the plan is sent, so that none leaves the night:
@@ -227,19 +310,37 @@ export const ExecutionQueue: React.FC<Props> = ({
     };
 
     /**
+     * Opens a row of the Calibration card: the night's own in the form of the title bar, else the plan row
+     * behind it in the Image Planner.
+     * @param line The row of the card.
+     */
+    const editDarkRow = (line: number) => {
+        if (isOwnLine[line]) {
+            setDarkForm({ line: darks[line] });
+            return;
+        }
+        setDarkForm(null);
+        const source = darkSources[line];
+        if (source) onEditRow?.(source.observation, source.index);
+    };
+
+    /**
      * Moves one card one place earlier or later, by keyboard, and saves the new order.
-     * @param index The card's place now.
+     * @param index The observation's place now, counting those with no card.
      * @param step -1 for earlier, 1 for later.
      */
     const moveEntry = (index: number, step: -1 | 1) => {
-        const target = index + step;
+        let target = index + step;
+        // An observation with no card is passed over.
+        while (localQueue[target] && !hasCard(localQueue[target], liveId)) target += step;
         if (target < 0 || target >= localQueue.length) return;
         const next = [...localQueue];
         const [moved] = next.splice(index, 1);
         next.splice(target, 0, moved);
         movedId.current = moved.id;
         setLocalQueue(next);
-        setMovedText(`${moved.target_id} is now ${target + 1} of ${next.length}`);
+        const shown = next.filter((item) => hasCard(item, liveId));
+        setMovedText(`${moved.target_id} is now ${shown.indexOf(moved) + 1} of ${shown.length}`);
         saveOrder(next);
     };
 
@@ -263,10 +364,34 @@ export const ExecutionQueue: React.FC<Props> = ({
         await send(() => beginImagingSession(session), 'Could not start');
     };
 
-    const hasTargets = observations.length > 0;
+    // Calibration alone leaves the night without a target.
+    const hasTargets = observations.some((item) => !isCalibrationOnly(item));
     let scheduleLabel = hasTargets ? 'Auto sort' : 'Auto schedule';
     if (scheduleState === 'busy') scheduleLabel = hasTargets ? 'Sorting' : 'Scheduling';
     if (scheduleState === 'failed') scheduleLabel = 'Try again';
+
+    /** Tonight's rows of pictures of the sky. */
+    const lightRows = observations.flatMap((item) => (item.plan?.exposures ?? [])
+        .filter((row) => (row.frame_type ?? FrameType.LIGHT) === FrameType.LIGHT));
+    /** The longest exposure of tonight's pictures, which new darks most likely match; 0 with none. */
+    const longestLightS = Math.max(0, ...lightRows.map((row) => row.exposure_s ?? 0));
+    /** The filter of tonight's pictures, which new flats most likely are for. */
+    const tonightFilter = String(lightRows.find((row) => row.filter && row.filter !== FilterType.NONE)?.filter
+        ?? FilterType.NONE);
+    /** What the form starts with: the line being changed, else darks that match tonight. */
+    const formValues: DarkValues = formLine
+        ? {
+            frameType: (formLine.frame_type ?? FrameType.DARK) as FrameType,
+            exposureS: formLine.exposure_s ?? (longestLightS || NEW_DARK_EXPOSURE_S),
+            filter: String(formLine.filter ?? tonightFilter),
+            count: formLine.count,
+        }
+        : {
+            frameType: FrameType.DARK,
+            exposureS: longestLightS || NEW_DARK_EXPOSURE_S,
+            filter: tonightFilter,
+            count: STARTING_COUNTS[FrameType.DARK],
+        };
 
     const startLabel = session?.state === 'paused' || session?.state === 'pausing' ? 'Resume' : 'Start';
 
@@ -297,6 +422,30 @@ export const ExecutionQueue: React.FC<Props> = ({
                     )}
                     {onUndoSchedule && !isLocked && (
                         <Button size="small" onClick={onUndoSchedule} disabled={isSaving}>Undo</Button>
+                    )}
+                    {canKeepDarks && darkForm && !isLocked && (
+                        <DarksForm
+                            // A new line starts the fields again.
+                            key={formLine
+                                ? `${formLine.frame_type}-${formLine.filter}-${formLine.exposure_s}-${formLine.count}`
+                                : 'new'}
+                            initial={formValues}
+                            isEditing={!!formLine}
+                            onSave={(values) => { onSaveDarks?.(values, formLine); setDarkForm(null); }}
+                            onRemove={formLine && onRemoveDarkLine
+                                ? () => { onRemoveDarkLine(formLine); setDarkForm(null); }
+                                : undefined}
+                            onCancel={() => setDarkForm(null)}
+                        />
+                    )}
+                    {canKeepDarks && (!darkForm || isLocked) && (
+                        <Button
+                            size="small"
+                            onClick={() => setDarkForm({ line: null })}
+                            disabled={isLocked || isSaving || isLoading || !!loadError}
+                        >
+                            Add Calibration
+                        </Button>
                     )}
                     <Button variant="primary" size="small" onClick={handleStart} disabled={!can.start}>
                         {startLabel}
@@ -341,6 +490,8 @@ export const ExecutionQueue: React.FC<Props> = ({
                 message="The picture being taken ends now. Pictures not yet taken stay planned."
                 confirmLabel="Stop"
                 cancelLabel="Keep imaging"
+                alternativeLabel={can.take_darks ? 'Stop and Take Calibration' : undefined}
+                onAlternative={() => send(takeSessionDarks, 'Could not stop')}
                 onConfirm={() => send(() => stopImagingSession(false), 'Could not stop')}
                 onCancel={() => setAsking(null)}
             />
@@ -354,12 +505,12 @@ export const ExecutionQueue: React.FC<Props> = ({
                     ]}
                 />
                 <div className="queue-list" ref={listRef} onDragOver={handleDragOver} onDrop={handleDrop}>
-                    {localQueue.length === 0 && !darkLeft && (
+                    {!localQueue.some((item) => hasCard(item, liveId)) && !darkLeft && darks.length === 0 && (
                         <div className="queue-empty">
                             {nothingFits ? 'Nothing fits tonight' : 'Nothing planned for tonight'}
                         </div>
                     )}
-                    {localQueue.map((item, idx) => (
+                    {localQueue.map((item, idx) => hasCard(item, liveId) && (
                         <React.Fragment key={item.id}>
                         {before.get(item.id)?.gap && (
                             <GapCard
@@ -384,10 +535,12 @@ export const ExecutionQueue: React.FC<Props> = ({
                             live={item.id === liveId ? session : null}
                             isCurrent={item.id === liveId}
                             onRemove={onRemove}
+                            onFinish={(id) => send(() => finishObservation(id), 'Could not finish')}
+                            canEndCurrent={can.skip}
                             onEdit={() => onEdit(item)}
                             onEditRow={onEditRow ? (index) => onEditRow(item, index) : undefined}
                             editingIndex={editingRow?.id === item.id ? editingRow.index : null}
-                            onMove={isLocked ? undefined : (step) => moveEntry(idx, step)}
+                            onMove={isLocked && item.is_plan_fixed ? undefined : (step) => moveEntry(idx, step)}
                             isSelected={selectedId === item.id}
                             isLocked={isLocked}
                             hasFailedRemoval={failedRemovals?.has(item.id)}
@@ -400,7 +553,8 @@ export const ExecutionQueue: React.FC<Props> = ({
                                 && event.observation_id === item.id && event.meridian_flip_utc)?.meridian_flip_utc}
                             queue={observations}
                             isAdding={addStates?.get(item.id) === 'adding'}
-                            draggable={!isLocked}
+                            // While a session runs, only what the telescope has not begun moves.
+                            draggable={!(isLocked && item.is_plan_fixed)}
                             onDragStart={(e) => handleDragStart(e, idx)}
                             onDragEnd={handleDragEnd}
                             onDragEnter={() => handleDragEnter(idx)}
@@ -423,9 +577,15 @@ export const ExecutionQueue: React.FC<Props> = ({
                             taken={darks.reduce((total, row) => total + row.frames_taken, 0)}
                             asked={darks.reduce((total, row) => total + row.count, 0)}
                             state={darkState}
+                            waitingText={waitingText}
                             isNotTaken={isDarks && session.state === 'idle'}
                             isLocked={isLocked}
                             onRemove={() => onRemoveDarks?.()}
+                            onPickRow={onEditRow || canKeepDarks ? editDarkRow : undefined}
+                            pickedLine={pickedDarkLine < 0 ? null : pickedDarkLine}
+                            fixedLines={new Set(
+                                darkSources.flatMap((source, line) => (source || isOwnLine[line] ? [] : [line]))
+                            )}
                         />
                     )}
                 </div>

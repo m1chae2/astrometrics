@@ -4,16 +4,56 @@ Instantiated twice per rig by `Observatory` -- once with
 ``role="main"`` for the imaging camera, once with ``role="guide"`` for
 the guide camera -- mirroring how
 `wayfindinglib/drivers/indi/camera_controller.py` already distinguishes
-the two internally. No cooling-setpoint command:
-nothing here commands `CCD_TEMPERATURE` yet.
+the two internally. The cooling calls (`read_cooling` and the three setters)
+are for the warm-up of the main camera
+(`wayfindinglib.observatory.control.camera_warm_up`).
 """
 
 import abc
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from wayfindinglib.drivers.interfaces.base_protocol_driver import ProtocolDriver
 
 CameraRole = Literal["main", "guide"]
+
+
+@dataclass(frozen=True)
+class CameraCooling:
+    """How the cooling of one camera stands.
+
+    Attributes
+    ----------
+    device : `str`
+        The camera's name in the driver.
+    is_connected : `bool`
+        Whether the camera is connected.
+    temperature_c : `float` or `None`
+        The sensor temperature, in degrees Celsius.
+    state : `str`
+        What the driver says of the set temperature: ``"Busy"`` while it works
+        toward it, ``"Ok"`` or ``"Idle"`` when it does not, ``"Alert"`` after
+        a failure and ``"Unknown"`` otherwise.
+    is_cooler_on : `bool` or `None`
+        Whether the cooler is on. `None` for a camera with no cooler switch.
+    cooler_power_percent : `float` or `None`
+        How hard the cooler works, or `None` if the camera does not say.
+    ramp_slope_c_per_min : `float` or `None`
+        How fast the driver may change the temperature, in degrees Celsius per
+        minute; 0 is as fast as possible. `None` if the driver has no ramp.
+    surroundings_c : `float` or `None`
+        The temperature around the telescope, from the focuser's sensor, or
+        `None` without one.
+    """
+
+    device: str
+    is_connected: bool
+    temperature_c: float | None
+    state: str
+    is_cooler_on: bool | None
+    cooler_power_percent: float | None
+    ramp_slope_c_per_min: float | None
+    surroundings_c: float | None
 
 
 class CameraDriver(ProtocolDriver):
@@ -64,3 +104,70 @@ class CameraDriver(ProtocolDriver):
         temperature_c : `float` | `None`
             Sensor temperature, or `None` if unavailable.
         """
+
+    async def read_cooling(self, device: str | None = None) -> CameraCooling | None:
+        """Read the cooling of the cooled camera. Sends nothing.
+
+        Parameters
+        ----------
+        device : `str`, optional
+            The camera to read. `None` picks the cooled camera with the most
+            pixels, which is the main camera.
+
+        Returns
+        -------
+        cooling : `CameraCooling` or `None`
+            `None` when there is no such camera, or the driver cannot say.
+        """
+        return None
+
+    async def set_temperature(self, device: str, temperature_c: float) -> bool:
+        """Set the temperature a camera's cooler holds.
+
+        Parameters
+        ----------
+        device : `str`
+            The camera, as `read_cooling` named it.
+        temperature_c : `float`
+            The temperature, in degrees Celsius.
+
+        Returns
+        -------
+        success : `bool`
+            `False` when the camera does not take it.
+        """
+        return False
+
+    async def set_ramp_slope(self, device: str, slope_c_per_min: float) -> bool:
+        """Set how fast the driver may change a camera's temperature.
+
+        Parameters
+        ----------
+        device : `str`
+            The camera, as `read_cooling` named it.
+        slope_c_per_min : `float`
+            Degrees Celsius per minute. 0 is as fast as possible.
+
+        Returns
+        -------
+        success : `bool`
+            `False` when the driver has no ramp or does not take it.
+        """
+        return False
+
+    async def set_cooler(self, device: str, on: bool) -> bool:
+        """Switch a camera's cooler on or off.
+
+        Parameters
+        ----------
+        device : `str`
+            The camera, as `read_cooling` named it.
+        on : `bool`
+            `True` to switch it on.
+
+        Returns
+        -------
+        success : `bool`
+            `False` when the camera does not take it.
+        """
+        return False

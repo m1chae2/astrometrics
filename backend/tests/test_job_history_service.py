@@ -62,8 +62,8 @@ def service(tmp_path: Path) -> JobHistoryService:
     store = JobStore(str(path))
     store.upsert_job(_job("job-a", "M 13", "stacking", "completed", 1))
     store.upsert_job(_job("job-b", "M 13", "analysis", "failed", 2, "Plate solve failed " * 100))
-    store.upsert_job(_job("job-c", "M 57", "stacking", "running", 3))
-    store.upsert_job(_job("calibration-job", "calibration", "diagnostics", "completed", 4))
+    store.upsert_job(_job("job-c", "M 57", "stacking", "running", 3, "Stacking the pictures " * 100))
+    store.upsert_job(_job("calibration-job", "calibration", "frames", "completed", 4))
     for number in range(30):
         store.add_log_entry("astrometricslib", "test", "INFO", f"line {number}", job_id="job-a")
     store.add_log_entry("astrometricslib", "test", "ERROR", "x" * 2000, job_id="job-b")
@@ -78,8 +78,10 @@ def test_a_summary_list_is_short_and_capped(service: JobHistoryService) -> None:
     assert (answer.count, answer.offset, answer.truncated) == (2, 0, True)
     assert answer.jobs[0]["output_metrics"] is None
     assert answer.note
-    short = service.query(job_id="job-b").job["message"]
+    short = service.query(job_id="job-c").job["message"]
     assert len(short) == 500 and short.endswith("…")
+    # A failure is told in one plain sentence instead.
+    assert service.query(job_id="job-b").job["message"] == "The analysis did not finish."
 
 
 def test_a_summary_list_marks_a_stack_naming_job(tmp_path: Path) -> None:

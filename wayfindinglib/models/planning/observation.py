@@ -79,7 +79,13 @@ class ExposureRequest(BaseModel):
 
     frame_type: FrameType = Field(alias="frameType")
     filter: FilterType = Field(default=FilterType.NONE, alias="filter")
-    exposure_s: float = Field(..., gt=0.0, alias="exposureS")
+    exposure_s: float | None = Field(
+        ...,
+        gt=0.0,
+        alias="exposureS",
+        description="The exposure of one frame, in seconds. `None` only for a flat, whose exposure is then "
+        "found automatically, and for a bias, which is taken with the camera's shortest.",
+    )
     count: int = Field(..., gt=0, alias="count")
     delay_s: float = Field(default=0.0, ge=0.0, alias="delayS")
     gain: int | None = Field(
@@ -100,6 +106,26 @@ class ExposureRequest(BaseModel):
         alias="binning",
         description="The binning factor (1 means no binning). None: not set.",
     )
+
+    @model_validator(mode="after")
+    def _needs_an_exposure(self) -> ExposureRequest:
+        """Refuse a picture of the sky or a dark frame with no exposure.
+
+        Returns
+        -------
+        request : `ExposureRequest`
+            The row.
+
+        Raises
+        ------
+        ValueError
+            If a light or dark row has no exposure.
+        """
+        if self.exposure_s is None and self.frame_type in (FrameType.LIGHT, FrameType.DARK):
+            raise ValueError(
+                f"A {self.frame_type.value} row needs exposure_s. Only FLAT and BIAS rows may leave it None."
+            )
+        return self
 
 
 class ObservationPlan(BaseModel):
@@ -140,7 +166,7 @@ class ObservationPlan(BaseModel):
     @property
     def exposure_s(self) -> float:
         """The total planned exposure, in seconds, without the waits."""
-        return sum(row.exposure_s * row.count for row in self.exposures)
+        return sum(row.exposure_s * row.count for row in self.exposures if row.exposure_s is not None)
 
 
 class CapturedFrames(BaseModel):

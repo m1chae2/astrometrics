@@ -8,8 +8,6 @@ where each limit comes from, or what is missing for it.
 
 from pydantic import BaseModel, Field
 
-from wayfindinglib.models.equipment_and_site.performance_envelope import TrackingRiskMap
-
 __all__ = ["EquipmentLimits"]
 
 
@@ -39,8 +37,5 @@ class EquipmentLimits(BaseModel):
             "By filter name: focus again after the focuser temperature changed this many degrees C. Empty "
             "when nothing can be worked out."
         ),
-    )
-    tracking_risk: TrackingRiskMap | None = Field(
-        default=None, description="How risky each part of the sky is for tracking."
     )
     notes: list[str] = Field(default_factory=list, description="What each limit rests on.")

@@ -34,7 +34,6 @@ vi.mock('../../common/services/imaging/processingService', () => ({
     fetchJobs: vi.fn(async () => []),
     fetchJobLogTail: vi.fn(async () => []),
     streamJobLog: vi.fn(async () => vi.fn()),
-    openSiril: vi.fn(),
 }));
 // The announcement reads the target's stacks from its file list.
 const fetchTargetFilesMock = vi.fn();

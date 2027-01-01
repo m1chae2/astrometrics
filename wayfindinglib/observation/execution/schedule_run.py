@@ -2,9 +2,9 @@
 
 Description: `ScheduleRun` reads what is stored into a queue: the
 observations of the night that still miss exposures, with the rows that are
-missing and when each may start. It also answers what a start must be refused
-for, and builds the result of the call. `ekos_session` sends the queue to
-Ekos, which takes the night.
+missing and when each may start, in the order to send them. It also answers
+what a start must be refused for, and builds the result of the call.
+`ekos_session` sends the queue to Ekos, which takes the night.
 """
 
 from __future__ import annotations
@@ -16,14 +16,16 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from astrometricslib import JobSummary
 from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotFoundError
-from wayfindinglib.models.planning.observation import Observation, ObservationTiming
+from wayfindinglib.models.planning.observation import ExposureRequest, Observation, ObservationTiming
 from wayfindinglib.models.planning.stored_plan import StoredObservation
+from wayfindinglib.models.session.night_session import EKOS_TIMED_FIRST_S
 from wayfindinglib.models.session.observation_run_result import ObservationRunResult
 from wayfindinglib.models.session.schedule_run_state import (
     QueuedObservation,
     ScheduleRunState,
 )
 from wayfindinglib.observation.planning.night_window import night_dark, sun_is_up
+from wayfindinglib.observation.planning.run_times import Job, is_due
 from wayfindinglib.observation.planning.start_time import (
     SET_START_RESERVE_S,
     measured_setup_s,
@@ -131,6 +133,45 @@ def _darkness(site: Mapping[str, float] | None, cards: Any) -> tuple[datetime | 
         site["latitude"], site["longitude"], site.get("elevation", 0.0), night
     )
     return dusk, "It does not get fully dark tonight, so the darkest hours are used."
+
+
+def _due_first(
+    queue: list[QueuedObservation], due: Mapping[str, datetime], now: datetime
+) -> list[QueuedObservation]:
+    """Send a set start whose setup is to begin already ahead of the others.
+
+    Ekos takes the jobs with no start time in their order, and takes one with
+    a time at most `EKOS_TIMED_FIRST_S` off before all of them. It cannot be
+    given a time that has passed: it drops a job whose start is 500 seconds
+    old (``SchedulerJob::getNextPossibleStartTime``, KStars 3.8.3 and 3.8.6).
+    So the due ones go first, by their set times, and no job keeps a time that
+    would put it ahead of them. Their first pictures are still held until the
+    times asked for (``not_before``).
+
+    Parameters
+    ----------
+    queue : `list` [`QueuedObservation`]
+        In the schedule's order.
+    due : `~collections.abc.Mapping` [`str`, `datetime`]
+        By observation id, the set start of each one that is due
+        (`run_times.is_due`).
+    now : `datetime`
+        The moment the queue is read.
+
+    Returns
+    -------
+    queue : `list` [`QueuedObservation`]
+        As given when no due one is to begin yet.
+    """
+    if not any(entry.id in due and entry.computed_start_time <= now for entry in queue):
+        return queue
+    soon = now + timedelta(seconds=EKOS_TIMED_FIRST_S)
+    # The sort keeps the order of those that are not due.
+    ordered = sorted(queue, key=lambda entry: (0, due[entry.id]) if entry.id in due else (1, now))
+    return [
+        entry.model_copy(update={"computed_start_time": now}) if entry.computed_start_time <= soon else entry
+        for entry in ordered
+    ]
 
 
 class ScheduleRun:
@@ -319,6 +360,24 @@ class ScheduleRun:
         end = getattr(self._night_cards(), "dark_end_at", None)
         return PAST_DAWN if end is not None and datetime.now(UTC) >= end else NOTHING_BEFORE_DAWN
 
+    def seconds_to_dawn(self) -> float | None:
+        """Give how long the dark of tonight still lasts.
+
+        Returns
+        -------
+        seconds : `float` or `None`
+            Until full darkness ends, by this computer's clock. `None` for a
+            start by day, once the dark is over, and when its end is not
+            known: such a night does not end by itself at dawn.
+        """
+        if self.by_day:
+            return None
+        end = getattr(self._night_cards(), "dark_end_at", None)
+        if end is None:
+            return None
+        left_s = (end - datetime.now(UTC)).total_seconds()
+        return left_s if left_s > 0 else None
+
     def near_sun(self, mount_at: tuple[float, float] | None = None) -> list[str]:
         """List the targets left to take that come too close to the Sun.
 
@@ -371,7 +430,8 @@ class ScheduleRun:
         -------
         state : `ScheduleRunState`
             One waiting entry for each observation with exposures missing,
-            in the schedule's order.
+            in the schedule's order with a due set start first
+            (`_due_first`), and the night's own darks still to take.
 
         Notes
         -----
@@ -379,10 +439,15 @@ class ScheduleRun:
         """
         now = datetime.now(UTC)
         reader = self._reader()
-        state = ScheduleRunState(id=self._schedule_id or self._observation_id or "")
+        state = ScheduleRunState(
+            id=self._schedule_id or self._observation_id or "", darks=self._darks_left(reader)
+        )
+        # By observation id, the set start of each target that is due.
+        due: dict[str, datetime] = {}
         for observation in self._planned(reader):
             missing = reader.missing(observation)
-            if not missing or observation.skipped_at is not None:
+            # A skipped target is taken no more. A finished one has its darks.
+            if not missing or (observation.skipped_at is not None and observation.finished_at is None):
                 continue
             if observation.id in self.too_late:
                 # Its darks are still the night's to take.
@@ -390,6 +455,11 @@ class ScheduleRun:
                 missing = {row: count for row, count in missing.items() if rows[row].frame_type != "LIGHT"}
                 if not missing:
                     continue
+            start, due_at = self._start_of(observation, reader, now)
+            if due_at is not None and any(
+                observation.plan.exposures[row].frame_type == "LIGHT" for row in missing
+            ):
+                due[observation.id] = due_at
             state.queue.append(
                 QueuedObservation(
                     id=observation.id,
@@ -400,11 +470,64 @@ class ScheduleRun:
                     ],
                     plan_rows=list(missing),
                     dither_config=observation.plan.dither,
-                    computed_start_time=self._start_of(observation, reader, now),
+                    computed_start_time=start,
                     not_before=self._first_picture_floor(observation),
                 )
             )
+        state.queue = _due_first(state.queue, due, now)
         return state
+
+    def dark_requests(self) -> list[ExposureRequest]:
+        """List every calibration frame of tonight still to take.
+
+        Those are the night's own dark, flat and bias rows and the calibration
+        rows of each observation, whatever became of its target. A target
+        skipped with no picture needs none.
+
+        Returns
+        -------
+        darks : `list` [`ExposureRequest`]
+            The rows with frames missing, with that number.
+        """
+        reader = self._reader()
+        darks = list(self._darks_left(reader))
+        for observation in self._planned(reader):
+            if observation.skipped_at is not None and not reader.is_locked(observation):
+                if observation.finished_at is None:
+                    continue
+            rows = observation.plan.exposures
+            darks += [
+                rows[place].model_copy(update={"count": count})
+                for place, count in reader.missing(observation).items()
+                if rows[place].frame_type != "LIGHT"
+            ]
+        return darks
+
+    def _darks_left(self, reader: ObservationReader) -> list[ExposureRequest]:
+        """List the night's own calibration rows still to take.
+
+        They are counted from the library's frames at the row's settings
+        (`TargetFrameReader.own_calibration_taken`).
+
+        Parameters
+        ----------
+        reader : `ObservationReader`
+            Holds the stored records.
+
+        Returns
+        -------
+        darks : `list` [`ExposureRequest`]
+            The rows with frames missing, with that number. Empty for a start
+            of one observation, which is read alone.
+        """
+        schedule = reader.records.schedules.get(self._schedule_id)
+        if self._observation_id is not None or schedule is None:
+            return []
+        left = [
+            (row, row.count - self._frames.own_calibration_taken(schedule, row))
+            for row in schedule.calibration
+        ]
+        return [row.model_copy(update={"count": count}) for row, count in left if count > 0]
 
     def _first_picture_floor(self, observation: StoredObservation) -> datetime | None:
         """Give the earliest moment of an observation's first picture.
@@ -420,8 +543,10 @@ class ScheduleRun:
             return plan.timing_at
         return self._dusk
 
-    def _start_of(self, observation: StoredObservation, reader: ObservationReader, now: datetime) -> datetime:
-        """Give when an observation may start.
+    def _start_of(
+        self, observation: StoredObservation, reader: ObservationReader, now: datetime
+    ) -> tuple[datetime, datetime | None]:
+        """Give when an observation may start, and whether a set start is due.
 
         That is the latest of now, the start its plan asks for (which is its
         setup time before full darkness at the earliest), and the moment its
@@ -432,6 +557,9 @@ class ScheduleRun:
         start : `datetime`
             The moment. A target with no position, or one that does not get
             high enough in the next day, does not wait for its altitude.
+        due_at : `datetime` or `None`
+            The set start, when it is near enough for Ekos to take the target
+            before the others (`run_times.is_due`).
         """
         plan = observation.plan
         config = getattr(self._frames.astrometrics, "config", None)
@@ -460,9 +588,17 @@ class ScheduleRun:
         remaining = reader.read(observation).remaining if is_counted else None
         planned = planned_start(plan, remaining, setup_s, self._dusk)
         start = now if planned is None else max(planned, now)
+        job = Job(
+            observation_id=observation.id,
+            exposures_s=0.0,
+            setup_s=setup_s,
+            timing=plan.timing.value,
+            timing_at=plan.timing_at,
+        )
+        due_at = plan.timing_at if is_due(job, now) else None
         target = None if self._site is None else self._astrometrics.targets.get(observation.target_id)
         if target is None or target.sky is None:
-            return start
+            return start, due_at
         floor = lowest_altitude_deg(
             (
                 other.plan.minimum_altitude_deg
@@ -474,7 +610,7 @@ class ScheduleRun:
         risen = first_time_within(
             float(target.sky.ra.deg), float(target.sky.dec.deg), self._site, floor, start
         )
-        return start if risen is None else risen
+        return (start if risen is None else risen), due_at
 
     def nothing_reason(self) -> str:
         """Say why the plan holds nothing to take.

@@ -131,12 +131,15 @@ def start_as_library_writer() -> None:
 
     Runs at start-up when the backend holds the library claim, and later,
     once, if the backend started read-only and took the claim after the other
-    program exited: it stores the log records and closes the jobs an earlier
-    run left open, putting back any stack it left parked in a staging folder.
-    Another program's running jobs are left as they are.
+    program exited: it stores the log records, closes the jobs an earlier
+    run left open (putting back any stack it left parked in a staging folder)
+    and allows telescope commands. Another program's running jobs are left as
+    they are.
     """
     attach_database_log_handler()
     close_interrupted_jobs(app_configuration)
+    # The app has no switch for telescope commands: a saved "off" is replaced.
+    container.equipment_service.allow_commands()
 
 
 def detach_log_handlers() -> None:

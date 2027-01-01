@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from astrometricslib import JobSummary
 from backend.rpc_answers import TelescopeStatus
 from backend.services.observatory.session_rules import SessionState
+from backend.services.processing.job_history_service import AppJob
 
 if TYPE_CHECKING:
     from backend.services.infrastructure.astrometrics_service import AstrometricsService
@@ -38,7 +38,8 @@ class SystemAlert(BaseModel):
     id: str
     """New each time the alert is raised, so it is announced once."""
     kind: str
-    """What happened: ``guiding_lost`` or ``wrong_filter``."""
+    """What happened: ``guiding_lost``, ``wrong_filter``, ``device_lost``,
+    ``guider_warning`` or ``telescope_warning``."""
     message: str
     since: str
     """When the trouble began, as an ISO 8601 time in UTC."""
@@ -57,7 +58,7 @@ class SystemState(TypedDict):
     """What the ``system_state_update`` event carries, always whole."""
 
     telescope: TelescopeStatus
-    processing: list[JobSummary]
+    processing: list[AppJob]
     """The jobs that run now."""
     health: dict[str, Any]
     library: LibraryClaimStatus

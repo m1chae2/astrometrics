@@ -2,6 +2,7 @@
 package org.astrometrics.remote.service
 
 import org.astrometrics.remote.desktop.DesktopAlert
+import org.astrometrics.remote.desktop.DesktopStop
 import org.astrometrics.remote.desktop.DesktopTelescope
 import org.astrometrics.remote.desktop.MonitorLink
 import org.astrometrics.remote.desktop.MonitorMessage
@@ -42,6 +43,23 @@ class AlertNoticesTest {
     fun notKnownYet() {
         val message = MonitorMessage(DesktopTelescope(true), emptyList(), alerts = null)
         assertEquals(none, alertChanges(setOf("g1"), MonitorStatus(MonitorLink.CONNECTED, message)))
+    }
+
+    /** A stop the phone words itself is not told a second time. */
+    @Test
+    fun stopToldByThePhone() {
+        val stopped = DesktopAlert("telescope_warning:tracking:7", "telescope_warning", "Stopped tracking")
+        val ended = DesktopTelescope(true, stop = DesktopStop("tracking_ended", 1L))
+        val message = MonitorMessage(ended, emptyList(), listOf(stopped, lost))
+        assertEquals(
+            AlertChanges(listOf(lost), emptyList(), listOf(stopped.id)),
+            alertChanges(emptySet(), MonitorStatus(MonitorLink.CONNECTED, message)),
+        )
+        // With no words of its own, as for a parked mount, the phone shows the desktop's.
+        assertEquals(AlertChanges(listOf(stopped), emptyList()), alertChanges(emptySet(), report(stopped)))
+        val dropped = DesktopTelescope(true, stop = DesktopStop("telescope_lost", 1L))
+        val after = MonitorMessage(dropped, emptyList(), listOf(stopped))
+        assertEquals(listOf(stopped), alertChanges(emptySet(), MonitorStatus(MonitorLink.CONNECTED, after)).toShow)
     }
 
     /** Only the kinds the user asked for buzz. */

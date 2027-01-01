@@ -30,13 +30,14 @@ const REASON = 'Ekos controls the equipment.';
 const NIGHT_PICKER = { options: [], nights: undefined, selectedId: null, select: () => undefined, value: LIVE_NIGHT_VALUE_OBJECT };
 
 /** Draws the panel, with the past nights the picker has read. */
-function draw(commandsDisabled = false, nights?: NightPerformance[]): void {
+function draw(commandsDisabled = false, nights?: NightPerformance[], connectAllowed = false): void {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
         <QueryClientProvider client={client}>
             <IndiStatusPanel
                 commandsDisabled={commandsDisabled}
                 commandsDisabledReason={commandsDisabled ? REASON : ''}
+                connectAllowed={connectAllowed}
                 nightPicker={{ ...NIGHT_PICKER, nights }}
             />
         </QueryClientProvider>,
@@ -97,6 +98,46 @@ describe('IndiStatusPanel', () => {
         ]));
     });
 
+    /** During a session, a device that dropped out can be connected; everything else stays off. */
+    it('keeps only CONNECT on for a disconnected device during a session', async () => {
+        callBackendMock.mockImplementation(async (method: string) => {
+            if (method === 'telescope:indi_devices') return ['Mount'];
+            if (method === 'telescope:indi_properties') {
+                return {
+                    CONNECTION: { type: 'Switch', elements: { CONNECT: 'Off', DISCONNECT: 'On' }, perm: 'rw' },
+                    GUIDE_RATE: { type: 'Number', elements: { RATE: 0.5 }, perm: 'rw' },
+                };
+            }
+            return true;
+        });
+        draw(true, undefined, true);
+        fireEvent.click(await screen.findByRole('button', { name: 'Mount' }));
+        await screen.findByText('RATE: 0.5');
+        const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+        expect([button('CONNECT'), button('DISCONNECT'), button('Apply')].map((control) => control.disabled))
+            .toEqual([false, true, true]);
+        fireEvent.click(button('DISCONNECT'));
+        fireEvent.click(button('CONNECT'));
+        await waitFor(() => expect(sent().map(([, params]) => params))
+            .toEqual([{ device: 'Mount', name: 'CONNECTION', value: 'On', element: 'CONNECT' }]));
+    });
+
+    /** A connected device stays locked altogether. */
+    it('keeps CONNECT off for a connected device during a session', async () => {
+        callBackendMock.mockImplementation(async (method: string) => {
+            if (method === 'telescope:indi_devices') return ['Mount'];
+            if (method === 'telescope:indi_properties') {
+                return { CONNECTION: { type: 'Switch', elements: { CONNECT: 'On', DISCONNECT: 'Off' }, perm: 'rw' } };
+            }
+            return true;
+        });
+        draw(true, undefined, true);
+        fireEvent.click(await screen.findByRole('button', { name: 'Mount' }));
+        const connect = await screen.findByRole('button', { name: 'CONNECT' }) as HTMLButtonElement;
+        expect(connect.disabled).toBe(true);
+        expect((screen.getByRole('button', { name: 'DISCONNECT' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
     /** Each device says in a word how it is doing. */
     it('tells a connected device from one that is not and one with a fault', async () => {
         const properties: Record<string, unknown> = {
@@ -149,6 +190,9 @@ describe('IndiStatusPanel', () => {
         expect(lines).toEqual([
             'Guiding errorHigh1.24″', 'Guiding frames lostGood0.6%', 'Tracking drift0.01″/min',
             'Polar alignment error—', 'Temperature change since focus3.0 °C', 'Time not imaging5 h 15 min',
+            // Nothing was read from the telescope computer for this night.
+            'Battery, lowest—', 'Energy used—', 'Computer temperature, highest—',
+            'Low voltage—', 'Devices dropped out—', 'Restarts—',
         ]);
         const titles = () => Array.from(document.querySelectorAll('.panel__title-text')).map((title) => title.textContent);
         expect(titles()).toEqual(['Performance', 'Devices', 'Mount']);
@@ -159,6 +203,34 @@ describe('IndiStatusPanel', () => {
         expect(screen.queryByText('Pier side')).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: 'Close device' }));
         expect(screen.getByText('Pier side')).toBeTruthy();
+    });
+
+    /** The computer and power lines, with what needs a look in the warning color. */
+    it('shows how the telescope computer and its power did', async () => {
+        const at = (hour: number, minute: number) => new Date(2026, 8, 25, hour, minute).toISOString();
+        const health = {
+            lowest_voltage_v: 11.94, energy_used_wh: 83.6, highest_temperature_c: 81,
+            events: [
+                { time: at(2, 14), kind: 'low_voltage' }, { time: at(2, 30), kind: 'low_voltage' },
+                { time: at(23, 32), kind: 'device_lost', device: 'Guide camera' },
+            ],
+        };
+        callBackendMock.mockImplementation(async (method: string) => {
+            if (method === 'telescope:indi_devices') return ['Mount'];
+            if (method === 'performance:get') return { time_lost_s: 60, health };
+            return {};
+        });
+        draw();
+        await screen.findByText('11.9 V');
+        const lines = Array.from(screen.getByText('Restarts').closest('dl')!.querySelectorAll('.performance-list__line')).slice(6);
+        expect(lines.map((line) => line.textContent)).toEqual([
+            'Battery, lowest11.9 V', 'Energy used84 Wh', 'Computer temperature, highestHigh81.0 °C',
+            'Low voltage2 times, first 2:14 AM', 'Devices dropped outGuide camera, 11:32 PM', 'RestartsNone',
+        ]);
+        const yellow = lines.filter((line) => line.querySelector('.performance-list__value--warning'));
+        expect(yellow.map((line) => line.querySelector('dt')!.textContent)).toEqual([
+            'Computer temperature, highest', 'Low voltage', 'Devices dropped out',
+        ]);
     });
 
     /** Only the main settings show at first; the others open by group and close again for another device. */

@@ -31,11 +31,17 @@ grating equation, ``wavelength = spacing * sin(arctan(x_mm / L))``, where
 relation should compute the line columns itself from the instrument's
 parameters and pass the matching dispersion, or compare against the
 columns returned here only where the straight-line model is accurate.
+
+`grating_offset_px`, `grating_wavelength_a` and `add_dispersed_trail` are for
+frames with the geometry of the real setup: the trail runs down the rows,
+slightly tilted, and wavelength follows the grating equation. The caller gives
+the light along the trail, so any spectrum can be drawn.
 """
 
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.ndimage import gaussian_filter1d
 
 from astrometricslib.test.synthetic._pixel_math import FWHM_TO_SIGMA, pixel_fractions
 
@@ -294,3 +300,139 @@ def make_spectral_frame(
             else tuple((float(w), float(sigma)) for w, sigma in trace_sigma_by_wavelength)
         ),
     )
+
+
+def grating_offset_px(
+    wavelength_a: np.ndarray | float,
+    lines_per_mm: float = 200.0,
+    grating_distance_mm: float = 16.49,
+    pixel_um: float = 3.76,
+) -> np.ndarray | float:
+    """Give how far along the trail a wavelength lands.
+
+    The grating equation for the first order at normal incidence,
+    ``sin(theta) = wavelength / line spacing``, and the flat sensor behind the
+    grating, ``x = distance * tan(theta)``.
+
+    Parameters
+    ----------
+    wavelength_a : `numpy.ndarray` or `float`
+        Wavelengths, in angstroms.
+    lines_per_mm : `float`, optional
+        The grating's lines per millimeter (a Star Analyzer 200 has 200).
+    grating_distance_mm : `float`, optional
+        From the grating to the sensor, in millimeters (the real setup's
+        value).
+    pixel_um : `float`, optional
+        The pixel size, in micrometers.
+
+    Returns
+    -------
+    offset_px : `numpy.ndarray` or `float`
+        The distance from the zero order, in pixels.
+    """
+    spacing_a = 1e7 / lines_per_mm
+    angle = np.arcsin(np.asarray(wavelength_a, dtype=float) / spacing_a)
+    return grating_distance_mm * np.tan(angle) / (pixel_um * 1e-3)
+
+
+def grating_wavelength_a(
+    offset_px: np.ndarray | float,
+    lines_per_mm: float = 200.0,
+    grating_distance_mm: float = 16.49,
+    pixel_um: float = 3.76,
+) -> np.ndarray | float:
+    """Give the wavelength that lands at a distance along the trail.
+
+    The inverse of `grating_offset_px`, with the same parameters.
+
+    Parameters
+    ----------
+    offset_px : `numpy.ndarray` or `float`
+        Distances from the zero order, in pixels.
+    lines_per_mm, grating_distance_mm, pixel_um : `float`, optional
+        As in `grating_offset_px`.
+
+    Returns
+    -------
+    wavelength_a : `numpy.ndarray` or `float`
+        Wavelengths, in angstroms.
+    """
+    angle = np.arctan(np.asarray(offset_px, dtype=float) * pixel_um * 1e-3 / grating_distance_mm)
+    return 1e7 / lines_per_mm * np.sin(angle)
+
+
+def add_dispersed_trail(
+    image: np.ndarray,
+    zero_order_xy: tuple[float, float],
+    offsets_px: np.ndarray,
+    light: np.ndarray,
+    angle_deg: float,
+    cross_sigma_px: np.ndarray | float,
+    along_sigma_px: float,
+    along_shift_px: np.ndarray | float = 0.0,
+    across_shift_px: np.ndarray | float = 0.0,
+) -> None:
+    """Add one spectrum trail that runs down the rows, in place.
+
+    A sample at distance ``d`` along the trail is at row
+    ``y0 + d cos(angle)`` and column ``x0 - d sin(angle)``. The samples are
+    blurred along the trail by the point spread function, shared among the
+    rows by how much of each sample lies in each, and spread over the columns
+    with a pixel-integrated Gaussian. A trail that leaves the image is cut
+    off.
+
+    Parameters
+    ----------
+    image : `numpy.ndarray`
+        The image to draw on, shape ``(rows, columns)``.
+    zero_order_xy : `tuple` [`float`, `float`]
+        The star's undispersed image ``(x, y)``, in pixels.
+    offsets_px : `numpy.ndarray`
+        Evenly spaced distances along the trail from the zero order, in
+        pixels, at least four per pixel.
+    light : `numpy.ndarray`
+        The light in each sample (not per pixel), in the image's units.
+    angle_deg : `float`
+        The tilt. A positive angle moves the trail toward smaller columns as
+        it goes down.
+    cross_sigma_px : `numpy.ndarray` or `float`
+        The trail's Gaussian width across, in pixels, one value or one per
+        sample.
+    along_sigma_px : `float`
+        The Gaussian blur along the trail, in pixels.
+    along_shift_px, across_shift_px : `numpy.ndarray` or `float`, optional
+        How far each sample is moved from its place, along the trail and
+        across it (toward larger columns), in pixels. The air bends each
+        color by its own amount, for example.
+    """
+    step = float(offsets_px[1] - offsets_px[0])
+    blurred = gaussian_filter1d(light, along_sigma_px / step, mode="constant")
+    x0, y0 = zero_order_xy
+    angle = np.radians(angle_deg)
+    along = offsets_px + along_shift_px
+    across = np.broadcast_to(np.asarray(across_shift_px, dtype=float), offsets_px.shape)
+    # Each sample reaches halfway to its neighbors. A row gets the light of
+    # the stretch of trail it covers, so a sample on a row boundary is shared.
+    # Dropping whole samples into rows would give some rows one too many.
+    place = y0 + along * np.cos(angle)
+    gaps = np.diff(place)
+    edges = np.concatenate([[place[0] - gaps[0] / 2], place[:-1] + gaps / 2, [place[-1] + gaps[-1] / 2]])
+    first = max(int(np.floor(edges[0] + 0.5)), 0)
+    last = min(int(np.floor(edges[-1] + 0.5)), image.shape[0] - 1)
+    if last < first:
+        return
+    rows = np.arange(first, last + 1)
+    cumulative = np.concatenate([[0.0], np.cumsum(blurred)])
+    row_light = np.diff(np.interp(np.arange(first, last + 2) - 0.5, edges, cumulative))
+    widths = np.broadcast_to(np.asarray(cross_sigma_px, dtype=float), offsets_px.shape)
+    row_sigma = np.interp(rows, place, widths)
+    row_across = np.interp(rows, place, across)
+    centers = x0 - (np.arange(first, last + 1) - y0) * np.tan(angle) + row_across / np.cos(angle)
+    reach = int(np.ceil(6.0 * row_sigma.max())) + 1
+    left = max(int(np.floor(centers.min())) - reach, 0)
+    right = min(int(np.ceil(centers.max())) + reach + 1, image.shape[1])
+    if left >= right:
+        return
+    across = pixel_fractions(centers - left, np.where(row_sigma > 0, row_sigma, 1.0), right - left)
+    image[first : last + 1, left:right] += (across * row_light[np.newaxis, :]).T

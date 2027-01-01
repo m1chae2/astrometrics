@@ -23,7 +23,9 @@ computer:
    When the world gives a backend port and the target has real light frames
    with the same camera, filter and capture setting, a real frame is
    delivered in place of the drawn one (`frame_source`), and that frame does
-   not carry ``SYNTHETC``.
+   not carry ``SYNTHETC``. The frames of a delivery folder
+   (`frame_source.FRAMES_VARIABLE`) also take the place of the pictures that
+   Ekos saves in a night, which this driver does not file.
 3. It writes a guide log into the stand-in's guide log folder, one line at a
    time, at the pace of a real log (`guide_log_replay.py`). The app pulls
    both folders through its one rsync runner and a local stand-in for ssh.
@@ -52,6 +54,7 @@ import argparse
 import functools
 import json
 import math
+import os
 import re
 import signal
 import subprocess
@@ -76,11 +79,13 @@ from simulator.device_settings import (
 )
 from simulator.fit.results import fitted_device_settings, fitted_focus_steps_per_c, fitted_go_to_scatter
 from simulator.focus_drift import FALLBACK_STEPS_PER_C, FocusDrift, FocusDriftSettings, speed_up_from
-from simulator.frame_source import FrameSource
+from simulator.frame_source import DELIVERED_KEYWORD, FRAMES_VARIABLE, FrameSource
 from simulator.goto_scatter import GotoScatter, GotoScatterSettings
 from simulator.guide_log_replay import ReplayItem, load_replay_items, render_line, replay
-from simulator.mount_driver import POLLING_MS, REAL_MOUNT, connection_settings
-from simulator.mount_pointing import MountPointing
+from simulator.motor_controller import read_hidden_steps
+from simulator.mount_driver import POLLING_MS, REAL_MOUNT, connection_settings, hidden_steps_file
+from simulator.mount_pointing import SMALLEST_STEP_COUNT, MountPointing
+from simulator.recorded_telescope import PANEL_EXPOSURE_S, PANEL_FILTER_SHARE, PANEL_LEVEL_ADU
 from simulator.trouble import Trouble
 
 #: The devices of the INDI simulators besides the mount.
@@ -90,12 +95,20 @@ GUIDE_CAMERA = "Guide Simulator"
 FOCUSER = "Focuser Simulator"
 #: The camera simulator's property that holds the seeing and the best focus.
 FOCUS_SIMULATION_PROPERTY = "SIM_FOCUSING"
+#: The camera simulator's switch that is on while it takes a flat.
+FLAT_SWITCH = f"{CAMERA}.CCD_FRAME_TYPE.FRAME_FLAT"
+#: The camera simulator's brightness numbers: its sky glow, and the
+#: magnitudes that set how bright a given glow is drawn.
+SKY_NUMBERS = tuple(
+    f"{CAMERA}.SIMULATOR_SETTINGS.{name}"
+    for name in ("SIM_SKYGLOW", "SIM_LIMITINGMAG", "SIM_SATURATION", "SIM_MAXVAL")
+)
+#: The share of a flat's center level that its mean over the frame is, with the
+#: camera simulator's vignetting.
+FLAT_MEAN_SHARE = 0.8
 #: INDI's telescope simulator, the mount when the real one's driver
 #: (`simulator.mount_driver`) is not used.
 MOUNT = "Telescope Simulator"
-#: The real mount counts its steps from the middle of 24 bits. A smaller count
-#: than this is not a real one.
-SMALLEST_STEP_COUNT = 1_000_000.0
 #: The site used when the world's settings give none: latitude and longitude
 #: in degrees (east positive) and elevation in meters. A made-up example
 #: site.
@@ -377,6 +390,35 @@ def stamp_offset(source: Path, destination: Path, offset: float | None, mark_syn
 READY_FILE_NAME = "driver_ready"
 
 
+def panel_sky_glow(
+    filter_name: str | None, limiting_mag: float, saturation_mag: float, maximum_adu: float
+) -> float:
+    """Give the sky glow number that draws a flat of the real panel.
+
+    The camera simulator draws ``maximum ** ((z - g / 10) / (z - s))`` ADU a
+    second for a flat at the center, with ``z`` its limiting magnitude, ``s``
+    its saturation magnitude and ``g`` this number (``CCDSim::flux``).
+
+    Parameters
+    ----------
+    filter_name : `str` or `None`
+        The filter in the wheel. One that is not known lets all light through.
+    limiting_mag, saturation_mag : `float`
+        The camera simulator's two magnitudes.
+    maximum_adu : `float`
+        The level that its pixels stop at.
+
+    Returns
+    -------
+    glow : `float`
+        The value for ``SIM_SKYGLOW``.
+    """
+    share = PANEL_FILTER_SHARE.get(filter_name or "", 1.0)
+    rate = PANEL_LEVEL_ADU * share / (PANEL_EXPOSURE_S * FLAT_MEAN_SHARE)
+    magnitude = limiting_mag - (limiting_mag - saturation_mag) * math.log(rate) / math.log(maximum_adu)
+    return round(max(10.0 * magnitude, 0.0), 1)
+
+
 class ExposureDriver:
     """Drives the INDI simulators and the guide log writer.
 
@@ -437,7 +479,7 @@ class ExposureDriver:
         mount (`simulator.mount_driver`). Default: INDI's telescope simulator
         does.
     trouble : `~simulator.trouble.Trouble`, optional
-        The faults of the real telescope that are on. Default: none.
+        How the mount misbehaves. Default: as the real one does (its play).
     """
 
     def __init__(
@@ -493,17 +535,27 @@ class ExposureDriver:
                 DeviceSetting(REAL_MOUNT, "POLLING_PERIOD", (("PERIOD_MS", float(POLLING_MS)),))
             )
         self.frame_source = frame_source
+        # Saved pictures already looked at for a frame of the delivery folder.
+        self._saved_looked_at: set[Path] = set()
         self.app_took = app_took
         self.find_target = find_target
         self.site = site
         self.focus_drift = FocusDrift(focus_drift, self._get, self._set) if focus_drift else None
         self.go_to_scatter: GotoScatter | MountPointing | None = None
         if mount_root is not None:
-            self.go_to_scatter = MountPointing(self._get_all, self._set, go_to_scatter, trouble)
+            self.go_to_scatter = MountPointing(
+                self._get_all,
+                self._set,
+                go_to_scatter,
+                trouble,
+                hidden=functools.partial(read_hidden_steps, hidden_steps_file(mount_root)),
+            )
         elif go_to_scatter:
             self.go_to_scatter = GotoScatter(go_to_scatter, self._get, self._set)
         self._resolved_position: tuple[float, float] | None = None
         self._lookup_failure_reported = False
+        # The sky glow to put back once the flats are done.
+        self._sky_glow: float | None = None
         self.cooling_seconds: float | None = None
         self.stop_event = threading.Event()
         self.pictures_directory = standin / "Pictures" / target / "Light"
@@ -1078,6 +1130,61 @@ class ExposureDriver:
                 continue
             self.file_frame(new_name, started)
 
+    def light_panel(self) -> None:
+        """Light the flat panel while the camera takes flats, and only then.
+
+        The camera simulator draws a flat from a tenth of its sky glow number,
+        a magnitude, without regard to the filter (``ccd_simulator.cpp``,
+        ``DrawCcdFrame``), and far brighter than any panel. So while the frame
+        type is flat, the glow is set to what gives the level of the real
+        flats through the wheel's filter, and it is put back after.
+        """
+        if self._get(FLAT_SWITCH) != "On":
+            if self._sky_glow is not None and self._set(f"{SKY_NUMBERS[0]}={self._sky_glow}"):
+                self._sky_glow = None
+            return
+        values = self._get_all(list(SKY_NUMBERS))
+        try:
+            glow, limiting, saturation, maximum = (float(values[name]) for name in SKY_NUMBERS)
+        except KeyError, ValueError:
+            return
+        wanted = panel_sky_glow(self.current_filter_name(), limiting, saturation, maximum)
+        if abs(glow - wanted) > 0.1:
+            if self._sky_glow is None:
+                self._sky_glow = glow
+            self._set(f"{SKY_NUMBERS[0]}={wanted:.1f}")
+
+    def deliver_saved_frames(self) -> None:
+        """Replace the pictures Ekos saved with those of the delivery folder.
+
+        Ekos saves the pictures of a night itself, below the target's folder
+        in the picture folder. For a target with frames in the delivery
+        folder, each light frame that appears there is replaced by the next
+        frame of its filter, under its own name, before the app copies it.
+        """
+        pictures = self.standin / "Pictures"
+        if self.frame_source is None or not pictures.is_dir():
+            return
+        # Ekos may write a space of a target's name as an underscore.
+        targets = {name.replace(" ", "_"): name for name in self.frame_source.folder_targets()}
+        for folder in sorted(pictures.iterdir()):
+            target = targets.get(folder.name.replace(" ", "_"))
+            if target is None:
+                continue
+            for path in sorted(folder.rglob("*.fits")):
+                if path in self._saved_looked_at or self.stop_event.is_set():
+                    continue
+                # The file is complete once its size stops changing.
+                size = -1
+                while size != path.stat().st_size and not self.stop_event.is_set():
+                    size = path.stat().st_size
+                    self.stop_event.wait(0.2)
+                self._saved_looked_at.add(path)
+                header = fits.getheader(path, memmap=False)
+                if header.get(DELIVERED_KEYWORD) or str(header.get("FRAME", "Light")) != "Light":
+                    continue
+                self.frame_source.deliver(target, path, path, self.camera_offset(), header.get("FILTER"))
+
     def watch_for_frames(self) -> None:
         """File the frames the app takes, until stopped (``app`` mode).
 
@@ -1090,6 +1197,8 @@ class ExposureDriver:
         """
         last_follow = time.monotonic()
         while not self.stop_event.is_set():
+            self.light_panel()
+            self.deliver_saved_frames()
             names = sorted(self._fits_files())
             if names:
                 self.follow_mount()
@@ -1281,6 +1390,7 @@ def main() -> int:
                 if world
                 else None
             ),
+            folder=Path(os.environ[FRAMES_VARIABLE]) if os.environ.get(FRAMES_VARIABLE) else None,
         )
     trouble = Trouble.from_environment()
     pixel_scale = main_pixel_scale(world) if world else None

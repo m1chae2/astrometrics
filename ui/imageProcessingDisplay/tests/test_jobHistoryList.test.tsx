@@ -47,6 +47,19 @@ describe('JobHistoryList', () => {
         expect(rows[0].textContent).toContain('running');
     });
 
+    /** The backend's word names the job, and a job it leaves out of the lists is not shown. */
+    it('uses the backend label and hides unlisted jobs, running ones too', () => {
+        const download = { ...job('download', '2026-11-05T20:00:00'), job_type: 'remote_sync', label: 'Download', is_listed: true };
+        const automatic = { ...job('auto', '2026-11-05T20:30:00', 'running'), job_type: 'remote_sync', label: 'Download', is_listed: false };
+        const check = { ...job('check', '2026-11-05T21:00:00'), job_type: 'diagnostics', label: 'Check', is_listed: false };
+        render(<JobHistoryList targetId="M 31" now={NOW} pinnedJobs={[automatic] as never}
+            jobs={[download, automatic, check] as never} />);
+        const rows = screen.getAllByRole('listitem');
+        expect(rows).toHaveLength(1);
+        expect(rows[0].textContent).toContain('Download');
+        expect(rows[0].textContent).not.toContain('remote_sync');
+    });
+
     /** A job row has no buttons: no delete, and no link to a console. */
     it('has no delete button', () => {
         render(<JobHistoryList targetId="M 31" now={NOW} jobs={[job('a', '2026-11-05T20:00:00')] as never} />);

@@ -61,6 +61,8 @@ _MOUNT_METHODS = {
     "sequencer:begin": False,
     "sequencer:skip": True,
     "sequencer:stop": True,
+    "sequencer:take_darks": True,
+    "sequencer:finish": True,
 }
 
 #: The same for the public library calls a script makes with ``library:call``
@@ -73,6 +75,7 @@ _MOUNT_LIBRARY_PATHS = {
     "observatory.mount.unpark": False,
     "observatory.start": False,
     "observatory.stop": True,
+    "observatory.take_darks": True,
 }
 
 #: Raw INDI properties whose change may move or stop the mount.
@@ -225,7 +228,8 @@ class MountStopWatch:
             if is_connected and tracking == "Tracking":
                 self._was_tracking, self._first_seen, self._stop = True, None, None
                 return
-            is_parked = tracking == "Parked" or status.get("parked") is True
+            # Parked at the wrong place has an alert of its own.
+            is_parked = tracking in ("Parked", "Parked elsewhere")
             if is_connected and (is_parked or tracking not in _NOT_TRACKING or moved):
                 # Parked, moving or in a state that is on its way elsewhere.
                 self._was_tracking, self._first_seen, self._stop = False, None, None

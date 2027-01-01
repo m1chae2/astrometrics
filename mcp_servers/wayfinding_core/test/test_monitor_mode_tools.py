@@ -36,16 +36,19 @@ pytestmark = pytest.mark.anyio
 COMMAND_TOOL_CLASSES = frozenset({"actuate", "safe-stop"})
 """Manifest classes of hardware commands (``safe-stop``: the stops)."""
 
-ALLOWED_IN_MONITOR_MODE = frozenset({"observatory_equipment_connect"})
+ALLOWED_IN_MONITOR_MODE = frozenset({
+    "observatory_equipment_connect_after_start",
+})
 """Commands that are not refused in monitor mode. Connect only opens the
-connection to listen and switches no device on (issue #185)."""
+connection to listen and switches no device on (issue #185). Connecting after
+a start returns without a command in monitor mode."""
 
 CALLER_SUPPLIED_STEP_TOOLS: frozenset[str] = frozenset()
 """Commands that run steps the caller hands in. They are private methods
 now (issue #134), so no tool is left in this list. A JSON call could not
 carry the steps, and they touch no driver themselves."""
 
-JSON_CANNOT_CARRY_THE_ARGUMENT = frozenset({"observatory_start"})
+JSON_CANNOT_CARRY_THE_ARGUMENT = frozenset({"observatory_start", "observatory_take_darks"})
 """Tools whose sample argument names nothing in the empty test library. They
 must fail without sending a command, though not with `permission_denied`. The
 library's own test runs them with a real argument."""
@@ -65,6 +68,7 @@ SAMPLE_ARGUMENTS = {
     "observatory_imaging_refocus": {},
     "observatory_imaging_set_filter": {"filter": "L"},
     "observatory_imaging_stop": {},
+    "observatory_imaging_warm_camera": {},
     "observatory_mount_stop": {},
     "observatory_mount_move": {"direction": "north"},
     "observatory_mount_park": {},
@@ -76,6 +80,7 @@ SAMPLE_ARGUMENTS = {
     "observatory_skip": {},
     "observatory_start": {"plan": "no-such-package"},
     "observatory_stop": {},
+    "observatory_take_darks": {"plan": "no-such-package"},
 }
 """Sample arguments in the form the tool schemas accept. A command with no
 entry fails `test_every_refused_command_has_sample_arguments`."""
@@ -187,8 +192,7 @@ class Recorder:
 def server(monkeypatch: pytest.MonkeyPatch) -> tuple[ToolRegistry, Wayfinder, Recorder]:
     """Build the server's tools over a `Wayfinder` in monitor mode.
 
-    A named target resolves to a fixed sky position, and the guide-camera
-    set-up checks of `run_exposure_test` are answered, so a refusal can only
+    A named target resolves to a fixed sky position, so a refusal can only
     come from the monitor-mode guard.
 
     Returns
@@ -196,8 +200,6 @@ def server(monkeypatch: pytest.MonkeyPatch) -> tuple[ToolRegistry, Wayfinder, Re
     server : `tuple`
         The registry, the library it calls, and the recording drivers.
     """
-    from types import SimpleNamespace
-
     from astrometricslib import SkyPosition
 
     wayfinder = Wayfinder()
@@ -208,13 +210,6 @@ def server(monkeypatch: pytest.MonkeyPatch) -> tuple[ToolRegistry, Wayfinder, Re
         "wayfindinglib.observatory.control.hardware_operations.resolve_destination",
         lambda context, destination: SkyPosition(ra_deg=10.0, dec_deg=20.0),
     )
-    monkeypatch.setattr(
-        "wayfindinglib.observatory.control.remote_transfer_tasks.check_remote_connection",
-        lambda context: True,
-    )
-    context = wayfinder.observatory._context
-    monkeypatch.setattr(context, "active_guide_camera", lambda: SimpleNamespace(name="Guider"))
-    monkeypatch.setattr(context, "guider_plate_scale_arcsec_per_px", lambda: 1.0)
     registry = ToolRegistry(sandbox_paths=True)
     register_reflected_tools(registry, wayfinder, BRANCH_PREFIXES)
     return registry, wayfinder, recorder
@@ -264,15 +259,14 @@ async def test_every_command_tool_is_refused_in_monitor_mode(server: tuple, tool
     recorder.indi_session.set_property.assert_not_called()
 
 
-async def test_connect_is_not_refused_in_monitor_mode(server: tuple) -> None:
-    """Connect still answers as a tool, and no command goes out.
+async def test_the_recording_drivers_see_a_connect(server: tuple) -> None:
+    """Connecting is not refused in monitor mode, and no command goes out.
 
     The recording drivers see the call, so the "no command" results above are
     not a broken test rig.
     """
-    registry, _wayfinder, recorder = server
-    content = await registry.execute("observatory_equipment_connect", {})
-    assert not isinstance(content, ToolErrorContent), _text(content)
+    _registry, wayfinder, recorder = server
+    await wayfinder.observatory.equipment._context.mount_driver.connect()
     assert recorder.calls_to("connect") > 0
     recorder.indi_session.set_property.assert_not_called()
     assert recorder.commands_sent() == []

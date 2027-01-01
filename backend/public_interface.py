@@ -167,6 +167,7 @@ RPC_METHODS: tuple[str, ...] = (
     "telescope:sync",
     "telescope:is_syncing",
     "telescope:unpark",
+    "telescope:warm_camera",
     "telescope:indi_devices",
     "telescope:indi_properties",
     "telescope:set_indi_property",
@@ -182,8 +183,28 @@ RPC_METHODS: tuple[str, ...] = (
     "observatory:set_active_camera",
     "observatory:get_active_telescope",
     "observatory:set_active_telescope",
+    # The keep-out zones of the equipment in use: blocked parts of the sky,
+    # each `{azimuth_start_deg, azimuth_end_deg, min_clear_altitude_deg}`.
+    # `set_horizon_zones` takes `zones`, replaces the whole list and refuses
+    # an overlap; `clear_horizon_zones` empties it. Both answer
+    # `{zones, previous, backup}`, where `backup` is a file with the previous
+    # list.
+    "observatory:get_horizon_zones",
+    "observatory:set_horizon_zones",
+    "observatory:clear_horizon_zones",
+    # The sky that trees and houses leave open (a read): every cell clear,
+    # thin, blocked, unknown or below the telescope's minimum altitude (also
+    # given as `min_altitude_deg`), with the spots of the newest skyline scan
+    # and those a running scan has still to look at. `view` is `even` (the
+    # default) or `raw`. `skyline:map_changed` says when to read it again.
+    "observatory:get_skyline_map",
     "observatory:get_source",
     "observatory:set_source",
+    # The step of the telescope computer's setup that needs your password:
+    # `get` answers `{command, can_open_terminal}`, `open` opens a terminal
+    # with the command on the computer that runs the backend.
+    "observatory:get_computer_setup",
+    "observatory:open_computer_setup",
     "observatory:enter_monitoring_mode",
     "observatory:enter_controller_mode",
     # Ingestion of new frames
@@ -195,7 +216,6 @@ RPC_METHODS: tuple[str, ...] = (
     "ingestion:reindex",
     # Stacking and the job list
     "processing:stack",
-    "processing:siril_open",
     "processing:cancel",
     "processing:status",
     # A target's current stack in one short answer (a read).
@@ -210,6 +230,9 @@ RPC_METHODS: tuple[str, ...] = (
     # why, and the darks, flats and bias each exposure group would use (a read;
     # a background job, because it reads every frame).
     "processing:check_stack",
+    # The signal and exposure chart of one stack (`target_id`, `stack_path`),
+    # or why there is none (a read).
+    "processing:stacking_gain",
     # The frames the stacker set aside for a target, with the reason (a read).
     "quality:set_aside_frames",
     # A typical frame and a reference star for the viewer's Blink button
@@ -283,6 +306,8 @@ RPC_METHODS: tuple[str, ...] = (
     "planetarium:get_sources",
     "planetarium:get_targets",
     "planetarium:get_visibility",
+    # The Sun's place a day before, at and a day after `time` (a read).
+    "planetarium:get_sun",
     "planetarium:get_observer_location",
     "planetarium:get_catalog_sources",
     "planetarium:get_deep_catalog_status",
@@ -345,6 +370,8 @@ RPC_METHODS: tuple[str, ...] = (
     "sequencer:skip",
     "sequencer:stop",
     "sequencer:status",
+    "sequencer:take_darks",
+    "sequencer:finish",
 )
 
 
@@ -377,11 +404,21 @@ UI_EVENTS: tuple[UiEvent, ...] = (
         "{target_id, frames_measured, observing_night_ids}.",
     ),
     UiEvent(
+        "library:picture_arrived",
+        "A new picture was copied while a frame sync still runs, before it is measured. Last Image reads "
+        "again. The payload is empty.",
+    ),
+    UiEvent(
         "library:frames_updated",
-        "A frame sync (the Download Frames button, an automatic download or an AI tool) copied new frames "
-        "into the library, before they are measured. The payload is "
+        "A frame sync (the Download Frames button, an automatic download or an AI tool) ended, with new "
+        "frames in the library and measured. The payload is "
         "{target_id, frames_added, is_calibration}, where is_calibration is true when the sync was of a "
         "calibration folder (bias, dark or flat) and not a target.",
+    ),
+    UiEvent(
+        "skyline:map_changed",
+        "The skyline scan wrote its map or stopped writing it, or new pictures showed more open sky. The "
+        "Planetarium reads the map again. The payload is empty.",
     ),
     UiEvent(
         "library:guiding_updated",
@@ -491,9 +528,11 @@ ROUTES: tuple[Route, ...] = (
 #: The RPC methods a phone may not call. It may call every other one. A script
 #: call (``library:call``) runs almost any library function. The phone key
 #: calls are closed so that someone who copied the key cannot replace it and
-#: lock the owner's phone out.
+#: lock the owner's phone out. The setup terminal opens on the computer that
+#: runs the backend, where a phone's user cannot type.
 PHONE_CLOSED_METHODS: frozenset[str] = frozenset({
     "library:call",
+    "observatory:open_computer_setup",
     "phone:get_access",
     "phone:create_key",
     "phone:remove_key",

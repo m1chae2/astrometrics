@@ -80,14 +80,15 @@ export function useObservingSession(): ObservingSession | null {
     // A session that failed goes to the app's notifications. A moment's wait lets the message of the
     // button that was refused come first, so one failure is not told twice.
     const failed = session?.failed;
+    const refused = session?.refused;
     const since = session?.since ?? '';
     const message = session?.message ?? '';
     useEffect(() => {
         if (failed === false) forgetSessionFailure();
         if (!failed) return undefined;
-        const timer = setTimeout(() => tellSessionFailure(since, message), FAILURE_WAIT_MS);
+        const timer = setTimeout(() => tellSessionFailure(since, message, refused), FAILURE_WAIT_MS);
         return () => clearTimeout(timer);
-    }, [failed, since, message]);
+    }, [failed, refused, since, message]);
 
     const isRunning = !!session?.controls_locked;
     useEffect(() => {

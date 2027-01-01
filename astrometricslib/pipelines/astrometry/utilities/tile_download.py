@@ -7,6 +7,8 @@ downloaded during the run. When a target gets its sky position,
 run needs no connection. A tile already on disk is not asked for again.
 
 A failed download is not an error. The next run downloads what is missing.
+Each download is one try of each Gaia service, whatever an earlier download or
+run in this process met.
 """
 
 import logging
@@ -43,8 +45,13 @@ def download_tiles_around(config: Any, target_id: str, ra_deg: float, dec_deg: f
         The target's position, in degrees.
     """
     from astrometricslib._internal.drivers.default_configuration import default_configuration
+    from astrometricslib.pipelines.astrometry.processing.gaia_tile_queries import (
+        reset_gaia_query_statistics,
+    )
     from astrometricslib.pipelines.astrometry.utilities.catalog_seeding import seed_field_tiles
 
+    # A failure an earlier download met in this process must not stop this one.
+    reset_gaia_query_statistics()
     try:
         equipment = default_configuration(config)
         if equipment is None:

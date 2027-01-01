@@ -44,6 +44,11 @@ EAGER_PACKAGES: frozenset[str] = frozenset({
     # because Matplotlib's artist classes register themselves when their
     # modules are imported.
     "matplotlib",
+    # Measured 2026-12-30. The app does not need pyarrow, but pandas uses it
+    # when something else installed it. Without this, the backend then stops
+    # at start-up with "ImportError: lazy import of 'pyarrow.compute' raised
+    # an exception during resolution".
+    "pyarrow",
     # The 3-D plotting add-on of Matplotlib; it registers the "3d"
     # projection with Matplotlib when it is imported, so it follows the
     # same rule as `matplotlib`.

@@ -60,6 +60,35 @@
   font-size: var(--button-font-size-small);
 }
 
+/* The field of several lines: as tall as its rows, and it can be dragged taller. */
+.entry--multiline {
+  height: auto;
+  padding: var(--space-1) var(--space-3);
+  line-height: 1.4;
+  resize: vertical;
+}
+
+/* Looks like small text until it is used: the frame comes with the pointer, and the fill with the focus. */
+.entry--quiet {
+  padding-inline: var(--space-2);
+  background-color: transparent;
+  border-color: transparent;
+  color: var(--text-light);
+  font-size: var(--compact-font-size);
+}
+
+.entry--quiet:focus {
+  background-color: var(--surface-subtle);
+}
+
+/* As tall as its text: one line at least, six at most, then it scrolls. */
+.entry--auto-height {
+  field-sizing: content;
+  min-height: calc(1lh + 2 * var(--space-1) + 2px);
+  max-height: calc(6lh + 2 * var(--space-1) + 2px);
+  resize: none;
+}
+
 /* In a field with its label above (a column), the short field's 80px is its width, not its height. */
 .parameter--stacked > .entry--short {
   flex: 0 0 auto;

@@ -319,6 +319,7 @@ sys.modules.setdefault("astroquery.astrometry_net", mock_astroquery.astrometry_n
 # real exception classes rather than mock attributes.
 mock_astroquery.exceptions.TimeoutError = type("TimeoutError", (Exception,), {})
 mock_astroquery.exceptions.RemoteServiceError = type("RemoteServiceError", (Exception,), {})
+mock_astroquery.exceptions.TableParseError = type("TableParseError", (Exception,), {})
 sys.modules.setdefault("astroquery.exceptions", mock_astroquery.exceptions)
 
 from astrometricslib import AppConfiguration

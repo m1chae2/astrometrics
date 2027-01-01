@@ -37,6 +37,7 @@ Every number here is a design estimate until a real stack has been checked
 against an independent depth (for example an injected-star recovery).
 """
 
+import functools
 import logging
 import math
 from collections.abc import Callable, Sequence
@@ -241,9 +242,34 @@ def cached_gaia_lookup(config: object) -> GaiaLookup:
         Gives the cached Gaia stars inside a small circle; `None` when the
         cache cannot be read. It never downloads anything.
     """
-    from astrometricslib._internal.drivers.catalog_store import GAIA_TILE_LEVEL, missing_tiles, stars_in_tiles
+    from astrometricslib._internal.drivers.catalog_store import (
+        GAIA_TILE_LEVEL,
+        missing_tiles,
+        star_places_in_tiles,
+    )
     from astrometricslib._internal.drivers.sky_tiles import tiles_for_cone
     from astrometricslib.foundation.parameters import resolve
+
+    # The reference stars of one stack lie in the same few tiles, and a tile
+    # in the Milky Way holds more than 10,000 stars, so each set is read once.
+    @functools.lru_cache(maxsize=8)
+    def stars_of(tiles: tuple[int, ...]) -> np.ndarray:
+        """Read the stored stars of some tiles.
+
+        Parameters
+        ----------
+        tiles : `tuple` [`int`]
+            The tiles.
+
+        Returns
+        -------
+        stars : `numpy.ndarray`
+            Their places and magnitudes (see `star_places_in_tiles`).
+        """
+        # Any recorded depth counts here: the zero point needs only the
+        # bright reference stars, which every completed download holds.
+        never_downloaded = set(missing_tiles(config, tiles, 0.0))
+        return star_places_in_tiles(config, [tile for tile in tiles if tile not in never_downloaded], 99.0)
 
     def lookup(
         right_ascension: float, declination: float, radius_deg: float
@@ -268,24 +294,15 @@ def cached_gaia_lookup(config: object) -> GaiaLookup:
         """
         level = int(resolve(GAIA_TILE_LEVEL).value)
         try:
-            tiles = tiles_for_cone(right_ascension, declination, radius_deg, level)
-            # Any recorded depth counts here: the zero point needs only the
-            # bright reference stars, which every completed download holds.
-            never_downloaded = set(missing_tiles(config, tiles, 0.0))
-            known = [tile for tile in tiles if tile not in never_downloaded]
-            found = stars_in_tiles(config, known, 99.0)
+            found = stars_of(tuple(tiles_for_cone(right_ascension, declination, radius_deg, level)))
         except Exception:  # an unreadable cache only means no zero point
             logger.exception("The Gaia cache could not be read for the stack's zero point")
             return None
         cos_dec = math.cos(math.radians(declination))
-        rows = []
-        for row in found:
-            if row[3] is None:
-                continue
-            delta_ra = ((row[1] - right_ascension + 180.0) % 360.0 - 180.0) * cos_dec
-            if math.hypot(delta_ra, row[2] - declination) <= radius_deg:
-                rows.append((row[1], row[2], row[3]))
-        return rows
+        delta_ra = ((found["ra"] - right_ascension + 180.0) % 360.0 - 180.0) * cos_dec
+        near = np.hypot(delta_ra, found["dec"] - declination) <= radius_deg
+        near &= np.isfinite(found["g"])
+        return list(zip(*(found[name][near].tolist() for name in ("ra", "dec", "g")), strict=True))
 
     return lookup
 

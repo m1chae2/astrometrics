@@ -35,6 +35,7 @@ from astrometricslib.pipelines.stacking.processing.exposure_groups import (
     ExposureGroup,
     find_frames_left_out_of_exposure_groups,
     fold_exposure_lengths,
+    name_exposure_groups,
     plan_exposure_folding,
     representative_exposure_frames,
     representative_exposure_seconds,
@@ -1091,3 +1092,74 @@ def test_rejection_map_of_a_shift_only_group_is_only_shifted(tmp_path: Path) -> 
     merged = fits.getdata(tmp_path / "merged.fits")
     assert merged[5:8, 7:10].min() == pytest.approx(1.0, abs=1e-3)
     assert merged.sum() == pytest.approx(9.0, abs=1e-2)
+
+
+def _named_group(
+    exposure_s: float, offset: int | None = None, gain: float | None = None, night: str | None = None
+) -> ExposureGroup:
+    """Build a group of one frame for the naming tests.
+
+    Returns
+    -------
+    group : `ExposureGroup`
+        The group.
+    """
+    return ExposureGroup(exposure_s, [make_frame(exposure_s=exposure_s, offset=offset)], night, gain)
+
+
+def test_lengths_that_occur_once_are_named_by_their_length_alone() -> None:
+    """Names that already differ get nothing added."""
+    names = name_exposure_groups([_named_group(0.5, offset=0), _named_group(300.0, offset=10)])
+
+    assert [name.file_tag for name in names] == ["exp0p5s", "exp300s"]
+    assert [name.label for name in names] == ["0.5 s", "300 s"]
+
+
+def test_equal_lengths_are_told_apart_by_offset() -> None:
+    """Only the groups that share a length add their offset."""
+    names = name_exposure_groups([
+        _named_group(58.0, offset=10),
+        _named_group(300.0, offset=None),
+        _named_group(300.0, offset=10),
+    ])
+
+    assert [name.file_tag for name in names] == ["exp58s", "exp300s_offset0", "exp300s_offset10"]
+    assert [name.label for name in names] == ["58 s", "300 s (offset 0)", "300 s (offset 10)"]
+
+
+def test_groups_with_equal_settings_get_a_counter() -> None:
+    """Lengths that are written alike and share an offset are counted."""
+    names = name_exposure_groups([
+        _named_group(300.0),
+        _named_group(300.0000001),
+        _named_group(300.0, offset=10),
+    ])
+
+    assert [name.file_tag for name in names] == [
+        "exp300s_offset0_1",
+        "exp300s_offset0_2",
+        "exp300s_offset10",
+    ]
+    assert names[0].label == "300 s (offset 0, number 1)"
+    assert [name.file_tag for name in name_exposure_groups([_named_group(60.0)] * 2)] == [
+        "exp60s_1",
+        "exp60s_2",
+    ]
+
+
+def test_iso_and_night_come_before_the_offset() -> None:
+    """The ISO and night names stay; the offset splits what is left."""
+    names = name_exposure_groups([
+        _named_group(0.5, offset=0, gain=100.0, night="2026-01-10"),
+        _named_group(0.5, offset=10, gain=100.0, night="2026-01-10"),
+        _named_group(0.5, offset=10, gain=100.0, night="2026-01-20"),
+        _named_group(0.5, offset=10, gain=200.0, night="2026-01-20"),
+    ])
+
+    assert [name.file_tag for name in names] == [
+        "exp0p5s_iso100_2026-01-10_offset0",
+        "exp0p5s_iso100_2026-01-10_offset10",
+        "exp0p5s_iso100_2026-01-20",
+        "exp0p5s_iso200_2026-01-20",
+    ]
+    assert names[2].label == "0.5 s (ISO 100, 2026-01-20)"

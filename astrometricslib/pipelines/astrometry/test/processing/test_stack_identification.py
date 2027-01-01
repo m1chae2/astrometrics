@@ -373,6 +373,9 @@ class _FakeSimbadIdentifier:
     # No local catalog folder, and SIMBAD is asked (a run with no local files).
     local_catalog_folder: str | None = None
     simbad_skipped_for_local_answers: bool = False
+    # A picture with no date: the local catalogs are asked for J2000 places.
+    stack_mid_time = None
+    observation_time = None
 
     def __init__(self, rows: list[tuple[str, float]]) -> None:
         """Remember the rows.

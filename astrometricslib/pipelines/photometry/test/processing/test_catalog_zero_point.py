@@ -291,6 +291,18 @@ def test_stars_outside_the_central_region_and_ambiguous_matches_are_left_out() -
     assert "5 stars have a catalog magnitude" in summary
 
 
+def test_a_flat_fielded_frame_takes_stars_from_the_whole_frame() -> None:
+    """With no vignetting left, a star near an edge counts too."""
+    edge = make_star(1, 11.0, "G", x_px=FRAME_SHAPE[1] - 20.0)
+    columns = catalog_columns_of([make_star(0, 11.0, "G"), edge])
+
+    central, _ = central_candidates_by_band(columns, FRAME_SHAPE)
+    everywhere, _ = central_candidates_by_band(columns, FRAME_SHAPE, whole_frame=True)
+
+    assert central[CatalogBand.GAIA_G] == [0]
+    assert everywhere[CatalogBand.GAIA_G] == [0, 1]
+
+
 def test_gaia_g_is_preferred_whenever_it_has_enough_stars_even_with_fewer_than_v() -> None:
     """Twelve Gaia G stars beat thirty SIMBAD V stars; nine fall back to V."""
     enough = [*make_stars(30, "V"), *make_stars(MINIMUM_STARS_FOR_ZERO_POINT.default + 2, "G")]

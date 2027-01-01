@@ -287,16 +287,10 @@ def run_pipeline(adapter: AnalysisPipeline, request: PipelineRequest) -> dict[st
 
     from astrometricslib.pipelines.shared.provenance_recording import record_pipeline_run
 
-    job_id = request.options.get("job_id")
     record_pipeline_run(
         summary=summary,
-        job_id=job_id,
-        target_id=request.target.id,
-        pipeline_name=adapter.pipeline_name,
-        pipeline_version=summary.pipeline_version,
+        job_id=request.options.get("job_id"),
         upstream_entity_id=request.options.get("upstream_entity_id"),
-        informant_activity_ids=request.options.get("informant_activity_ids"),
-        used_entity_ids=request.options.get("used_entity_ids"),
     )
 
     return adapter.to_result_dict(request, result, summary)

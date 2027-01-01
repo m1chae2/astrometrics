@@ -1154,7 +1154,6 @@ def run_spectroscopy_analysis(
         kwargs,
         target.id,
         solved_stack.stacked_image if solved_stack is not None else newest_stack_path(target, spectral=True),
-        "input_image",
     )
 
     request = PipelineRequest(

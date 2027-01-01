@@ -29,6 +29,8 @@ Use the `.venv` interpreter for everything.
 
 Every file starts with a description block, and every class, function, method and test has a docstring. For changes under `ui/`, also run `npm run type-check` and `npm test`. For the phone app, see [Build it yourself](../android/README.md#build-it-yourself).
 
+Add the label `Extra CI` to a pull request to also run the slow check that stacks and solves the sample frames with the real Siril (`integration-pictures.yml`; on your computer, `./build/linux/run_picture_check.sh`).
+
 ### Tests on Windows
 
 Ubuntu is the main system, and every test runs there. The Python tests also run on Windows, in the `windows CI` workflow (`.github/workflows/windows.yml`) and on a Windows checkout set up with `build\windows\setup_windows.ps1`, which makes `.venv-win`:

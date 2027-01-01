@@ -20,6 +20,7 @@ This glossary defines the terms used on more than one page of the site. Each ent
 | Night | The time from one noon to the next, so frames taken before and after midnight belong together. See [Nights](introduction/stored_data.md#nights). |
 | Offset | A small constant value the camera adds to every pixel so that noise is not cut off at zero. See [Calibration frames](basics/images_and_calibration.md#calibration-frames). |
 | Target | One object in the sky, with its frames, stacks and results. See [Target](introduction/stored_data.md#target). |
+| Vignetting | The dimming of a picture toward its corners, caused by the telescope. A flat frame records it. See [Photometry](pipelines/photometry.md). |
 
 ## Stacking
 

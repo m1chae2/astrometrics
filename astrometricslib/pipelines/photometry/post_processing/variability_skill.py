@@ -3,7 +3,7 @@
 The photometry pipeline gives each star a variability score (see
 `variability_indices`) and flags the stars whose score is above 1. Nothing
 tested whether the score rises for stars that really vary. On the library
-(measured 2026-10-09, `scripts/measure_variability_cutoff.py`) the old
+(measured 2026-10-09) the old
 score, the coefficient of variation (CV, the standard deviation over the
 mean), did not: known variables had no more scatter than other stars of the
 same brightness (AUC 0.49), because the photometry's own scatter (median

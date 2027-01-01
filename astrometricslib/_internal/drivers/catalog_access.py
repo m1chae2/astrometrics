@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from astrometricslib._internal.drivers.library_tables import (
     BEST_CLASS_PROBABILITY_QUERY,
+    OTHER_NAMES_QUERY,
     STAR_RECORD_COLUMNS,
     StackReference,
     StarStore,
@@ -278,8 +279,9 @@ _STAR_ROW_COLUMNS = [
     "variable",
     "emission",
 ]
-"""The indexed columns `CatalogAccess.query_star_rows` reads. ``data_json`` is
-never among them."""
+"""The indexed columns `CatalogAccess.query_star_rows` filters, orders and
+reads. ``data_json`` is never among them: the two names it gives a page are
+read after the page is cut (`CatalogAccess._add_other_names`)."""
 
 
 def _useful_order_sql(target_id: str | None) -> tuple[str, list[Any]]:
@@ -606,6 +608,30 @@ class AbstractCatalogAccess(ABC):
         """
         return None
 
+    def count_light_curve_stars_of_older_runs(
+        self, target_id: str, pipeline_version: str, job_id: str
+    ) -> int:
+        """Count a target's stars with points of an older photometry method.
+
+        A point is older when it was not made by `job_id` and the job that
+        made it recorded no photometry result of `pipeline_version`.
+
+        Parameters
+        ----------
+        target_id : `str`
+            The target whose frames the points are on.
+        pipeline_version : `str`
+            The photometry pipeline version of this run.
+        job_id : `str`
+            This run's job, empty when it has none.
+
+        Returns
+        -------
+        count : `int`
+            The number of stars, 0 when this storage cannot answer.
+        """
+        return 0
+
     def count_spectra_of_job(self, job_id: str) -> int | None:
         """Count the saved spectra that one job made.
 
@@ -659,7 +685,12 @@ class AbstractCatalogAccess(ABC):
         raise NotImplementedError("This catalog access does not store stack detections.")
 
     def write_light_curve_rows(
-        self, star_id: str, columns: Any, *, light_curve_meta: dict[str, Any] | None = None
+        self,
+        star_id: str,
+        columns: Any,
+        *,
+        light_curve_meta: dict[str, Any] | None = None,
+        replaced_frames: Sequence[tuple[str, str]] = (),
     ) -> int:
         """Write light-curve rows of one saved star (library use only).
 
@@ -671,6 +702,9 @@ class AbstractCatalogAccess(ABC):
             The rows by column name (see `StarStore.write_light_curve_rows`).
         light_curve_meta : `dict`, optional
             New table metadata to keep with the star.
+        replaced_frames : `~collections.abc.Sequence` [`tuple`], optional
+            ``(target_id, frame_path)`` of frames measured again, whose
+            earlier rows go in the same transaction.
 
         Returns
         -------
@@ -1132,7 +1166,12 @@ class CatalogAccess(AbstractCatalogAccess):
         return self._stars().write_stack_detections(stack, table)
 
     def write_light_curve_rows(
-        self, star_id: str, columns: Any, *, light_curve_meta: dict[str, Any] | None = None
+        self,
+        star_id: str,
+        columns: Any,
+        *,
+        light_curve_meta: dict[str, Any] | None = None,
+        replaced_frames: Sequence[tuple[str, str]] = (),
     ) -> int:
         """Write light-curve rows of one saved star (library use only).
 
@@ -1150,7 +1189,9 @@ class CatalogAccess(AbstractCatalogAccess):
         row_count : `int`
             The number of rows written.
         """
-        return self._stars().write_light_curve_rows(star_id, columns, light_curve_meta=light_curve_meta)
+        return self._stars().write_light_curve_rows(
+            star_id, columns, light_curve_meta=light_curve_meta, replaced_frames=replaced_frames
+        )
 
     def count_light_curve_stars(self, target_id: str, job_id: str) -> int:
         """Count a target's stars with light-curve points made by one job.
@@ -1167,6 +1208,38 @@ class CatalogAccess(AbstractCatalogAccess):
             "SELECT COUNT(DISTINCT m.star_key) FROM star_targets t CROSS JOIN photometry_measurements m "
             "ON m.star_key = t.star_key WHERE t.target_id = ? AND m.job_id = ?",
             (target_id, job_id),
+        )
+
+    def count_light_curve_stars_of_older_runs(
+        self, target_id: str, pipeline_version: str, job_id: str
+    ) -> int:
+        """Count a target's stars with points of an older photometry method.
+
+        See `AbstractCatalogAccess.count_light_curve_stars_of_older_runs`.
+
+        Returns
+        -------
+        count : `int`
+            The number of stars.
+        """
+        recorded = self._count(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", ("quality_measurements",)
+        )
+        if not recorded:
+            return self._count(
+                "SELECT COUNT(DISTINCT m.star_key) FROM targets t JOIN frames f USING (target_key) "
+                "JOIN photometry_measurements m ON m.frame_key = f.frame_key "
+                "WHERE t.id = ? AND COALESCE(m.job_id, '') != ?",
+                (target_id, job_id),
+            )
+        return self._count(
+            "SELECT COUNT(DISTINCT m.star_key) FROM targets t JOIN frames f USING (target_key) "
+            "JOIN photometry_measurements m ON m.frame_key = f.frame_key "
+            "WHERE t.id = ? AND COALESCE(m.job_id, '') != ? "
+            "AND COALESCE(m.job_id, '') NOT IN (SELECT q.job_id FROM quality_measurements q "
+            "WHERE q.target_id = ? AND q.pipeline_version = ? AND q.job_id IS NOT NULL "
+            "AND q.metric LIKE 'photometry.%')",
+            (target_id, job_id, target_id, pipeline_version),
         )
 
     def count_spectra_of_job(self, job_id: str) -> int:
@@ -1556,7 +1629,7 @@ class CatalogAccess(AbstractCatalogAccess):
 
         Every filter is a condition on an indexed column (the star's targets
         come from the ``star_targets`` table), so no star's stored record is
-        read. Single-frame photometry detections are never listed. A circle
+        decoded. Single-frame photometry detections are never listed. A circle
         is cut out with the declination and right-ascension index first and
         then checked exactly, so a query with a circle reads the rows of the
         box around it and no others. The count of a query without a circle
@@ -1600,7 +1673,8 @@ class CatalogAccess(AbstractCatalogAccess):
         -------
         answer : `tuple` [`int`, `list` [`dict`]]
             How many stars match and the page's rows (the indexed columns,
-            and ``class_probability`` of the star's best spectrum).
+            ``class_probability`` of the star's best spectrum, ``aliases``
+            and ``gaia_source_id``).
         """
         from astrometricslib.models.stellar_source import BRIGHTEST_CATALOG_MAGNITUDE
 
@@ -1661,6 +1735,7 @@ class CatalogAccess(AbstractCatalogAccess):
                 offset,
             )
             self._add_class_probabilities(rows)
+            self._add_other_names(rows)
             if offset == 0 and (limit is None or len(rows) < limit):
                 # The page already holds every match, so a second pass over
                 # the table only to count them would repeat the same work.
@@ -1686,7 +1761,34 @@ class CatalogAccess(AbstractCatalogAccess):
         end = len(rows) if limit is None else offset + limit
         page = rows[offset:end]
         self._add_class_probabilities(page)
+        self._add_other_names(page)
         return len(rows), page
+
+    def _add_other_names(self, rows: list[dict[str, Any]]) -> None:
+        """Add ``aliases`` and ``gaia_source_id`` to each row of a page.
+
+        Both are read for the whole page in one query.
+
+        Parameters
+        ----------
+        rows : `list` [`dict`]
+            The page's rows. Each gets both keys: an empty list and `None`
+            when the star's record has none.
+        """
+        if not rows:
+            return
+        connection = open_library_database(self._database_path(), read_only=True)
+        try:
+            found = {
+                row_id: (json.loads(aliases) if aliases else [], None if gaia is None else str(gaia))
+                for row_id, aliases, gaia in connection.execute(
+                    OTHER_NAMES_QUERY, (json.dumps([row["id"] for row in rows]),)
+                )
+            }
+        finally:
+            connection.close()
+        for row in rows:
+            row["aliases"], row["gaia_source_id"] = found.get(row["id"], ([], None))
 
     def _add_class_probabilities(self, rows: list[dict[str, Any]]) -> None:
         """Add ``class_probability`` to each row of a page of star rows.

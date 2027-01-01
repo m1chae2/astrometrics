@@ -48,6 +48,7 @@ from backend.rpc_answers import (
     SkySourceAnswer,
     StackSkyPicture,
     StarData,
+    SunPlace,
     VisibilityAnswer,
 )
 from backend.services.data.brightness import brightness_values, zero_points_of_frames
@@ -67,6 +68,12 @@ from backend.services.data.target_transfer import drawn_axes
 logger = logging.getLogger(__name__)
 
 _Answer = TypeVar("_Answer")
+
+SUN_PLACE_OFFSETS = (timedelta(hours=-24), timedelta(), timedelta(hours=24))
+"""The moments around the shown time that the Sun's place is given for. The
+Planetarium draws the Sun between them: it moves about a degree a day, so a
+straight line between places a day apart is off by far less than its own
+half-degree width."""
 
 # The command that downloads the deep-star catalog the Planetarium draws
 # from. Sent to the UI with the catalog's status so the first-launch prompt
@@ -1533,29 +1540,6 @@ class StellarService:
             )
         return delete_answer(result)
 
-    def update_object(self, star_id: str, updates: dict) -> StellarObject | None:
-        """Update stellar object properties.
-
-        Returns
-        -------
-        result : `StellarObject` or `None`
-            The updated stellar object, or `None` if not found.
-        """
-        existing = self.astrometrics.stars.get(star_id)
-        if existing is None:
-            return None
-        return self.astrometrics.stars.update(existing, **updates)
-
-    def get_spectroscopy_list(self) -> list[str]:
-        """Get list of objects with processed spectrum data.
-
-        Returns
-        -------
-        result : `list` of `str`
-            IDs of objects with processed spectrum data.
-        """
-        return [summary.id for summary in self.astrometrics.stars.query(has_spectra=True)]
-
     def get_sources(
         self,
         ra_deg: float,
@@ -1823,6 +1807,46 @@ class StellarService:
             return []
         moment = datetime.fromisoformat(time) if time else None
         return self._with_night_kind([entry.model_dump(mode="json") for entry in report.objects], moment)
+
+    def get_sun_places(self, time: str | None = None) -> list[SunPlace]:
+        """Say where the Sun stands around a moment, for the Planetarium.
+
+        Parameters
+        ----------
+        time : `str`, optional
+            ISO 8601 moment, UTC when it names no zone. Defaults to now.
+
+        Returns
+        -------
+        places : `list` [`dict`]
+            The Sun a day before, at and a day after the moment, in order.
+            Empty when the observatory's site is not set.
+
+        Raises
+        ------
+        InvalidArgumentError
+            If ``time`` cannot be read.
+        """
+        try:
+            moment = datetime.fromisoformat(time) if time else datetime.now(UTC)
+        except ValueError as error:
+            raise InvalidArgumentError(f"Not a time: {time!r}.") from error
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=UTC)
+        places: list[SunPlace] = []
+        for offset in SUN_PLACE_OFFSETS:
+            at = moment + offset
+            try:
+                # The library works out where the Sun is, as for a slew.
+                report = self.wayfinder.planner.sky.get_visibility([Target(id="Sun")], time=at.isoformat())
+            except ConfigurationError as error:
+                self._note_no_values(error)
+                return []
+            places.extend(
+                {"at_unix_ms": round(at.timestamp() * 1000), "ra_deg": sun.ra_deg, "dec_deg": sun.dec_deg}
+                for sun in report.objects
+            )
+        return places
 
     def _with_night_kind(self, entries: list[dict], moment: datetime | None = None) -> list[dict]:
         """Add how each object's time lies in the dark, for the apps' words.

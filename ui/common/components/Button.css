@@ -173,6 +173,12 @@
   border: 1px solid var(--btn-red-active);
 }
 
+/* A button that is off has a gray edge in every variant, so it does not look selected. The class is
+   there twice so the rule wins over the variant, control and switched-on rules above. */
+.btn.btn:disabled {
+  border-color: var(--grey-light);
+}
+
 /* Ghost -------------------------------------------------------------------
    No fill and no edge. Used for icon buttons, close buttons and rows that are
    buttons. Every rule is :where(), which has no weight, so a layout class on the

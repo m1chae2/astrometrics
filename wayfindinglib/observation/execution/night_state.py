@@ -24,6 +24,7 @@ from wayfindinglib.observation.execution import (
     ekos_dither,
     ekos_flip,
     ekos_shutter,
+    night_change,
     night_closing,
     night_darks,
 )
@@ -39,9 +40,12 @@ from wayfindinglib.observation.execution.night_darks import (
 )
 from wayfindinglib.observation.execution.night_reading import (
     CAPTURE,
+    CAPTURE_CAPTURING,
     CAPTURE_DITHERING,
     CAPTURE_PAUSE_PLANNED,
     CAPTURE_PAUSED,
+    CAPTURE_PROGRESS,
+    CAPTURE_SUSPENDED,
     FOCUS_BUSY,
     FOCUS_COMPLETE,
     JOB_ENDED,
@@ -72,6 +76,12 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
+
+_CHANGE_NOT_APPLIED = "Change not applied. The old plan goes on."
+"""What you read when a change of the plan did not reach the telescope."""
+
+_TAKING_PICTURES = (CAPTURE_PROGRESS, CAPTURE_CAPTURING, CAPTURE_SUSPENDED)
+"""What the capture tool reports while it works on a picture."""
 
 _FOCUS_PAUSE_FILE = "refocus-pause"
 """The file in a send's folder that marks a pause made for a refocus."""
@@ -227,11 +237,31 @@ def _resume_focus_pause(
     return look(transport)
 
 
+def _hold_pause(context: ControlContext, transport: DBusTransport, night: NightReading) -> None:
+    """Ask again for a pause of yours that Ekos gave up.
+
+    After the guider fails, Ekos starts the pictures again by itself, also
+    when you had paused it.
+    """
+    if (
+        not context.night_session.paused_by_you
+        or not night.is_active
+        or night.capture_status not in _TAKING_PICTURES
+        or context.night_session.focus_lock.locked()
+        or not context.delegation_policy().is_authoritative(ObservatoryCapability.CAPTURE_ORCHESTRATION)
+        or darks_of(context, transport, night) is not None
+    ):
+        return
+    logger.info("The pictures started again during your pause, so it is asked for again.")
+    transport.run([ask(CAPTURE, "pause")])
+
+
 def read_state(context: ControlContext) -> NightSessionState:
     """Say what the night that the telescope runs does now.
 
     It never raises for a computer that is offline. It commands nothing, but
-    to resume a refocus pause that was left behind.
+    to resume a refocus pause that was left behind, and to ask again for a
+    pause of yours that Ekos gave up.
 
     Parameters
     ----------
@@ -248,22 +278,27 @@ def read_state(context: ControlContext) -> NightSessionState:
         return state_of(context, "running", step="waiting")
     if context.night_session.darks_starting:
         # Ekos is being connected and the mount parked: a status, not offline.
-        return state_of(context, "running", step="waiting", target_name=night_darks.DARKS)
+        return state_of(context, "running", step="waiting", target_name=night_darks.CALIBRATION)
     transport = transport_for(context)
     if transport is None:
         return state_of(context, "idle")
     try:
         if not is_open(transport):
+            context.night_session.holds_darks = False
             forget_counts(context)
             missed = end_unattended(context, transport, ekos_is_gone=True)
             closed = "The telescope's software closed during the night. Check the telescope."
             if context.night_session.active or missed:
-                name = night_darks.DARKS if missed else None
+                name = night_darks.CALIBRATION if missed else None
                 message = closed if context.night_session.active else None
                 return state_of(context, "idle", target_name=name, message=message)
             return _remembered_done(context) or state_of(context, "idle")
         ekos_flip.note_flip_option(context, transport)
         night = look(transport)
+        if not night.is_active and night_change.is_swapping(context, transport, night):
+            # Stopped for a moment to take a change of the plan.
+            context.night_session.active = True
+            return state_of(context, "running", step="waiting")
         context.night_session.active = night.is_active
         remember(context, night)
         if night.is_active:
@@ -272,13 +307,32 @@ def read_state(context: ControlContext) -> NightSessionState:
             close_watch(context)
             ekos_dither.restore_left(context, transport)
         if not night.ready:
+            context.night_session.holds_darks = False
             if end_unattended(context, transport, ekos_is_gone=True):
-                return state_of(context, "idle", target_name=night_darks.DARKS)
+                return state_of(context, "idle", target_name=night_darks.CALIBRATION)
             return _remembered_done(context) or state_of(context, "idle")
+        _hold_pause(context, transport, night)
         return _describe(context, transport, _resume_focus_pause(context, transport, night))
     except (AstrometricsError, OSError, ValueError, TypeError, KeyError) as error:
         logger.debug("The night could not be read: %s", error)
         return state_of(context, "offline")
+
+
+def _next_of_change(night: NightReading, later: list[tuple[str, str]]) -> str | None:
+    """Name the target after the one being taken, in a list that waits.
+
+    Returns
+    -------
+    name : `str` or `None`
+        `None` when none follows.
+    """
+    current = None if night.current is None else PurePosixPath(sequence_of(night.current)).name
+    ended = {PurePosixPath(sequence_of(job)).name for job in night.jobs if job.get("state") in JOB_ENDED}
+    sequences = [sequence for _, sequence in later]
+    start = sequences.index(current) + 1 if current in sequences else 0
+    return next(
+        (name for name, sequence in later[start:] if sequence != current and sequence not in ended), None
+    )
 
 
 def _describe(context: ControlContext, transport: DBusTransport, night: NightReading) -> NightSessionState:
@@ -305,10 +359,10 @@ def _describe(context: ControlContext, transport: DBusTransport, night: NightRea
             memory.closing_checked = send_id
             memory.closing_failure = night_closing.why_closing_failed(transport)
         if night_darks.outcome(context, transport) == "taken":
-            return state_of(context, "done")
+            return night_darks.after_darks(context)
         if is_missed:
             # The darks, with nothing going on, were not taken.
-            return state_of(context, "idle", target_name=night_darks.DARKS)
+            return state_of(context, "idle", target_name=night_darks.CALIBRATION)
     ended = bool(night.jobs) and all(job.get("state") in JOB_ENDED for job in night.jobs)
     if not night.is_active:
         sent = night_of_send(plan_files.send_of(sequence_of(night.jobs[0]))) if night.jobs else None
@@ -360,6 +414,11 @@ def _describe(context: ControlContext, transport: DBusTransport, night: NightRea
             values["step"] = "focusing"
         state = "running"
     values["message"] = memory.focus_message
+    if night_change.change_failed(context, transport):
+        values["message"] = _CHANGE_NOT_APPLIED
+    later = night_change.jobs_after_change(context, transport, night)
+    if later is not None:
+        values["next_target_name"] = _next_of_change(night, later)
     if night.current is None and ended:
         values["step"] = "parking"
     if values["step"] == "imaging":

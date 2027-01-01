@@ -1,7 +1,7 @@
 /**
  * @file ExposureRows.tsx
  * @description The exposure rows of a queue card, one short line each, such as "5 × 300 s L". A row
- * that can be changed is a button that loads it into the Image Planner.
+ * that can be changed is a button that loads it into the Image Planner. The Darks card uses them too.
  */
 import React from 'react';
 import { Button } from '../common/components/Button';
@@ -38,9 +38,9 @@ interface Props {
  */
 export const ExposureRows: React.FC<Props> = ({ lines, target, onPick, pickedIndex = null, more = null }) => (
     <ul className={exposureRowsClass(lines.length + (more ? 1 : 0))} aria-label={`Exposures of ${target}`}>
-        {lines.map(({ text, index }) => (
+        {lines.map(({ text, index, isFixed }) => (
             <li key={index} className="exposure-rows__row">
-                {onPick ? (
+                {onPick && !isFixed ? (
                     <Button
                         variant="ghost"
                         size="small"

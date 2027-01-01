@@ -174,34 +174,6 @@ export async function fetchTargetFrameAsFits(
 }
 
 /**
- * Fetches a raw target FITS frame path via RPC and retrieves it as a binary blob.
- */
-export async function fetchTargetFrame(
-    objectId: string,
-    gain: number | null,
-    exposureS: number,
-    index = 0,
-    signal?: AbortSignal
-): Promise<Blob> {
-    const path = await callBackend("images:get_target_frame", {
-        target_id: objectId,
-        gain,
-        exposure_s: exposureS,
-        index
-    });
-    await loadStaticMounts();
-    const src = resolveImageSrc(path);
-    if (!src) {
-        throw new Error(`The backend serves no folder that holds the target frame ${path}`);
-    }
-    const response = await fetchImageFile(src, signal);
-    if (!response.ok) {
-        throw new Error(`Failed to fetch target frame blob from path ${src}: ${response.status} ${response.statusText}`);
-    }
-    return response.blob();
-}
-
-/**
  * Fetches proper visual representation and statistics for a specific light frame.
  */
 export async function fetchLightFrame(
@@ -269,14 +241,15 @@ export async function deleteFiles(
 }
 
 /**
- * Fetches the last captured image metadata and data.
+ * Fetches tonight's last captured image metadata and data.
+ * @return The picture, null when there is none from tonight, or undefined when it could not be asked.
  */
-export async function fetchLastImage(stretch: boolean = true): Promise<RenderedImage | null> {
+export async function fetchLastImage(stretch: boolean = true): Promise<RenderedImage | null | undefined> {
     try {
         const result = await callBackend("images:last", { stretch }, { timeoutMs: 30000 });
         return result;
     } catch (err) {
         reportError(err instanceof Error ? err : new Error(String(err)), 'backend');
-        return null;
+        return undefined;
     }
 }

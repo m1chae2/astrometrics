@@ -19,7 +19,7 @@ private const val IDLE = "Idle"
 private const val NOT_TRACKING = "Not Tracking"
 
 /** The two kinds of stop this app understands. */
-private const val TRACKING_ENDED = "tracking_ended"
+internal const val TRACKING_ENDED = "tracking_ended"
 private const val TELESCOPE_LOST = "telescope_lost"
 
 /** What the desktop and its telescope are doing. */

@@ -13,23 +13,46 @@ The screens still choose a camera or a telescope on its own
 The library chooses a whole configuration, so this service finds the stored
 configuration that pairs the chosen camera or telescope with the other half
 of the one in use, and puts that in use.
+
+The keep-out zones (trees and houses that block part of the sky) are one of
+the library's equipment settings. This service reads them for the screens and
+checks a new list before the library saves it. The list it replaces is first
+written to a file beside the settings file, so it can be put back.
 """
 
-from datetime import date
+import itertools
+import json
+import logging
+import sqlite3
+from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
 
-from astrometricslib import Telescope
-from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
+from astrometricslib import AppConfiguration, Telescope
+from astrometricslib.exceptions import (
+    AstrometricsError,
+    ConfigurationError,
+    InvalidArgumentError,
+    NotFoundError,
+)
 from backend.rpc_answers import (
     EquipmentCameraProfile,
     EquipmentConfigurationResult,
+    HorizonZoneAnswer,
+    HorizonZonesChange,
     ObservatoryConfigurationChoices,
     SafetyAnswer,
     SafetyModeResult,
 )
+from wayfindinglib import HorizonZone
+
+logger = logging.getLogger(__name__)
 
 CORRECTIONS = ("PLATE_SOLVE_ALIGNMENT", "AUTOGUIDING", "AUTOFOCUS")
 """The capabilities the library lets the app command only after shadowing."""
+
+ZONE_TOUCH_DEG = 1e-6
+"""Two zones that share less than this many degrees only touch: rounding."""
 
 
 def _name_key(name: str) -> str:
@@ -69,10 +92,58 @@ def _has_camera(configuration: Any, camera_name: str) -> bool:
     )
 
 
+def _check_horizon_zones(zones: list[HorizonZone]) -> None:
+    """Refuse a list of keep-out zones that cannot be saved as it is.
+
+    The library saves whatever it is given, so the list is checked here. A
+    zone runs eastward from its start to its end. A zone across north has a
+    negative start, such as -5 to 5.
+
+    Parameters
+    ----------
+    zones : `list` [`HorizonZone`]
+        The zones.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If the list is empty, a value is out of range, a zone does not end
+        after it starts, or two zones overlap. Zones may touch.
+    """
+    if not zones:
+        raise InvalidArgumentError(
+            "Give at least one zone. To remove the saved zones, use observatory:clear_horizon_zones."
+        )
+    pieces: list[tuple[float, float, int]] = []
+    for number, zone in enumerate(zones, start=1):
+        start, end = zone.azimuth_start_deg, zone.azimuth_end_deg
+        # Written so that a value that is not a number fails too.
+        if not (-360.0 <= start < end <= 360.0 and end - start < 360.0):
+            raise InvalidArgumentError(
+                f"Zone {number} ({start} to {end}): the azimuths must be from -360 to 360 degrees, the "
+                "start below the end, and less than a full turn apart."
+            )
+        if not 0.0 <= zone.min_clear_altitude_deg <= 90.0:
+            raise InvalidArgumentError(
+                f"Zone {number}: the altitude {zone.min_clear_altitude_deg} is not from 0 to 90 degrees."
+            )
+        first = start % 360.0
+        last = first + (end - start)
+        pieces.append((first, min(last, 360.0), number))
+        if last > 360.0:
+            pieces.append((0.0, last - 360.0, number))
+    pieces.sort()
+    for (_, end, earlier), (start, _, later) in itertools.pairwise(pieces):
+        if start < end - ZONE_TOUCH_DEG:
+            raise InvalidArgumentError(f"Zones {earlier} and {later} overlap.")
+
+
 class EquipmentService:
     """Pass equipment and control-mode calls to the observatory control."""
 
-    def __init__(self, observatory_api: Any, configurations: Any) -> None:
+    def __init__(
+        self, observatory_api: Any, configurations: Any, config: AppConfiguration | None = None
+    ) -> None:
         """Keep the observatory and the stored configurations.
 
         Parameters
@@ -82,9 +153,13 @@ class EquipmentService:
         configurations : `Equipment`
             ``astrometrics.equipment``, every stored set
             of equipment.
+        config : `AppConfiguration`, optional
+            The settings, for the folder that replaced keep-out zones are
+            kept in. With none, they are only in the reply.
         """
         self._observatory = observatory_api
         self._configurations = configurations
+        self._config = config
 
     def _choose(self, *, camera_name: str | None = None, telescope_id: str | None = None) -> Any:
         """Find the stored configuration for a new camera or telescope choice.
@@ -290,6 +365,99 @@ class EquipmentService:
                 raise ValueError(str(problem)) from None
         return True
 
+    def get_horizon_zones(self) -> list[HorizonZoneAnswer]:
+        """Read the keep-out zones of the equipment in use.
+
+        Returns
+        -------
+        zones : `list` [`dict`]
+            Each with its start and end azimuth and the altitude an object
+            must be above. Empty when none are saved or no equipment is set
+            up.
+        """
+        try:
+            zones = self._observatory.equipment.get_settings().horizon_zones
+        except ConfigurationError as error:
+            logger.info("No keep-out zones are shown: %s", error.message)
+            return []
+        return [zone.model_dump() for zone in zones]
+
+    def set_horizon_zones(self, zones: list[HorizonZone]) -> HorizonZonesChange:
+        """Replace the keep-out zones of the equipment in use.
+
+        Parameters
+        ----------
+        zones : `list` [`HorizonZone`]
+            The new zones, at least one. They may not overlap.
+
+        Returns
+        -------
+        change : `dict`
+            ``zones`` as saved, ``previous`` as they were and ``backup``,
+            the file that holds the previous zones (`None` when there were
+            none).
+
+        Notes
+        -----
+        Raises `InvalidArgumentError`, and saves nothing, when the zones are
+        not valid or the settings file does not describe the equipment.
+        """
+        _check_horizon_zones(zones)
+        return self._replace_horizon_zones(zones)
+
+    def clear_horizon_zones(self) -> HorizonZonesChange:
+        """Remove the keep-out zones of the equipment in use.
+
+        Returns
+        -------
+        change : `dict`
+            As from `set_horizon_zones`, with no ``zones``.
+        """
+        return self._replace_horizon_zones([])
+
+    def _replace_horizon_zones(self, zones: list[HorizonZone]) -> HorizonZonesChange:
+        """Keep the saved zones in a file, then save the new list.
+
+        Returns
+        -------
+        change : `dict`
+            As from `set_horizon_zones`.
+        """
+        equipment = self._observatory.equipment
+        settings = equipment.get_settings()
+        previous = [zone.model_dump() for zone in settings.horizon_zones]
+        backup = self._keep_horizon_zones(previous)
+        # Only the zones are named, so the library writes no other setting.
+        saved = equipment.update_settings(settings, horizon_zones=zones)
+        return {
+            "zones": [zone.model_dump() for zone in saved.horizon_zones],
+            "previous": previous,
+            "backup": backup,
+        }
+
+    def _keep_horizon_zones(self, zones: list[HorizonZoneAnswer]) -> str | None:
+        """Write zones that are about to be replaced beside the settings file.
+
+        Each replacement gets its own file, so a second one does not lose the
+        first.
+
+        Parameters
+        ----------
+        zones : `list` [`dict`]
+            The zones as they are.
+
+        Returns
+        -------
+        path : `str` or `None`
+            The file, or `None` when there was nothing to keep.
+        """
+        if not zones or self._config is None or self._config.config_file_path is None:
+            return None
+        folder = Path(self._config.config_file_path).parent
+        path = folder / f"horizon_zones_before_{datetime.now(UTC):%Y%m%d-%H%M%S-%f}.json"
+        path.write_text(json.dumps(zones, indent=1), encoding="utf-8")
+        return str(path)
+
     def get_safety_status(
         self,
     ) -> SafetyAnswer:
@@ -350,7 +518,31 @@ class EquipmentService:
         outcome["rejected"] = {
             name: shadow_problems.get(name, problem) for name, problem in outcome["rejected"].items()
         }
+        if outcome["rejected"]:
+            # One allowed already is refused a second move; it is not off.
+            policy = self._observatory.get_status(parts=["safety"]).safety.delegation_policy
+            for entry in policy.capability_delegations:
+                name = str(entry.capability)
+                if str(entry.state) == "AUTHORITATIVE" and outcome["rejected"].pop(name, None) is not None:
+                    outcome["applied"][name] = "AUTHORITATIVE"
         return outcome
+
+    def allow_commands(self) -> None:
+        """Let this app command everything, whatever was saved before.
+
+        The app has no switch that turns telescope commands off. A "watch
+        only" choice that an earlier version or a script saved is replaced
+        when the app starts. The safety checks on every motion (altitude,
+        the Sun, keep-out zones, the park position) do not depend on this
+        choice.
+        """
+        try:
+            outcome = self.enter_controller_mode("The app commands the telescope.", shadow_first=True)
+        except (AstrometricsError, sqlite3.Error) as error:
+            logger.warning("Telescope commands could not be allowed: %s", error)
+            return
+        if outcome["rejected"]:
+            logger.warning("Some telescope commands stay off: %s", outcome["rejected"])
 
 
 def _outcome_as_dict(outcome: Any) -> dict[str, dict[str, str]]:

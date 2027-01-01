@@ -151,14 +151,14 @@ class DesktopNightTest {
         fun read(told: String, darks: List<DarkRow>) =
             readNight(schedule(done).copy(nightDarks = darks), session(told))!!
         val rows = listOf(darkRow(300.0, 20, 5), darkRow(600.0, 10, 0))
-        val waiting = read("""{"state":"paused","target_name":"Darks","controls_locked":true}""", rows)
+        val waiting = read("""{"state":"paused","target_name":"Calibration","controls_locked":true}""", rows)
         assertEquals(true, waiting.isAtDarks)
         assertEquals(5, waiting.current?.taken)
         assertEquals(30, waiting.current?.planned)
         assertEquals(10_500, waiting.current?.secondsLeft)
         // The session counts them first, and only those it still had to take.
         val taking = read(
-            """{"state":"running","target_name":"Darks","step":"imaging","controls_locked":true,
+            """{"state":"running","target_name":"Calibration","step":"imaging","controls_locked":true,
             "exposure":{"filter":"Dark","exposure_s":300.0,"frames_taken":2,"frames_planned":15}}""",
             rows,
         )
@@ -176,6 +176,46 @@ class DesktopNightTest {
         assertEquals(RunState.FINISHED, read("""{"state":"idle"}""", listOf(darkRow(300.0, 2, 2))).run)
         assertEquals(30, before.darks?.planned)
         assertNull(read("""{"state":"idle"}""", emptyList()).darks)
+    }
+
+    /** Flats and bias frames have no exposure of their own, and are found by their type and filter. */
+    @Test
+    fun nightCalibration() {
+        val rows = listOf(
+            darkRow(null, 30, 0, "FLAT", "Luminance"),
+            darkRow(null, 30, 0, "FLAT", "Star Analyzer 200"),
+            darkRow(300.0, 20, 0),
+            darkRow(null, 30, 0, "BIAS"),
+        )
+        fun taking(name: String) = readNight(
+            schedule(done).copy(nightDarks = rows),
+            session(
+                """{"state":"running","target_name":"Calibration","step":"imaging","controls_locked":true,
+                "exposure":{"filter":"$name","exposure_s":0.5,"frames_taken":4,"frames_planned":30}}""",
+            ),
+        )!!.darks!!.rows.map { it.taken }
+        val read = readNight(schedule(done).copy(nightDarks = rows), session("""{"state":"idle"}"""))!!.darks!!
+        assertEquals(listOf("L", "SPEC", null, null), read.rows.map { it.filterName })
+        assertEquals(listOf("flat", "flat", "dark", "bias"), read.rows.map { it.kind })
+        assertEquals(6_000, read.secondsLeft)
+        assertEquals(listOf(0, 4, 0, 0), taking("Flat SPEC"))
+        assertEquals(listOf(0, 0, 0, 4), taking("Bias"))
+    }
+
+    /**
+     * After the darks, with a target added meanwhile, the session waits for the cover to come off. That target is the
+     * current one again, so a Resume asks about it and not about the cover.
+     */
+    @Test
+    fun uncoverAfterTheDarks() {
+        val told = """{"state":"paused","step":"waiting","message":"Uncover the telescope, then press Resume.",
+            "controls_locked":true}"""
+        val taken = listOf(darkRow(300.0, 20, 20))
+        val plan = readNight(schedule(done, waiting).copy(nightDarks = taken), session(told))!!
+        assertEquals(RunState.PAUSED, plan.run)
+        assertEquals("3", plan.currentId)
+        assertEquals(false, plan.isAtDarks)
+        assertEquals("Uncover the telescope, then press Resume.", plan.session?.message)
     }
 
     /** A gap and a setup belong to the target after them, whose own time is then only that of the pictures. */

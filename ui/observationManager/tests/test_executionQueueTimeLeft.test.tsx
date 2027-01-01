@@ -109,7 +109,16 @@ describe('Execution Queue time left', () => {
             { ...observation('M 13', 'planned', [row(60, 0, 20, 1200)]), expected_start_utc: from, expected_end_utc: to },
         ));
         expect(within(cardOf('M 81')).getByText(/^9:10 – 9:36\sPM · 20 min left$/)).toBeInTheDocument();
-        expect(within(cardOf('M 13')).getByText(/^9:10 – 9:36\sPM$/)).toBeInTheDocument();
+        expect(within(cardOf('M 13')).getByText(/^9:10 – 9:36\sPM · 20 min$/)).toBeInTheDocument();
+    });
+
+    it('says "left" only once a target has started', () => {
+        renderQueue(packageOf(
+            observation('M 13', 'planned', [row(60, 0, 20, 1200)]),
+            observation('M 42', 'planned', [row(60, 5, 20, 900)]),
+        ));
+        expect(within(cardOf('M 13')).getByText('20 min')).toBeInTheDocument();
+        expect(within(cardOf('M 42')).getByText('15 min left')).toBeInTheDocument();
     });
 
     it.each([
@@ -152,7 +161,8 @@ describe('Execution Queue time left', () => {
         }));
         renderQueue({ ...packageOf(observation('M 81', 'complete'), observation('M 13', 'planned')), night_events });
         expect(within(cardOf('M 13')).getByText(/^Flip 11:42\sPM$/)).toBeInTheDocument();
-        expect(within(cardOf('M 81')).queryByText(/Flip/)).not.toBeInTheDocument();
+        // The finished M 81 has no card, so only one flip is marked.
+        expect(screen.getAllByText(/Flip/)).toHaveLength(1);
     });
 
     it('shows the darkness left as a card, alone in an empty queue', () => {
@@ -167,16 +177,17 @@ describe('Execution Queue time left', () => {
         expect(screen.queryByText('Nothing planned for tonight')).not.toBeInTheDocument();
     });
 
-    it('marks the card under way, dims a finished one and keeps the selection', () => {
+    it('marks the card under way, dims one left behind, drops a finished one and keeps the selection', () => {
         renderQueue(
             packageOf(
-                observation('M 81', 'complete', [row(60, 0, 5, 300)]),
+                observation('M 42', 'complete', [row(60, 0, 5, 300)]),
+                observation('M 81', 'incomplete', [row(60, 0, 5, 300)]),
                 observation('M 13', 'running', [row(60, 0, 60, 3600)]),
             ),
             { selectedId: 'M 13' }
         );
         expect(cardOf('M 81')).toHaveClass('queue-card--past');
-        expect(cardOf('M 81')).toHaveTextContent('✓ M 81');
+        expect(screen.queryByText('M 42')).not.toBeInTheDocument();
         expect(cardOf('M 13')).toHaveClass('queue-event--running');
         expect(cardOf('M 13')).toHaveAttribute('aria-current', 'step');
     });

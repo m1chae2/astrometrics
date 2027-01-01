@@ -229,6 +229,12 @@ def test_a_failed_check_of_the_darks_asks_for_new_ones() -> None:
     assert item.label.endswith("Take new dark frames.")
 
 
+def test_an_older_stack_keeps_its_advice() -> None:
+    """A failure of the checks' first version still counts."""
+    [item] = _items(_row(DARK_ZERO_PIXEL_CHECK, 0.4, failed=True, definition_version=1))
+    assert "about 40% of the pixels" in item.label
+
+
 def test_several_faults_make_one_item() -> None:
     """Each fault is named once."""
     [item] = _items(

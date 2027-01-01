@@ -112,7 +112,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
     frameStatuses, frameReport, setAsideFiles, putBackFrame
   } = files;
 
-  // Blink: a flagged or set-aside frame can be compared with a typical frame of its night. The viewer
+  // Blink: a set-aside frame can be compared with a typical frame of its night. The viewer
   // shows the picked frame, or the typical frame while Blink is on.
   const blink = useBlinkPair(selectedTarget, selectedFile, selectedFile ? frameStatuses.get(selectedFile) : undefined);
   const {
@@ -737,8 +737,6 @@ const ImageProcessingDisplayInner: React.FC = () => {
       stacks={stacks}
       currentStack={currentStack}
       onChooseStack={handleChooseStack}
-      fileBrowserCamera={fileBrowserCamera}
-      fileBrowserOptic={selectedOptic}
       handleSelectFile={pickFile}
       handleAddImages={handleAddImages}
       setIsAddModalOpen={setIsAddModalOpen}

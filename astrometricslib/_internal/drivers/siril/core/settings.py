@@ -267,6 +267,26 @@ def _write_lines(path: str, lines: list[str]) -> None:
         raise
 
 
+def configured_tool(siril_executable: str, key: str) -> str | None:
+    """Give the path of an outside tool as the app's Siril has it.
+
+    Parameters
+    ----------
+    siril_executable : `str`
+        The ``siril_executable`` setting.
+    key : `str`
+        The setting's name in the ``[core]`` section, one of
+        `COPIED_TOOL_SETTINGS`, such as ``"starnet_exe"``.
+
+    Returns
+    -------
+    path : `str` or `None`
+        The path in the private settings file, or `None` when it names none.
+    """
+    value = read_setting(_read_lines(prepare_private_settings(siril_executable)), "core", key)
+    return value.strip() if value and value.strip() else None
+
+
 def prepare_private_settings(
     siril_executable: str, private_folder: str | None = None, user_folder: str | None = None
 ) -> str:

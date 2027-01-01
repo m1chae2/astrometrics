@@ -8,7 +8,7 @@ lives today, so moving the code later changes this file only.
 
 from astrometricslib._internal.drivers.calibration_library import DEFAULT_DARK_TEMPERATURE_TOLERANCE_C
 from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP
-from astrometricslib.pipelines.stacking.noise_forecast import noise_ratio_after
+from astrometricslib.pipelines.stacking.noise_forecast import hour_still_helps, noise_ratio_after
 from astrometricslib.pipelines.stacking.post_processing.empty_apertures import (
     aperture_identity_from_number,
     aperture_identity_to_number,
@@ -42,6 +42,7 @@ __all__ = [
     "equal_weight_noise_penalty",
     "fold_exposure_lengths",
     "group_frame_weights",
+    "hour_still_helps",
     "noise_ratio_after",
     "wfwhm_weights",
 ]

@@ -35,10 +35,11 @@ How the measurement works, for one spectrum:
    wavelength. The width is this spectrum's own measured line spread
    (`measure_line_spread`, from its trail width) when it has one. Only
    without it does the camera's stored profile (`load_line_spread_profile`)
-   stand in. The stored profile is wider (42 A at H-delta, 102 at H-beta,
-   148 at H-alpha) than the blur of most runs (26 to 70 A). A dip fitted
-   too wide reads the line's red wing as part of it and puts its centre
-   10 to 20 A too far red: the offsets came out with the wrong sign.
+   stand in. The stored profile is one value for all runs (46 A), while the
+   blur of a run lies between 26 and 70 A. A dip fitted too wide reads the
+   line's red wing as part of it and puts its centre too far red: with the
+   102 to 148 A the profile held before 2027-01-01, the offsets came out
+   10 to 20 A wrong, with the wrong sign.
    The side bands follow the same width. At each position, fit the
    parabola and the dip's depth together, so the depth's error includes the
    error of the continuum under the dip. Keep the position with the strongest

@@ -72,10 +72,11 @@ class DelegationPolicy(BaseModel):
     def state_for(self, capability: ObservatoryCapability) -> DelegationState:
         """Return the delegation state for `capability`.
 
-        Defaults to `DELEGATED` when no entry is configured -- the safe
-        default, since `DELEGATED` issues no command this system did
+        Defaults to `DELEGATED` when the policy has no entry for it -- the
+        safe default, since `DELEGATED` issues no command this system did
         not previously issue
-        (`Wayfinding_Library_Architecture.md` Section 2.3).
+        (`Wayfinding_Library_Architecture.md` Section 2.3). What a new
+        installation allows is decided by the reader of the stored policy.
 
         Returns
         -------

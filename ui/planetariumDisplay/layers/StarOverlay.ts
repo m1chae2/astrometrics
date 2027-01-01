@@ -6,7 +6,7 @@
 import { PlanetariumOverlay, ProjectionContext } from './overlayTypes';
 import { projectObject } from './overlayShared';
 import { starColorRgb } from '../utils/starColor';
-import { dropCatalogStarsOnLibraryStars } from '../utils/starDedupe';
+import { findLibraryTwins } from '../utils/starDedupe';
 
 /**
  * Radius of the selection reticle circle drawn around a selected star, in pixels.
@@ -184,14 +184,46 @@ export interface DrawableStar {
  * library twin is hidden (Measured Stars off, too faint, or off screen).
  *
  * @param {DrawableStar[]} stars The stars that passed the drawing rule and are on screen.
+ * @param {PlanetariumSource[]} [sources] The whole list the stars come from. Passing the same list
+ *   on every frame finds the twins once, not once a frame.
  * @returns {DrawableStar[]} The stars without the shadowed catalog stars.
  */
-export function dropShadowedCatalogStars(stars: DrawableStar[]): DrawableStar[] {
-  const sources = stars.map((star) => star.source);
-  const kept = dropCatalogStarsOnLibraryStars(sources);
-  if (kept === sources) return stars;
-  const keptSet = new Set(kept);
-  return stars.filter((star) => keptSet.has(star.source));
+export function dropShadowedCatalogStars(
+  stars: DrawableStar[],
+  sources: ProjectionContext['sources'] = stars.map((star) => star.source),
+): DrawableStar[] {
+  const twins = findLibraryTwins(sources);
+  if (twins.size === 0) return stars;
+  let shown: Set<DrawableStar['source']> | null = null;
+  const kept = stars.filter(({ source }) => {
+    const shadows = twins.get(source);
+    if (!shadows) return true;
+    shown ??= new Set(stars.map((star) => star.source));
+    return !shadows.some((twin) => shown!.has(twin));
+  });
+  return kept.length === stars.length ? stars : kept;
+}
+
+/**
+ * Picks the brightest stars of a list, brightest first; stars of the same rank keep their order.
+ * The result is that of sorting the whole list and cutting it, but only the stars picked are sorted:
+ * the ranks alone are sorted first, as plain numbers, to find the last one that gets in.
+ *
+ * @param {DrawableStar[]} stars The stars to pick from.
+ * @param {number} count How many to pick.
+ * @param {(star: DrawableStar) => number} rankOf A star's rank; the lowest is the brightest.
+ * @returns {DrawableStar[]} The picked stars.
+ */
+function brightestOf(stars: DrawableStar[], count: number, rankOf: (star: DrawableStar) => number): DrawableStar[] {
+  if (count <= 0) return [];
+  const ranks = Float64Array.from(stars, rankOf);
+  const picked: number[] = [];
+  const last = count < stars.length ? ranks.slice().sort()[count - 1] : Infinity;
+  let roomAtLast = count - ranks.reduce((brighter, rank) => (rank < last ? brighter + 1 : brighter), 0);
+  for (let index = 0; index < ranks.length; index += 1) {
+    if (ranks[index] < last || (ranks[index] === last && roomAtLast-- > 0)) picked.push(index);
+  }
+  return picked.sort((first, second) => ranks[first] - ranks[second]).map((index) => stars[index]);
 }
 
 /**
@@ -220,15 +252,13 @@ export function limitStarDensity(stars: DrawableStar[], width: number, height: n
     ?? (star.source.catalog_source
       ? (typeof star.source.magnitude === 'number' ? star.source.magnitude : CATALOG_STAR_DEFAULT_MAGNITUDE)
       : UNCATALOGED_STAR_RANK);
-  const byBrightness = (first: DrawableStar, second: DrawableStar) => rankOf(first) - rankOf(second);
   // The user's own stars take their places first. At a narrow view a deep catalog fills the cap
   // with thousands of stars, and the user's own stars (many with no catalog magnitude, so ranked
   // faintest) would be the first to go. The catalog stars fill what is left.
-  const own = rest.filter((star) => !star.source.catalog_source).sort(byBrightness);
-  const catalog = rest.filter((star) => !!star.source.catalog_source).sort(byBrightness);
   const room = Math.max(0, cap - kept.length);
-  const ownKept = own.slice(0, room);
-  return [...ownKept, ...catalog.slice(0, room - ownKept.length), ...kept];
+  const ownKept = brightestOf(rest.filter((star) => !star.source.catalog_source), room, rankOf);
+  const catalog = rest.filter((star) => !!star.source.catalog_source);
+  return [...ownKept, ...brightestOf(catalog, room - ownKept.length, rankOf), ...kept];
 }
 
 /**
@@ -255,20 +285,12 @@ export function computeLimitingMagnitude(fovDegrees: number): number {
 }
 
 /**
- * Faintest magnitude the deep-star (Gaia) layer asks for, however far the view is zoomed in,
- * when the catalog has not reported its own depth (`magnitude_limit` from
- * `planetarium:get_deep_catalog_status`) -- before that status arrives, or with no catalog
- * installed. Once it has, the catalog's own value is used instead, so this only has to agree
- * with the builder's default, not track a catalog built to a different depth.
- *
- * Derivation: for a 30 s exposure with the 75 mm Apertura 75Q and the ASI533MM Pro, a
- * back-of-envelope signal-to-noise estimate puts 5-sigma detection at about G = 17.5 and
- * photometry good to about 5 percent at about G = 15.7 (assuming roughly 21 mag/arcsec^2 sky,
- * so uncertain by about half a magnitude). 16 keeps the stars whose photometry can be trusted
- * and is about a third of the data of G = 18. See the fuller derivation and validation on
- * `DEFAULT_MAGNITUDE_LIMIT` in astrometricslib/pipelines/astrometry/deep_catalog_builder.py, whose default this mirrors.
+ * Faintest magnitude the deep-star (Gaia) layer asks for, however far the view is zoomed in: the
+ * depth of the full Gaia catalog on this computer. The view asks for stars fainter than about 16
+ * only when it is narrower than half a degree, where that catalog gives the stars. The smaller
+ * deep-star catalog stops at 16, and then simply gives no fainter ones.
  */
-export const DEEP_STAR_MAX_MAGNITUDE = 16;
+export const DEEP_STAR_MAX_MAGNITUDE = 18;
 
 /**
  * Widest FOV, in degrees, at which the user's own stars that have no catalog
@@ -542,7 +564,10 @@ export class StarOverlay implements PlanetariumOverlay {
       const point = projectObject(projectionContext, source);
       if (point.visible) onScreen.push({ source, x: point.x, y: point.y });
     }
-    const drawn = limitStarDensity(dropShadowedCatalogStars(onScreen), projectionContext.width, projectionContext.height, projectionContext.selectedTargetId);
+    const drawn = limitStarDensity(
+      dropShadowedCatalogStars(onScreen, projectionContext.sources),
+      projectionContext.width, projectionContext.height, projectionContext.selectedTargetId,
+    );
 
     // Brightness and size are spread over the stars in this view, brightest to limiting magnitude.
     const scale = computeMagnitudeScale(drawn, limitingMagnitude);

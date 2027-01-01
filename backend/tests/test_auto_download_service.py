@@ -49,7 +49,7 @@ class FakeSyncService:
         self.log_reply: dict = {"started": True}
         self.log_error: Exception | None = None
 
-    def start_log_sync(self) -> dict:
+    def start_automatic_log_sync(self) -> dict:
         """Count the log sync start, or fail or say busy as a test asks.
 
         Returns
@@ -73,7 +73,9 @@ class FakeSyncService:
         """
         return object_id in self.running
 
-    def start_sync(self, object_id: str, on_finished: Callable[[str, Any], None] | None = None) -> dict:
+    def start_automatic_sync(
+        self, object_id: str, on_finished: Callable[[str, Any], None] | None = None
+    ) -> dict:
         """Record the start and mark the target running.
 
         Returns
@@ -179,12 +181,12 @@ def test_minimum_interval_between_starts() -> None:
     rig.frame()
     rig.timers[0].fire()
     rig.sync.running.clear()
-    rig.now += 10.0
+    rig.now += 2.0
     rig.frame()
     rig.timers[1].fire()
     assert len(rig.sync.started) == 1
-    assert rig.timers[2].interval == pytest.approx(module.MINIMUM_INTERVAL_SECONDS - 10.0)
-    rig.now += 20.0
+    assert rig.timers[2].interval == pytest.approx(module.MINIMUM_INTERVAL_SECONDS - 2.0)
+    rig.now += module.MINIMUM_INTERVAL_SECONDS - 2.0
     rig.timers[2].fire()
     assert len(rig.sync.started) == 2
 
@@ -257,6 +259,92 @@ def test_final_log_sync_runs_after_imaging_stops() -> None:
     assert rig.sync.log_syncs == 1
 
 
+def _finish(rig: Rig, added: int | None) -> None:
+    """Fire the newest timer and finish its sync with this many new frames."""
+    rig.timers[-1].fire()
+    on_finished = rig.sync.started[-1][1]
+    assert on_finished is not None
+    rig.sync.running.clear()
+    on_finished("M 31", None if added is None else SimpleNamespace(transferred=added))
+
+
+@pytest.mark.parametrize("nothing", [0, None])
+def test_a_file_that_comes_late_is_fetched_by_a_later_look(nothing: int | None) -> None:
+    """The last frame of a target has no later frame to start a sync."""
+    rig = Rig()
+    rig.frame()
+    _finish(rig, nothing)
+
+    rig.now += 100.0
+    assert [timer.interval for timer in rig.timers[1:]] == [module.LOOK_AGAIN_SECONDS[0]]
+    _finish(rig, 1)
+
+    assert len(rig.sync.started) == 2
+    assert len(rig.timers) == 2
+
+
+def test_the_last_frame_of_the_night_belongs_to_the_target_it_was_begun_on() -> None:
+    """The session ends before the frame is seen to end."""
+    rig = Rig()
+    rig.service.on_camera_status("Exposing (3s)", "M 31")
+    rig.service.on_camera_status("Exposing (1s)", None)
+    rig.service.on_camera_status("Idle", None)
+    rig.timers[0].fire()
+
+    assert [target for target, _ in rig.sync.started] == ["M 31"]
+
+
+def test_a_frame_seen_to_end_on_the_next_target_belongs_to_the_one_before() -> None:
+    """The next target can be named before the last frame's end is seen."""
+    rig = Rig()
+    rig.service.on_camera_status("Exposing (3s)", "M 31")
+    rig.service.on_camera_status("Idle", "M 13")
+    rig.timers[0].fire()
+    rig.service.on_camera_status("Exposing (3s)", "M 13")
+    rig.service.on_camera_status("Idle", "M 13")
+    rig.timers[1].fire()
+
+    assert [target for target, _ in rig.sync.started] == ["M 31", "M 13"]
+
+
+def test_a_frame_without_a_target_is_not_given_an_old_one() -> None:
+    """A picture taken by hand after the session starts no download."""
+    rig = Rig()
+    rig.frame("M 31")
+    rig.frame(None)
+
+    assert len(rig.timers) == 1
+
+
+def test_the_app_stops_looking_until_the_next_frame() -> None:
+    """A focus picture is never saved, so the looks must come to an end."""
+    rig = Rig()
+    rig.frame()
+    for _ in range(1 + len(module.LOOK_AGAIN_SECONDS)):
+        _finish(rig, 0)
+        rig.now += 100.0
+    waits = [module.FILE_WRITE_DELAY_SECONDS, *module.LOOK_AGAIN_SECONDS]
+    assert [timer.interval for timer in rig.timers] == waits
+
+    rig.frame()
+    _finish(rig, 0)
+
+    assert rig.timers[-1].interval == module.LOOK_AGAIN_SECONDS[0]
+
+
+def test_the_last_target_is_synced_once_more_after_imaging_stops() -> None:
+    """It fetches a last frame that came later than every look."""
+    rig = Rig()
+    rig.frame()
+    _finish(rig, 1)
+    rig.now += module.IDLE_FINAL_LOG_SYNC_SECONDS
+    rig.idle_timers[-1].fire()
+
+    _finish(rig, 1)
+
+    assert [target for target, _ in rig.sync.started] == ["M 31", "M 31"]
+
+
 def test_final_log_sync_waits_while_a_frame_is_exposing() -> None:
     """A camera that is exposing again is not the end of imaging."""
     rig = Rig()
@@ -320,3 +408,26 @@ def test_pending_timer_count_follows_the_timers() -> None:
     assert rig.service.pending_timer_count() == 1
     rig.service.stop()
     assert rig.service.pending_timer_count() == 0
+
+
+def test_the_logs_are_copied_once_when_the_telescope_is_first_reached() -> None:
+    """Later polls that reach it start nothing more."""
+    rig = Rig()
+    for _ in range(3):
+        rig.service.on_computer_reached()
+    assert rig.sync.log_syncs == 1
+
+
+def test_first_reach_copies_nothing_when_automatic_download_is_off() -> None:
+    """The setting that stops automatic copies stops this one too."""
+    rig = Rig(enabled=False)
+    rig.service.on_computer_reached()
+    assert rig.sync.log_syncs == 0
+
+
+def test_a_first_copy_that_cannot_start_never_raises() -> None:
+    """The status poll goes on."""
+    rig = Rig()
+    rig.sync.log_error = RuntimeError("no thread")
+    rig.service.on_computer_reached()
+    assert rig.sync.log_syncs == 0

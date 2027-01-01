@@ -7,7 +7,7 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 ## Steps
 
 1. **Choose the comparison stars.** They are bright but not the brightest, never saturated, not close to a bright neighbor and not listed as variable. Each is checked against the others, and one that changes is dropped. The group stays the same for the whole night. If it changed from frame to frame, that alone would move the light curves.
-2. **Allow for twinkling.** For a bright star the twinkling of the air is the largest noise. Its size is measured from the comparison stars and added to every error.
+2. **Allow for twinkling.** For a bright star the twinkling of the air is the largest noise. Its size is measured from the comparison stars, without the cloudy or lost frames, and added to every error.
 3. **Divide.** Each star is divided by the weighted mean of the group. A comparison star is divided by the others only, so its own change is not hidden. Cloudy frames and single bad points are dropped. A slow change of focus keeps its frames.
 4. **Leave out changes made by the instrument.** Some stars jump when the telescope shifts the field, lie near the edge or are often saturated. They keep their light curve, but they are not judged and the reason is stored.
 5. **Test for change.** The scatter of constant stars at each brightness is found from the field itself. A star must scatter more than that, exceed its own error bars, and change smoothly from point to point. A small field has too few stars for this and uses a simpler rule.

@@ -148,3 +148,19 @@ def test_repeats_and_positionless_solves_are_dropped() -> None:
 
     assert session.frame_count == 1
     assert group_alignment_attempts([blank]) == []
+
+
+def test_the_time_between_two_visits_is_not_tracking() -> None:
+    """A target left for another and visited again counts its visits only."""
+    attempts = [_solve("Aldebaran", 68.98, 16.5, 1.0, 1.0, 1000.0 + 60.0 * i) for i in range(4)]
+    attempts += [_solve("M 45", 56.75, 24.1, 1.0, 1.0, 2000.0 + 60.0 * i) for i in range(4)]
+    attempts += [_solve("Aldebaran", 68.98, 16.5, 9.0, 9.0, 6400.0 + 60.0 * i) for i in range(3)]
+
+    aldebaran, pleiades = group_alignment_attempts(attempts)
+
+    assert aldebaran.target_name == "Aldebaran"
+    assert aldebaran.elapsed_s == pytest.approx(180.0 + 120.0)
+    assert pleiades.elapsed_s == pytest.approx(180.0)
+    # Each visit has its own framing offset, which is not tracking error.
+    assert aldebaran.rms_total_arcsec == pytest.approx(0.0, abs=1e-9)
+    assert aldebaran.frame_count == 7

@@ -5,8 +5,9 @@
 
 import { PlanetariumSource, PlanetariumTarget, ConstellationLineSegment, StackSkyPicture } from '../../common/types/planetariumTypes';
 import type { FramingPanelCorners } from './FramingOverlay';
-import { PolarAlignmentStatus, TrackingRiskMap } from '../../common/types/backendTypes';
-import type { PlacedAlignment } from '../../common/types/planetariumTypes';
+import { SunPlace } from '../../common/types/backendTypes';
+import type { SkylineView } from '../hooks/useSkylineMap';
+import type { SkyCap, UnitVector } from '../utils/viewCull';
 
 /**
  * Interface representing the read-only projection, coordinates, and view configuration
@@ -43,34 +44,34 @@ export interface ProjectionContext {
   trackingMode: boolean;
   projectCoords: (ra: number, dec: number) => { x: number; y: number; visible: boolean; alt: number };
   /**
-   * Like projectCoords, for a star or target. It remembers the object's altitude and azimuth
-   * while the sky has not turned, so a pan or zoom redoes only the screen projection. Overlays
-   * that draw many objects use this (see {@link projectObject} in overlayShared). An object too
-   * far from the view to be on screen comes back not visible, without any alt/az math.
+   * Like projectCoords, for a star or target. It remembers the object's direction in the sky, so a
+   * frame costs only a few multiplications per object. Overlays that draw many objects use this
+   * (see {@link projectObject} in overlayShared). An object too far from the view to be on screen
+   * comes back not visible, without being projected.
    */
   projectObject?: (object: { ra: number; dec: number }) => { x: number; y: number; visible: boolean; alt: number };
+  /** Like projectCoords, for a place already turned into a direction (see `unitVectorFromRaDec`). */
+  projectDirection?: (direction: UnitVector) => { x: number; y: number; visible: boolean; alt: number };
+  /** Says whether any part of a round patch of sky, in RA and Dec axes, can be on screen. */
+  isSkyPatchOnScreen?: (cap: SkyCap) => boolean;
   getAltAz: (ra: number, dec: number) => { alt: number; az: number };
   getRaDec: (alt: number, az: number) => { ra: number; dec: number };
   telescopeConnected?: boolean;
   telescopeRa?: number | null;
   telescopeDec?: number | null;
   showTelescope?: boolean;
-  /** Show alignment pointing vectors and polar alignment overlay. */
-  showAlignment?: boolean;
-  /** Plate solves grouped by target, with tracking statistics from the library. */
-  alignmentTargets?: PlacedAlignment[];
-  /** Polar Alignment Assistant (PAA) status and coordinates. */
-  polarAlignment?: PolarAlignmentStatus | null;
-  /** Selected historical session identifier being reviewed. */
-  selectedSessionId?: string | null;
   /** Sensor FOV width in degrees from active equipment configuration. */
   sensorFovWidthDeg?: number;
   /** Sensor FOV height in degrees from active equipment configuration. */
   sensorFovHeightDeg?: number;
-  /** Show mount tracking mechanical risk heatmap. */
-  showTrackingRisk?: boolean;
-  /** The backend's tracking-risk grid over hour angle and declination. */
-  trackingRisk?: TrackingRiskMap | null;
+  /** Where the Sun stands around the shown time, a day apart. */
+  sunPlaces?: SunPlace[];
+  /** The shown moment (clock or planning time, moved by the time slider), in ms since 1970. */
+  timeMs?: number;
+  /** Show the site's keep-out zones (trees, houses). */
+  showKeepOutZones?: boolean;
+  /** The backend's sky map and the spots the skyline scan just decided. */
+  skylineMap?: SkylineView | null;
   /** Framing panels to outline, as corners in RA and Dec degrees. */
   framingPanels?: FramingPanelCorners[];
   /** The Images layer: each target's stack picture and where it lies on the sky. */
@@ -108,4 +109,6 @@ export interface PlanetariumOverlay {
    * @returns {void}
    */
   draw(context: CanvasRenderingContext2D, projectionContext: ProjectionContext): void;
+  /** Says that this overlay is animating, so the map draws again on the next frame. */
+  wantsAnotherFrame?(projectionContext: ProjectionContext): boolean;
 }

@@ -132,7 +132,9 @@ def suggest_remediation(tool_name: str, message: str) -> dict[str, Any]:
     if "disconnected" in text or "not connected" in text or "indi" in text:
         return {
             "suggestion": "Hardware driver is currently offline or disconnected.",
-            "recommended_tool": "call_mcp_tool('wayfindinglib-core', 'observatory_equipment_connect', {})",
+            "recommended_tool": (
+                "call_mcp_tool('astrometrics-backend', 'observatory_get_status', {'parts': ['equipment']})"
+            ),
         }
     if "filter" in text:
         return {

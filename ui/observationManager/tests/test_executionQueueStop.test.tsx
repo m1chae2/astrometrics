@@ -3,6 +3,7 @@
  * @description Tests of the session buttons in the Execution Queue strip, for each state of the
  * session: which are on and what Start and Pause read, that Next target and Stop ask first, that Park
  * acts at once, and that a refusal goes to the notifications, and that no sentence stands above the cards.
+ * The question after Stop also offers to take the darks, only while the backend says darks are missing.
  */
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +11,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ExecutionQueue } from '../ExecutionQueue';
 import {
-    beginImagingSession, pauseImagingSession, skipImagingTarget, stopImagingSession,
+    beginImagingSession, pauseImagingSession, skipImagingTarget, stopImagingSession, takeSessionDarks,
 } from '../../common/services/sequencerService';
 import type { ObservingSession, SessionPhase } from '../../common/hooks/useObservingSession';
 import { emitToast } from '../../common/utils/emitToast';
@@ -22,6 +23,7 @@ vi.mock('../../common/services/sequencerService', () => ({
     pauseImagingSession: vi.fn(),
     skipImagingTarget: vi.fn(),
     stopImagingSession: vi.fn(),
+    takeSessionDarks: vi.fn(),
 }));
 
 /** What the mocked app state answers. */
@@ -31,7 +33,7 @@ vi.mock('../../common/context/AstrometricsContext', () => ({
 }));
 
 type Can = ObservingSession['can'];
-const NONE: Can = { start: false, pause: false, skip: false, stop: false, park: false };
+const NONE: Can = { start: false, pause: false, skip: false, stop: false, park: false, take_darks: false };
 
 /** The buttons the backend turns on in each state, with what Start and Pause read. */
 const STATES: [SessionPhase, Partial<Can>, string, string][] = [
@@ -116,6 +118,21 @@ describe('ExecutionQueue session buttons', () => {
         expect(vi.mocked(skipImagingTarget).mock.calls).toEqual([['M 81']]);
     });
 
+    it('offers to stop and take the darks only while darks are missing', async () => {
+        renderStrip();
+        await userEvent.click(button('Stop'));
+        expect(screen.queryByRole('button', { name: 'Stop and Take Calibration' })).not.toBeInTheDocument();
+    });
+
+    it('stops and takes the darks from the question after Stop', async () => {
+        app.session = sessionIn('running', { stop: true, take_darks: true });
+        renderStrip();
+        await userEvent.click(button('Stop'));
+        await userEvent.click(button('Stop and Take Calibration'));
+        expect(takeSessionDarks).toHaveBeenCalledTimes(1);
+        expect(stopImagingSession).not.toHaveBeenCalled();
+    });
+
     it('does nothing when the user keeps imaging', async () => {
         renderStrip();
         await userEvent.click(button('Stop'));
@@ -150,11 +167,11 @@ describe('ExecutionQueue session buttons', () => {
     });
 
     it('says on the darks card that they were not taken', () => {
-        app.session = sessionIn('idle', {}, { target_name: 'Darks' });
+        app.session = sessionIn('idle', {}, { target_name: 'Calibration' });
         const night_darks = [{ exposure_s: 300, count: 20, frames_taken: 0 }];
         const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations: [], night_darks, checklist: [] };
         render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
-        expect(screen.getByRole('group', { name: 'Darks' })).toHaveTextContent('Not taken');
+        expect(screen.getByRole('group', { name: 'Calibration' })).toHaveTextContent('Not taken');
         expect(screen.queryByText(/The darks were not taken/)).not.toBeInTheDocument();
     });
 
@@ -181,15 +198,18 @@ describe('ExecutionQueue session buttons', () => {
         expect(screen.getByText('Calibrating')).toBeInTheDocument();
     });
 
-    it('turns off moving, editing and removing while a session runs', () => {
+    it('holds what the telescope has begun, and lets the rest be moved and removed, while a session runs', () => {
         app.session = sessionIn('running', {});
-        const observations = ['M 81', 'M 13'].map((id) => ({ id, target_id: id, status: 'planned', plan: { exposures: [] } }));
-        const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations, checklist: [] };
+        const begun = {
+            id: 'M 81', target_id: 'M 81', status: 'running', is_plan_fixed: true, plan: { exposures: [] },
+        };
+        const later = { id: 'M 13', target_id: 'M 13', status: 'planned', plan: { exposures: [] } };
+        const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations: [begun, later], checklist: [] };
         render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
-        expect(button('Remove M 81')).toBeDisabled();
-        expect(screen.queryByRole('button', { name: /^Edit / })).not.toBeInTheDocument();
-        const card = screen.getByRole('group', { name: 'M 81' });
-        expect(card).toHaveAttribute('draggable', 'false');
+        expect(button('Finish M 81')).toBeDisabled();
+        expect(button('Remove M 13')).toBeEnabled();
+        expect(screen.getByRole('group', { name: 'M 81' })).toHaveAttribute('draggable', 'false');
+        expect(screen.getByRole('group', { name: 'M 13' })).toHaveAttribute('draggable', 'true');
     });
 });
 
@@ -224,7 +244,6 @@ describe('ExecutionQueue with a target in it twice', () => {
         draw([item('a', 'M 81', 'planned'), item('b', 'M 13', 'planned'), second]);
         expect(marks()).toEqual(['', '', state]);
         expect(screen.getAllByText(state === 'paused' ? 'Paused' : 'Taking pictures')).toHaveLength(1);
-        for (const card of cards()) expect(card).toHaveAttribute('draggable', 'false');
     });
 
     it('marks the one with frames left when two in a row are one job', () => {
@@ -243,7 +262,7 @@ describe('ExecutionQueue with a target in it twice', () => {
         const { unmount } = draw(observations, [event]);
         expect(marks()).toEqual(['', '', 'paused']);
         unmount();
-        app.session = sessionIn('running', {}, { target_id: 'M 81', target_name: 'Darks', controls_locked: true });
+        app.session = sessionIn('running', {}, { target_id: 'M 81', target_name: 'Calibration', controls_locked: true });
         draw([item('a', 'M 81', 'running', 0)]);
         expect(marks()).toEqual(['']);
     });
@@ -252,11 +271,37 @@ describe('ExecutionQueue with a target in it twice', () => {
 describe('ExecutionQueue while it waits for the darks', () => {
     it('asks for the cover once, on the darks card', () => {
         const ask = 'Cover the telescope, then press Resume.';
-        app.session = sessionIn('paused', {}, { target_name: 'Darks', message: ask, controls_locked: true });
+        app.session = sessionIn('paused', {}, { target_name: 'Calibration', message: ask, controls_locked: true });
         const night_darks = [{ exposure_s: 300, count: 20, frames_taken: 0 }];
         const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations: [], night_darks, checklist: [] };
         render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
         expect(screen.getAllByText(/Cover the telescope/)).toHaveLength(1);
-        expect(screen.getByRole('group', { name: 'Darks' })).toHaveTextContent('Cover the telescope, then press Resume');
+        expect(screen.getByRole('group', { name: 'Calibration' })).toHaveTextContent('Cover the telescope, then press Resume');
+    });
+});
+
+describe('ExecutionQueue after the darks, with a target added meanwhile', () => {
+    /** Draws tonight with every dark taken and the session paused with this sentence. */
+    function drawPaused(message: string | null) {
+        app.session = sessionIn('paused', {}, { message, controls_locked: true });
+        const night_darks = [{ exposure_s: 300, count: 20, frames_taken: 20 }];
+        const tonight = { id: 's1', night: '2026-10-25', revision: 1, observations: [], night_darks, checklist: [] };
+        render(<ExecutionQueue tonight={tonight as never} onRemove={vi.fn()} onEdit={vi.fn()} onReorder={vi.fn()} />);
+        return screen.getByRole('group', { name: 'Calibration' });
+    }
+
+    it('asks once to uncover, on the darks card, which is not dimmed', () => {
+        const card = drawPaused('Uncover the telescope, then press Resume.');
+        expect(screen.getAllByText(/Uncover the telescope/)).toHaveLength(1);
+        expect(card).toHaveTextContent('Uncover the telescope, then press Resume');
+        expect(within(card).getByText('Paused')).toBeInTheDocument();
+        expect(card).toHaveClass('queue-event--paused');
+        expect(card).not.toHaveClass('queue-card--past');
+    });
+
+    it.each([null, 'The mount did not park.'])('does not ask it in another pause (%s)', (message) => {
+        const card = drawPaused(message);
+        expect(screen.queryByText(/ncover the telescope/)).not.toBeInTheDocument();
+        expect(card).toHaveTextContent('After the targets');
     });
 });

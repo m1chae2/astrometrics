@@ -13,7 +13,6 @@ def test_simulator_telemetry_drains_do_not_raise() -> None:
     """The drain methods the telemetry loop calls work on the simulator."""
     simulator = SimulatorIndiInterface()
     assert simulator.drain_external_syncs() == []
-    assert simulator.drain_polar_alignment() is None
 
 
 def test_simulator_has_all_runtime_state_of_real_interface() -> None:

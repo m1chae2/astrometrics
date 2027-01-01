@@ -99,14 +99,15 @@ def _footprint_radius_arcmin(wcs: Any) -> float | None:
 def _fill_target_position(target: Any, context: Any, drivers: Any = None) -> None:
     """Give a target with no position the position of its object.
 
-    The position is looked up from the target's name in SIMBAD. The solved
-    image's center is only a fallback for a name SIMBAD cannot resolve or
-    whose answer lies outside the image, and the target is then marked
-    unverified (see `fill_target_position`). A position already set is never
-    changed, but a target with a set position and no SIMBAD object type gets
-    that type (and a missing major axis) from the same lookup. Moving bodies
-    and calibration targets never get a fixed position. A SIMBAD failure
-    never stops the run: it is logged and the fallback applies.
+    The position is looked up from the target's name in the catalogs on the
+    disk, then in SIMBAD. The solved image's center is only a fallback for a
+    name none of them resolves or whose answer lies outside the image, and
+    the target is then marked unverified (see `fill_target_position`). A
+    position already set is never changed, but a target with a set position
+    and no SIMBAD object type gets that type (and a missing major axis) from
+    SIMBAD. Moving bodies and calibration targets never get a fixed position.
+    A SIMBAD failure never stops the run: it is logged and the fallback
+    applies.
 
     Parameters
     ----------
@@ -808,7 +809,6 @@ def run_astrometry_analysis(
         kwargs,
         target.id,
         solved_stack.stacked_image if solved_stack is not None else newest_stack_path(target, spectral=False),
-        "input_image",
     )
 
     request = PipelineRequest(

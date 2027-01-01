@@ -17,7 +17,8 @@ blocks gives the numbers of one worker, and one set of processes serves every
 test of a `point_source_worker_pool` block and stops at its end. A detection
 below the fit's signal-to-noise floor is not fitted and keeps the prior. The
 astrometry run's single search carries the close-pair list's scores to its
-solving list.
+solving list. A cancelled run stops the shape build, the fits and the wait for
+the workers. A spectrum image is never tested.
 
 photutils fills a missing sample of a star shape by interpolating the whole
 sample grid, which takes most of the time of these tests. `quick_gap_filling`
@@ -26,6 +27,7 @@ interpolates only the samples around the gap.
 
 import functools
 import json
+import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future
 from pathlib import Path
@@ -33,17 +35,21 @@ from pathlib import Path
 import numpy as np
 import pytest
 from astropy.io import fits
-from photutils.psf import epsf_builder
+from astropy.nddata import NDData
+from astropy.table import Table
+from photutils.psf import EPSFBuilder, epsf_builder, extract_stars
 from scipy.ndimage import shift as subpixel_shift
 from scipy.signal import fftconvolve
 
 from astrometricslib import Astrometrics
+from astrometricslib.foundation.run_abandonment import RunAbandonedError, RunAbandonment, bind_abandonment
 from astrometricslib.foundation.run_bases import StarWidthEstimator, star_width_on_scale
 from astrometricslib.models.quality.image_measurements import FoundStars
 from astrometricslib.models.tuned_parameter import EvidenceStatus
 from astrometricslib.pipelines.astrometry.pre_processing.source_detection import SourceDetector
 from astrometricslib.pipelines.astrometry.processing import detections as detections_module
 from astrometricslib.pipelines.astrometry.processing import point_source_test as point_source_module
+from astrometricslib.pipelines.astrometry.processing import star_detection as star_detection_module
 from astrometricslib.pipelines.astrometry.processing.detections import (
     DETECTIONS_FILE_VERSION,
     measure_detections_in_file,
@@ -61,6 +67,7 @@ from astrometricslib.pipelines.astrometry.processing.point_source_test import (
     score_point_sources,
 )
 from astrometricslib.pipelines.astrometry.processing.star_detection import find_run_stars, find_unique_stars
+from astrometricslib.pipelines.astrometry.processing.star_identifier import StarIdentifier
 from astrometricslib.pipelines.shared.quality.test.star_shape_support import stand_in_measurer
 from astrometricslib.pipelines.stacking.building_blocks import find_image_stars
 
@@ -651,7 +658,7 @@ def test_an_empty_list_and_a_bad_width_do_not_raise() -> None:
     assert scores.warning is not None
 
 
-def _write_stack(path: Path, image: np.ndarray) -> np.ndarray:
+def _write_stack(path: Path, image: np.ndarray, frame_filter: str | None = None) -> np.ndarray:
     """Write the scene as a stack with a sky level, as a float32 FITS file.
 
     Returns
@@ -662,6 +669,8 @@ def _write_stack(path: Path, image: np.ndarray) -> np.ndarray:
     raw = (image + SKY).astype(np.float32)
     header = fits.Header()
     header["STACKCNT"] = 4
+    if frame_filter is not None:
+        header["FILTER"] = frame_filter
     fits.PrimaryHDU(raw, header=header).writeto(path)
     return raw.astype(float)
 
@@ -1555,3 +1564,171 @@ def test_the_time_limit_and_the_prepass_are_declared_values() -> None:
     settings = point_source_module.point_source_settings()
     assert settings[limit.name] == limit.default
     assert not hasattr(point_source_module, "POINT_SOURCE_MAXIMUM_GROUP_SIZE")
+
+
+def _clean_positions() -> tuple[np.ndarray, np.ndarray]:
+    """Give the shared scene's image and the positions of some clean stars.
+
+    Returns
+    -------
+    image, positions : `numpy.ndarray`
+        The image, and zero-based (x, y) of its first 12 clean stars.
+    """
+    image, truth = _shared_scene(13)
+    clean = [item for item in truth if item["kind"] == "clean"][:12]
+    return image, point_source_module._positions(_sources(clean))
+
+
+def test_a_cancelled_run_stops_the_shape_build_and_the_fits() -> None:
+    """Both raise at the next star once the bound run is given up on."""
+    image, positions = _clean_positions()
+    shape = point_source_module._build_epsf_from(image, positions, 25, 4, 2)
+    run = RunAbandonment()
+    run.abandon()
+
+    with bind_abandonment(run):
+        with pytest.raises(RunAbandonedError):
+            point_source_module._build_epsf_from(image, positions, 25, 4, 2)
+        with pytest.raises(RunAbandonedError):
+            point_source_module._fit(image, shape, positions, FWHM, 1.0, point_source_module._WorkerPool(1))
+
+
+def test_a_cancel_stops_the_builder_between_its_rounds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The check before each round is reached, without any fit."""
+    image, positions = _clean_positions()
+    rounds: list[int] = []
+    run = RunAbandonment()
+    original = EPSFBuilder._build_epsf_step
+
+    def give_up_after_one(self: EPSFBuilder, *args: object, **kwargs: object) -> object:
+        """Count the round and then give up on the run.
+
+        Returns
+        -------
+        epsf : `photutils.psf.ImagePSF`
+            The shape after the round.
+        """
+        rounds.append(1)
+        run.abandon()
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(EPSFBuilder, "_build_epsf_step", give_up_after_one)
+    monkeypatch.setattr(point_source_module, "_StoppableFitter", point_source_module.TRFLSQFitter)
+
+    with bind_abandonment(run), pytest.raises(RunAbandonedError):
+        point_source_module._build_epsf_from(image, positions, 25, 4, 3)
+
+    assert rounds == [1]
+
+
+def test_a_cancel_stops_the_synthetic_disks() -> None:
+    """The disks are not made for a run that was given up on."""
+    image, positions = _clean_positions()
+    shape = point_source_module._build_epsf_from(image, positions, 25, 4, 2)
+    run = RunAbandonment()
+    run.abandon()
+
+    with bind_abandonment(run), pytest.raises(RunAbandonedError):
+        point_source_module._disk_table(
+            shape, 1.0, FWHM, np.random.default_rng(1), point_source_module._WorkerPool(1)
+        )
+
+
+def test_the_stoppable_fitter_builds_the_shape_of_the_default_fitter() -> None:
+    """Without a cancel the shape is the one photutils builds by itself."""
+    image, positions = _clean_positions()
+    stars = extract_stars(NDData(image), Table({"x": positions[:, 0], "y": positions[:, 1]}), size=25)
+    expected = EPSFBuilder(oversampling=4, maxiters=3, progress_bar=False)(stars).epsf
+
+    with bind_abandonment(RunAbandonment()):
+        built = point_source_module._build_epsf_from(image, positions, 25, 4, 3)
+
+    assert np.array_equal(built.data, expected.data)
+
+
+def test_a_cancel_ends_the_wait_for_busy_workers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A cancel given while every worker is busy stops the workers."""
+    stopped: list[str] = []
+
+    class BusyExecutor(_InProcessExecutor):
+        """A pool whose tasks never finish, and that notes a stop."""
+
+        def submit(self, function: Callable[..., object], *arguments: object) -> Future:
+            """Give a task that never finishes.
+
+            Returns
+            -------
+            future : `concurrent.futures.Future`
+                Never done.
+            """
+            return Future()
+
+        def terminate_workers(self) -> None:
+            """Note that the processes were stopped."""
+            stopped.append("terminate")
+
+    monkeypatch.setattr(point_source_module, "ProcessPoolExecutor", BusyExecutor)
+    run = RunAbandonment()
+    threading.Timer(0.1, run.abandon).start()
+
+    with bind_abandonment(run), pytest.raises(RunAbandonedError):
+        point_source_module._WorkerPool(2).map(abs, [1, 2])
+
+    assert stopped == ["terminate"]
+
+
+def _refuse_the_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make any use of the point-source test fail the test that calls this."""
+
+    def refuse(*_args: object, **_keywords: object) -> None:
+        """Fail: a spectrum image must not be tested.
+
+        Raises
+        ------
+        AssertionError
+            Always.
+        """
+        raise AssertionError("a spectrum image was tested for point sources")
+
+    monkeypatch.setattr(star_detection_module, "_drop_extended_sources", refuse)
+
+
+@pytest.mark.parametrize("find_viewing_stars", [False, True])
+def test_the_run_keeps_every_detection_of_a_spectrum_image(
+    stack: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, find_viewing_stars: bool
+) -> None:
+    """The header's grating turns the test off for both star lists."""
+    path = tmp_path / "Scene_SPEC_Stacked.fits"
+    _write_stack(path, _shared_scene(13)[0], frame_filter="Spectroscopy")
+    _, expected = find_unique_stars(SourceDetector(), stack["raw"], test_point_sources=False)
+    _refuse_the_test(monkeypatch)
+    identifier = StarIdentifier()
+    identifier.find_viewing_stars = find_viewing_stars
+
+    identifier.find_stars_in_image(str(path))
+
+    found = identifier.detected_unique_sources
+    assert len(found) == len(expected)
+    assert all("point_source" not in source for source in found)
+    assert identifier.extended_detections_dropped_count == 0
+    assert identifier.point_source_warnings == []
+    if find_viewing_stars:
+        assert identifier.viewing_stars.report is None
+    identifier.use_image_header(fits.Header({"FILTER": "Luminance"}))
+    assert not identifier.image_is_spectral
+
+
+def test_the_viewer_searches_do_not_test_a_spectrum_image(
+    tmp_path: Path, private_cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The viewer's saved list and star search keep every detection."""
+    path = tmp_path / "Scene_SPEC_Stacked.fits"
+    _write_stack(path, _shared_scene(13)[0], frame_filter="Spectroscopy")
+    _refuse_the_test(monkeypatch)
+
+    saved = measure_detections_in_file(str(path))
+    searched = find_image_stars(str(path), isolation_px=1.0)
+
+    assert saved.stars and searched.stars
+    assert all(star.point_source is None for star in [*saved.stars, *searched.stars])
+    assert read_dropped_detections(str(path)) == []

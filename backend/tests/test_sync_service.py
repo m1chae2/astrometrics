@@ -12,9 +12,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from astrometricslib import get_configuration
 from astrometricslib.exceptions import NotFoundError
-from backend.services.infrastructure import thread_management
+from astrometricslib.jobs import JobStore, registered_job
+from backend.services.infrastructure import sync_service, thread_management
 from backend.services.infrastructure.sync_service import SyncService
+from backend.services.processing.job_words import AUTOMATIC_KEY
 
 
 class _Remote:
@@ -73,6 +76,9 @@ def test_start_sync_runs_the_library_sync_on_a_thread() -> None:
 
     remote.release.set()
     thread_management._syncing["M 42"].join(timeout=5.0)
+    # A finished copy must not count as running: it would block a change of
+    # the observatory source.
+    assert "M 42" not in service.get_all_active_syncs()
     assert remote.synced == ["M 42"]
     assert service.is_syncing("M 42") is False
 
@@ -249,3 +255,64 @@ def test_a_target_with_nothing_on_the_telescope_yet_is_no_warning(
 
     assert finished.wait(5.0)
     assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
+
+
+def test_a_new_picture_is_announced_before_the_sync_ends(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The app hears of a copied picture while the sync still measures."""
+    monkeypatch.setattr(sync_service, "PICTURE_LOOK_SECONDS", 0.01)
+    remote, heard, pictures = _Remote(), threading.Event(), ["/old.fits"]
+    events: list[str] = []
+
+    def broadcast(action: str, payload: dict) -> None:
+        """Keep the event's name."""
+        events.append(action)
+        heard.set()
+
+    service = SyncService(
+        SimpleNamespace(remote=remote),
+        socket_manager=SimpleNamespace(broadcast_ui_event_sync=broadcast),
+        newest_picture=lambda: pictures[-1],
+    )
+    service.start_sync("Dark")
+    assert not heard.wait(0.1), "nothing new was copied yet"
+    pictures.append("/new.fits")
+    assert heard.wait(2.0)
+    assert events == ["library:picture_arrived"]
+    remote.release.set()
+
+
+def test_an_automatic_copy_is_marked_and_a_users_copy_is_not() -> None:
+    """The job of a copy the app started by itself says so."""
+
+    class _RecordingRemote(_Remote):
+        """A remote whose copy is recorded as a job, like the library's."""
+
+        def download_frames(
+            self, target: object = None, kind: str | None = None, dry_run: bool = False
+        ) -> SimpleNamespace:
+            """Record the copy as a ``remote_sync`` job.
+
+            Returns
+            -------
+            result : `types.SimpleNamespace`
+                The reply of the plain remote.
+            """
+            with registered_job(job_type="remote_sync", target_id=target.id):
+                return super().download_frames(target, kind, dry_run)
+
+    remote = _RecordingRemote()
+    remote.release.set()
+    service = SyncService(observatory_api=SimpleNamespace(remote=remote))
+
+    service.start_automatic_sync("Copied by the app")
+    thread_management._syncing["Copied by the app"].join(timeout=5.0)
+    service.start_sync("Copied when asked")
+    thread_management._syncing["Copied when asked"].join(timeout=5.0)
+
+    store = JobStore(str(get_configuration().get_logs_db_path()))
+    marks = {
+        job.target_id: (job.output_metrics or {}).get(AUTOMATIC_KEY)
+        for job in store.get_recent_jobs(limit=50)
+        if job.target_id.startswith("Copied")
+    }
+    assert marks == {"Copied by the app": True, "Copied when asked": None}

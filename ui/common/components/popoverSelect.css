@@ -72,6 +72,20 @@
   font-size: var(--button-font-size-small);
 }
 
+/* wrap: at most as wide as its container; a long choice takes a second line. */
+.popover-select--wrap,
+.popover-select--wrap .popover-select__popover-container,
+.popover-select--wrap .popover-select__button {
+  max-width: 100%;
+}
+
+.popover-select--wrap .popover-select__button {
+  height: auto;
+  min-height: var(--button-height-small);
+  white-space: normal;
+  text-align: left;
+}
+
 /* fill: the picker takes the whole width of its container; the portaled menu is sized in code. */
 .popover-select--fill {
   flex: 1;

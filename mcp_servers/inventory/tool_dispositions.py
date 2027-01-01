@@ -89,8 +89,11 @@ DECISIONS = {
     ),
     "terminal_add_script": ToolDecision("keep"),
     # ---- Connection tools: not device commands, but not needed ----
-    "observatory_equipment_connect": ToolDecision(
-        "drop", "Switches the devices on, which is a command. The AI is read-only."
+    "observatory_equipment_computer_setup_command": ToolDecision(
+        "drop", "Gives a command that changes the telescope computer. The AI is read-only."
+    ),
+    "observatory_equipment_connect_after_start": ToolDecision(
+        "drop", "Starts Ekos and connects the devices, which is a command. The AI is read-only."
     ),
     # ---- Withheld: the user decided an AI may not change configuration ----
     "observatory_equipment_update_settings": ToolDecision(
@@ -112,7 +115,13 @@ DECISIONS = {
     "processing_astrometry_solve": ToolDecision("keep", tool_class="compute"),
     # ---- Drop ----
     **dict.fromkeys(
-        ("observatory_start", "observatory_pause", "observatory_skip", "observatory_stop"),
+        (
+            "observatory_start",
+            "observatory_pause",
+            "observatory_skip",
+            "observatory_stop",
+            "observatory_take_darks",
+        ),
         ToolDecision("drop", "Commands the telescope and the camera. The AI is read-only.", "actuate"),
     ),
     # ---- Not offered yet: parts of the old sync set not built ----
@@ -153,6 +162,8 @@ DECISIONS = {
     "visualization_map_positions": ToolDecision("keep", tool_class="compute"),
     "visualization_get_blink_partner": ToolDecision("keep", tool_class="compute"),
     "processing_stacking_compare": ToolDecision("keep"),
+    # Reads one spectral frame in a few seconds and stores nothing.
+    "processing_spectroscopy_check_frame": ToolDecision("keep", tool_class="compute"),
     "visualization_plot_target": ToolDecision("keep"),
     "visualization_plot_star": ToolDecision("keep"),
     "visualization_plot_light_curve": ToolDecision("drop", "visualization_plot_star draws it.", "compute"),
@@ -251,6 +262,12 @@ DECISIONS = {
         "Stacks parts of a target's frames for minutes and needs much disk space, so a person starts it"
         " from a script.",
     ),
+    "processing_stacking_predict_signal_to_noise": ToolDecision(
+        "drop",
+        "Gives the points of the app's stacking gain chart; an AI reads whether more time helps in the"
+        " target's suggestion.",
+        tool_class="compute",
+    ),
     "docs_get": ToolDecision("keep"),
     "ui_run_tests": ToolDecision("keep"),
     "ui_diagnose_code": ToolDecision("keep"),
@@ -305,6 +322,7 @@ DECISIONS = {
             "observatory_imaging_refocus",
             "observatory_imaging_set_filter",
             "observatory_imaging_stop",
+            "observatory_imaging_warm_camera",
             "observatory_mount_move",
             "observatory_mount_park",
             "observatory_mount_set_slew_rate",

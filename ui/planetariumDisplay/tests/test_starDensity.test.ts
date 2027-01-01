@@ -6,7 +6,8 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  CATALOG_STAR_DEFAULT_MAGNITUDE, computeLimitingMagnitude, limitStarDensity, MAX_STARS_PER_MEGAPIXEL,
+  CATALOG_STAR_DEFAULT_MAGNITUDE, computeLimitingMagnitude, dropShadowedCatalogStars, limitStarDensity,
+  MAX_STARS_PER_MEGAPIXEL,
 } from '../layers/StarOverlay';
 import type { DrawableStar } from '../layers/StarOverlay';
 
@@ -69,6 +70,37 @@ describe('star density rule', () => {
     const drawn = limitStarDensity([...catalogStars, catalogStar, ownStar], 1000, 1000);
     expect(drawn.some((star) => star.source.id === 'hip')).toBe(true);
     expect(drawn.some((star) => star.source.id === 'own')).toBe(true);
+  });
+
+  /**
+   * The pick sorts only the stars it takes. The result must be that of sorting them all by brightness
+   * and cutting the list: the same stars in the same order, ties keeping the order they came in.
+   */
+  it('gives what a full sort and cut would give, ties included', () => {
+    const mixed: DrawableStar[] = stars(MAX_STARS_PER_MEGAPIXEL * 3).map((star, index) => ({
+      ...star,
+      source: {
+        ...star.source,
+        magnitude: (index * 7919) % 13,
+        catalog_source: index % 5 === 0 ? undefined : ('hipparcos' as const),
+      },
+    }));
+    /** The reference: every star sorted by magnitude, the user's own first, cut at the cap. */
+    const sorted = (list: DrawableStar[]) => [...list].sort((a, b) => (a.source.magnitude as number) - (b.source.magnitude as number));
+    const expected = [
+      ...sorted(mixed.filter((star) => !star.source.catalog_source)),
+      ...sorted(mixed.filter((star) => !!star.source.catalog_source)),
+    ].slice(0, MAX_STARS_PER_MEGAPIXEL);
+    expect(limitStarDensity(mixed, 1000, 1000).map((star) => star.source.id)).toEqual(expected.map((star) => star.source.id));
+  });
+
+  /** A catalog star under a library star is left out only while that library star is itself drawn. */
+  it('drops a catalog star only when its library twin is on screen', () => {
+    const [mine] = stars(1);
+    const twin: DrawableStar = { ...mine, source: { ...mine.source, id: 'hip', catalog_source: 'hipparcos' as const } };
+    const whole = [mine.source, twin.source];
+    expect(dropShadowedCatalogStars([mine, twin], whole).map((star) => star.source.id)).toEqual(['star 0']);
+    expect(dropShadowedCatalogStars([twin], whole).map((star) => star.source.id)).toEqual(['hip']);
   });
 
   /** Under the cap, nothing is dropped. */

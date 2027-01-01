@@ -494,7 +494,7 @@ class Event:
 
     kind: str
     """``"setup"``, ``"target"``, ``"gap"``, ``"dark"`` (full darkness with
-    nothing planned) or ``"darks"`` (dark frames)."""
+    nothing planned) or ``"darks"`` (calibration frames)."""
     state: str
     """``"done"``, ``"running"`` or ``"next"``."""
     start: datetime | None = None

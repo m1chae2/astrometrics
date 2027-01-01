@@ -33,22 +33,6 @@ export const screenToImage = (
     };
 };
 
-/**
- * Transforms image coordinates to screen coordinates.
- */
-export const imageToScreen = (
-    ix: number,
-    iy: number,
-    panX: number,
-    panY: number,
-    zoom: number
-): Point => {
-    return {
-        x: ix * zoom + panX,
-        y: iy * zoom + panY
-    };
-};
-
 /** A pan and zoom: where the image's top-left corner sits on screen, and its scale. */
 export interface ViewState {
     panX: number;

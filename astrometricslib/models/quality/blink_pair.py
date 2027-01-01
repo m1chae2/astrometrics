@@ -1,9 +1,9 @@
 """What the blink check returns: a frame, a typical frame and one star in both.
 
-A person who looks at a flagged or set-aside frame wants to see what is wrong
-with it. The easiest way is to flip between that frame and a normal frame of
-the same night, zoomed in on the same star. These structures hold the
-answer: which normal frame to use and where the star is in each frame.
+A person who looks at a set-aside frame, or any frame they doubt, wants to see
+what is wrong with it. The easiest way is to flip between that frame and a
+normal frame of the same night, zoomed in on the same star. These structures
+hold the answer: which normal frame to use and where the star is in each frame.
 
 Every position is in 1-based pixels (as in FITS and DS9): the center of the
 first pixel is (1, 1). Every number is a plain Python float, int, bool or str,

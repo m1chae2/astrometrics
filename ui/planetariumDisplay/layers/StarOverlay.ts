@@ -285,20 +285,12 @@ export function computeLimitingMagnitude(fovDegrees: number): number {
 }
 
 /**
- * Faintest magnitude the deep-star (Gaia) layer asks for, however far the view is zoomed in,
- * when the catalog has not reported its own depth (`magnitude_limit` from
- * `planetarium:get_deep_catalog_status`) -- before that status arrives, or with no catalog
- * installed. Once it has, the catalog's own value is used instead, so this only has to agree
- * with the builder's default, not track a catalog built to a different depth.
- *
- * Derivation: for a 30 s exposure with the 75 mm Apertura 75Q and the ASI533MM Pro, a
- * back-of-envelope signal-to-noise estimate puts 5-sigma detection at about G = 17.5 and
- * photometry good to about 5 percent at about G = 15.7 (assuming roughly 21 mag/arcsec^2 sky,
- * so uncertain by about half a magnitude). 16 keeps the stars whose photometry can be trusted
- * and is about a third of the data of G = 18. See the fuller derivation and validation on
- * `DEFAULT_MAGNITUDE_LIMIT` in astrometricslib/pipelines/astrometry/deep_catalog_builder.py, whose default this mirrors.
+ * Faintest magnitude the deep-star (Gaia) layer asks for, however far the view is zoomed in: the
+ * depth of the full Gaia catalog on this computer. The view asks for stars fainter than about 16
+ * only when it is narrower than half a degree, where that catalog gives the stars. The smaller
+ * deep-star catalog stops at 16, and then simply gives no fainter ones.
  */
-export const DEEP_STAR_MAX_MAGNITUDE = 16;
+export const DEEP_STAR_MAX_MAGNITUDE = 18;
 
 /**
  * Widest FOV, in degrees, at which the user's own stars that have no catalog

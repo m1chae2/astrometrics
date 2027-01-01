@@ -6,6 +6,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
+const deepCatalog = vi.hoisted(() => ({ status: null as { complete: boolean; magnitude_limit: number } | null }));
+
 vi.mock('../common/services/backendApi', () => ({
   callBackend: vi.fn(),
 }));
@@ -16,7 +18,7 @@ vi.mock('../planetariumDisplay/hooks/usePlanetariumTargets', () => ({
   usePlanetariumTargets: () => ({ targets: [] }),
 }));
 vi.mock('../planetariumDisplay/hooks/useDeepCatalogStatus', () => ({
-  useDeepCatalogStatus: () => ({ status: null }),
+  useDeepCatalogStatus: () => ({ status: deepCatalog.status }),
 }));
 
 import { callBackend } from '../common/services/backendApi';
@@ -36,6 +38,7 @@ describe('useSourceMerging without the deep-star catalog', () => {
     vi.useFakeTimers();
     mockedCallBackend.mockReset();
     clearCatalogSourceCache();
+    deepCatalog.status = null;
   });
 
   afterEach(() => {
@@ -71,4 +74,22 @@ describe('useSourceMerging without the deep-star catalog', () => {
 
     expect(result.current.stars.map(star => star.id)).toEqual(['HIP_32349', 'Gaia DR3 2']);
   });
+
+  it.each([[0.1, 18], [0.5, 16], [1, 15], [15, 10]])(
+    'at a view of %s degrees asks for stars to magnitude %s, also beside a shallower deep-star catalog',
+    async (fovDegrees, magnitude) => {
+      deepCatalog.status = { complete: true, magnitude_limit: 16 };
+      mockedCallBackend.mockResolvedValue({ sources: [], starsTruncated: false } as never);
+
+      renderHook(() => useSourceMerging(101.3, -16.7, fovDegrees, true));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+
+      const asked = mockedCallBackend.mock.calls
+        .map((call) => call[1] as unknown as { catalog_drivers: string[]; magnitude_max?: number })
+        .filter((params) => params.catalog_drivers.includes('deep_stars'));
+      expect(asked.map((params) => params.magnitude_max)).toEqual([magnitude]);
+    },
+  );
 });

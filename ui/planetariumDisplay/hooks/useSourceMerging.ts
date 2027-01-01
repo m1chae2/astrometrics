@@ -108,16 +108,10 @@ export const useSourceMerging = (
   // internet. Gated on showStars so toggling the background field off also stops it.
   const deepStarDrivers = useMemo(() => ['deep_stars'], []);
   const { status: deepCatalogStatus } = useDeepCatalogStatus();
-  // The depth the catalog was actually built to, as it reports itself; the default only stands
-  // in until the status arrives or when no catalog is installed.
-  const deepCatalogMagnitudeLimit = deepCatalogStatus?.magnitude_limit ?? DEEP_STAR_MAX_MAGNITUDE;
   // Rounded up to a whole magnitude so a slow zoom reuses one query (and one cached region)
-  // instead of asking for a slightly deeper limit at every step, and capped at the depth the
-  // catalog holds so a deeper request is not cached as if it had been served.
-  const deepStarLimitingMagnitude = useMemo(
-    () => Math.min(Math.ceil(limitingMagnitude), deepCatalogMagnitudeLimit),
-    [limitingMagnitude, deepCatalogMagnitudeLimit],
-  );
+  // instead of asking for a slightly deeper limit at every step, and capped at the faintest star
+  // any catalog here holds.
+  const deepStarLimitingMagnitude = Math.min(Math.ceil(limitingMagnitude), DEEP_STAR_MAX_MAGNITUDE);
   // A partly downloaded deep catalog covers only some patches of sky, so at a wide view its
   // edges would show as dense patches. It is then used only at a narrow view, where the
   // patch around a target fills the screen. A complete catalog is used at every view.

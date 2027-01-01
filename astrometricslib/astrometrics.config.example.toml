@@ -297,11 +297,10 @@ quantum_efficiency = { wavelength_nm = [400.0, 420.0, 440.0, 460.0, 480.0, 500.0
 # the spectrum. Leave it out to use the default of 380.
 # extraction_start_wavelength_nm = "380"
 # CALCULATED -- everything below this line, and only what's below this
-# line, is fitted from a calibration frame by
-# SpectroscopyCalibrationTuner.tune_calibration()
-# (astrometricslib/pipelines/spectroscopy/utilities/calibration_tuner.py)
-# and overwritten on every re-run. Don't hand-edit these; re-run calibration
-# instead. The values below are this camera's own last calibration
+# line, was fitted from the spectra of bright stars.
+# python -m astrometricslib.scripts.calibrate_grating_distance --save
+# measures the distance again and sets where the spectrum starts. Don't
+# hand-edit these; run it instead. The values below are this camera's own last calibration
 # result, kept as a working starting point.
 grating_distance_mm = "16.49"
 dispersion_start_px = "334.4"

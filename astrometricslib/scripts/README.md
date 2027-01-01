@@ -10,7 +10,7 @@ Run a script by its name. The text at the top of each file explains its options:
 .venv/bin/python -m astrometricslib.scripts.<name>
 ```
 
-**Safety.** Close the app before a script changes the library. Scripts marked † change nothing unless you add `--apply`.
+**Safety.** Close the app before a script changes the library. Scripts marked † change nothing unless you add `--apply` (`--save` for `calibrate_grating_distance`).
 
 ## Processing targets
 
@@ -57,6 +57,7 @@ The first command only lists the work. The second stacks everything again and ca
 | Script | When to use it |
 | --- | --- |
 | `spectral_focus_sweep` | At the telescope, to focus for spectra. `--advice POSITION` says where to move the focuser and how to take the frames. `--check` checks a test frame. With a sweep of frames it measures the sharpest position |
+| `calibrate_grating_distance` † | After moving the grating, changing a spacer or the camera, to measure the grating's distance again from several bright stars. It changes the settings only with `--save` |
 | `derive_instrument_response` | After a change of equipment. It replaces the stored response file |
 
 ## Related pages

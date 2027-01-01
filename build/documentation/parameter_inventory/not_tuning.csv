@@ -488,7 +488,6 @@ astrometricslib/pipelines/spectroscopy/processing/titanium_oxide_band.py,TITANIU
 astrometricslib/pipelines/spectroscopy/processing/titanium_oxide_band.py,TITANIUM_OXIDE_BLUE_SIDE_WINDOW_ANGSTROM,Published window of the Lick index TiO2 (Trager et al. 1998)
 astrometricslib/pipelines/spectroscopy/processing/titanium_oxide_band.py,TITANIUM_OXIDE_RED_SIDE_WINDOW_ANGSTROM,Published window of the Lick index TiO2 (Trager et al. 1998)
 astrometricslib/pipelines/spectroscopy/spectrum_tuning_data.py,_LOAD_CHUNK_SIZE,Batch size for reading stored stars in a tuning run; affects only memory use
-astrometricslib/pipelines/spectroscopy/utilities/calibration_tuner.py,_FRACTIONAL_PROMINENCE_STEP,Search step size
 astrometricslib/pipelines/spectroscopy/utilities/registration_quality.py,_UNBOUNDED_SIGMA,Unbounded sigma sentinel
 astrometricslib/pipelines/stacking/calibration_catalog.py,query_calibration_frames.offset,Pagination start; 0 means from the first row
 astrometricslib/pipelines/stacking/calibration_catalog.py,query_calibration_sets.offset,Pagination start; 0 means from the first row

@@ -248,7 +248,7 @@ class SpectroscopyConfig(BaseModel):
     grating_distance_mm : `float`
         Current physical distance between grating and sensor. Normally
         fitted from a calibration frame by
-        ``SpectroscopyCalibrationTuner.tune_calibration()`` rather than
+        ``calibrate_grating_distance --save`` rather than
         hand-set.
     dispersion_orientation : {"horizontal", "vertical"}
         Orientation of the dispersion axis, by default
@@ -259,7 +259,7 @@ class SpectroscopyConfig(BaseModel):
     dispersion_start_px : `float` or `None`
         Manual zero-order offset override, by default `None`. Normally
         fitted from a calibration frame by
-        ``SpectroscopyCalibrationTuner.tune_calibration()`` rather than
+        ``calibrate_grating_distance --save`` rather than
         hand-set.
     dispersion_offset_x : `float`
         Fine-tuning horizontal offset of the dispersion box, by
@@ -272,7 +272,7 @@ class SpectroscopyConfig(BaseModel):
         default 0.0.
     extraction_start_wavelength_nm : `float`
         The wavelength, in nanometers, that
-        ``SpectroscopyCalibrationTuner.tune_calibration()`` treats as the
+        ``calibrate_grating_distance --save`` treats as the
         start of the spectrum when it works out where extraction begins,
         by default 380.0. Set it per camera in the config file with the key
         ``extraction_start_wavelength_nm``.
@@ -309,7 +309,7 @@ class SpectroscopyConfig(BaseModel):
         from the zero-order anchor extraction may reach, by default
         `None` (uncapped, using the physics-derived length). Calculated
         from a calibration frame by
-        ``SpectroscopyCalibrationTuner.tune_calibration()``, which
+        ``calibrate_grating_distance --save``, which
         checks whether the physics-derived extraction length would run
         past the usable sensor area -- for example because the setup
         vignettes, or the calibrated/usable region stops short of the
@@ -365,7 +365,7 @@ class SpectroscopyConfig(BaseModel):
         None,
         description=(
             "Hard cap on extraction length along the dispersion axis, in pixels "
-            "(calculated by SpectroscopyCalibrationTuner.tune_calibration())"
+            "(calculated by calibrate_grating_distance)"
         ),
     )
 

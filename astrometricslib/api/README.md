@@ -19,7 +19,6 @@ One object, `Astrometrics`, opens the library and holds the parts. They all shar
 | `jobs.py` | The history, logs and checks of the jobs, and how to delete one |
 | `equipment.py` | The equipment, as sets that were used together, with each camera's properties |
 | `catalogs.py` | Which offline catalogs are on the disk |
-| `script_calls.py` | The private grating calibration call |
 
 ## What to know
 

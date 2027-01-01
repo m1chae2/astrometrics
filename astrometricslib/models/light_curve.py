@@ -638,7 +638,8 @@ class Variability(AstropyRecord):
     q_value: float | None = None
     q_family: int | None = None
     # How much the sessions' median levels differ, brightest over faintest,
-    # in magnitudes, and how many times its expected error that is.
+    # in magnitudes, and how surely all of them differ, in sigma (a
+    # chi-square test of every session against their weighted mean).
     between_session_amplitude_mag: float | None = None
     between_session_significance: float | None = None
     periodogram: Periodogram | None = None

@@ -8,9 +8,13 @@ fainter in the second session (a flux ratio of 0.759), merge them, and check
 that the merge keeps the ratio and the search flags only the fainter star.
 """
 
+import math
+from types import SimpleNamespace
+
 import astropy.units as u
 import numpy as np
 import pytest
+from scipy.stats import norm
 
 from astrometricslib.pipelines.photometry.batch import (
     _match_and_merge_across_sessions,
@@ -384,3 +388,72 @@ def test_only_refused_stars_are_named_as_not_re_centered() -> None:
     state = np.array([1, -1, 0, -1, 1], dtype=np.int8)
 
     assert _not_recentered_ids(["a", "b", "c", "d", "e"], state) == {"b", "d"}
+
+
+def _made_up_stars(medians: np.ndarray, scatters: np.ndarray, points: int = 30) -> list[SimpleNamespace]:
+    """Make stars whose sessions have the given medians and scatters.
+
+    Returns
+    -------
+    stars : `list` [`types.SimpleNamespace`]
+        One per row of `medians`, with the fields the search reads.
+    """
+    stars = []
+    for row, levels in enumerate(medians):
+        sessions = [
+            SimpleNamespace(
+                tie_status="tied",
+                tie_err=None,
+                point_count=points,
+                median_normalized_flux=float(level),
+                normalized_flux_scatter=float(scatter),
+            )
+            for level, scatter in zip(levels, scatters, strict=True)
+        ]
+        stars.append(SimpleNamespace(star_id=f"star-{row}", sessions=sessions))
+    return stars
+
+
+def _expected_errors(scatters: np.ndarray, points: int = 30) -> np.ndarray:
+    """Give the error of a session median at level 1.
+
+    Returns
+    -------
+    errors : `numpy.ndarray`
+        The median's error with the night's 0.5% added.
+    """
+    return np.hypot(math.sqrt(math.pi / 2) * scatters / math.sqrt(points), 0.005)
+
+
+@pytest.mark.parametrize("sessions", [2, 5, 10, 20])
+@pytest.mark.parametrize("unequal", [False, True], ids=["equal errors", "errors 1 to 3 times"])
+def test_constant_stars_are_flagged_at_one_rate_for_any_number_of_sessions(
+    sessions: int, unequal: bool
+) -> None:
+    """Noise alone passes the 3 sigma rule 0.27% of the time, always."""
+    stars = 20_000
+    scatters = 0.02 * (np.linspace(1.0, 3.0, sessions) if unequal else np.ones(sessions))
+    rng = np.random.default_rng(100 * sessions + unequal)
+    medians = 1.0 + rng.standard_normal((stars, sessions)) * _expected_errors(scatters)
+
+    flagged = identify_long_term_variable_candidates(
+        _made_up_stars(medians, scatters), minimum_amplitude_mag=0.0
+    )
+
+    expected = 2.0 * norm.sf(3.0) * stars
+    # Four times the counting error of the expected number.
+    assert abs(len(flagged) - expected) < 4.0 * math.sqrt(expected)
+
+
+@pytest.mark.parametrize("sessions", [2, 5, 10, 20])
+def test_a_slow_change_of_five_hundredths_of_a_magnitude_is_found(sessions: int) -> None:
+    """A star fading steadily over the sessions is still flagged."""
+    scatters = np.full(sessions, 0.01)
+    fading = 10.0 ** (-0.4 * np.linspace(0.0, 0.05, sessions))
+    rng = np.random.default_rng(sessions)
+    medians = fading + rng.standard_normal((200, sessions)) * _expected_errors(scatters)
+
+    flagged = identify_long_term_variable_candidates(_made_up_stars(medians, scatters))
+
+    # With errors of half a percent the fade is far above the noise.
+    assert len(flagged) > 0.95 * len(medians)

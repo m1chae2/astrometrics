@@ -544,7 +544,7 @@ class StarRunState:
     between_session_amplitude_mag : `float` or `None`
         The change between sessions, in magnitudes.
     between_session_significance : `float` or `None`
-        That change over its expected error.
+        How surely the sessions' levels differ, in sigma.
     periodogram : `Periodogram` or `None`
         The cycle search of the star.
     transit_candidate : `TransitCandidate` or `None`

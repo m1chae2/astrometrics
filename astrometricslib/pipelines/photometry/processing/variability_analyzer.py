@@ -47,7 +47,8 @@ import numpy as np
 from astropy.stats import mad_std, sigma_clip
 from astropy.time import Time
 from scipy.spatial import cKDTree
-from scipy.stats import median_abs_deviation, theilslopes
+from scipy.special import ndtri_exp
+from scipy.stats import chi2, median_abs_deviation, theilslopes
 
 from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
 from astrometricslib._internal.drivers.fits_access import (
@@ -733,15 +734,14 @@ MINIMUM_POINTS_PER_SESSION_FOR_LONG_TERM_SEARCH = TunedParameter(
     register_entry="PHO-D18",
 )
 
-# How many times its expected error the difference between the brightest and
-# faintest session medians must be before the star is flagged.
+# How sure the session medians must be to differ before the star is flagged,
+# in sigma of a two-sided normal (see `_sessions_differ_sigma`).
 DEFAULT_LONG_TERM_SIGNIFICANCE_THRESHOLD = TunedParameter(
     name="photometry.default_long_term_significance_threshold",
     default=3.0,
     unit="sigma",
     description=(
-        "How many times its expected error the difference between the brightest and faintest "
-        "session medians must be to flag the star."
+        "How many sigma the session medians must differ by, all sessions taken together, to flag the star."
     ),
     role=ParameterRole.EXCLUSION_CRITERIA,
     source=ParameterSource.HARDCODED,
@@ -803,16 +803,58 @@ _MEDIAN_STANDARD_ERROR_FACTOR = 1.2533
 _MAXIMUM_REPORTED_SIGNIFICANCE = 1.0e6
 
 
+def _sessions_differ_sigma(medians: np.ndarray, errors: np.ndarray) -> float:
+    """Say how surely the session medians differ, in sigma.
+
+    This is the chi-square test of all sessions against their mean, each
+    weighted by its error: ``Q = sum((m_i - m)**2 / e_i**2)`` with
+    ``m = sum(m_i / e_i**2) / sum(1 / e_i**2)`` follows a chi-square
+    distribution with ``k - 1`` degrees of freedom for a constant star with
+    normal errors, however unequal they are. Its upper tail is written as
+    the sigma of a two-sided normal with the same tail, so a threshold of 3
+    passes a constant star 0.27% of the time for any number of sessions.
+    With two sessions it is the difference over its combined error.
+
+    Comparing only the brightest and faintest sessions with that threshold
+    would pick the two after looking, and would pass a constant star 8% of
+    the time with 10 sessions.
+
+    Parameters
+    ----------
+    medians : `numpy.ndarray`
+        Each session's median normalized flux.
+    errors : `numpy.ndarray`
+        The expected error of each median.
+
+    Returns
+    -------
+    sigma : `float`
+        At most `_MAXIMUM_REPORTED_SIGNIFICANCE`.
+    """
+    if not np.all(errors > 0):
+        return _MAXIMUM_REPORTED_SIGNIFICANCE if np.ptp(medians) > 0 else 0.0
+    weights = errors**-2
+    mean = np.sum(weights * medians) / np.sum(weights)
+    chi_square = float(np.sum(weights * (medians - mean) ** 2))
+    log_tail = chi2.logsf(chi_square, medians.size - 1)
+    sigma = float(-ndtri_exp(log_tail - math.log(2.0)))
+    if not math.isfinite(sigma):
+        # The tail is below the smallest number; far out the sigma is the
+        # square root of chi-square.
+        sigma = math.sqrt(chi_square)
+    return min(max(sigma, 0.0), _MAXIMUM_REPORTED_SIGNIFICANCE)
+
+
 def _between_session_change(state: StarRunState) -> tuple[float, float] | None:
     """Measure how much a star's level changed from one session to another.
 
     Uses the per-session summaries recorded when the sessions were merged.
     Sessions that were not tied to the field (`tie_status` "untied") are
-    left out, because their level is on a different scale. Takes the session
-    with the highest median normalized flux and the one with the lowest.
-    Their difference, divided by the combined expected error of the two
-    medians, is the significance. The expected error of one session's median
-    is 1.2533 x scatter / sqrt(points), where scatter is the robust
+    left out, because their level is on a different scale. The amplitude is
+    the highest session median normalized flux over the lowest, in
+    magnitudes. The significance says how surely all the medians differ (see
+    `_sessions_differ_sigma`), with the expected error of one session's
+    median as 1.2533 x scatter / sqrt(points), where scatter is the robust
     within-session standard deviation of the normalized flux, added in
     quadrature to the uncertainty of the session's tie factor and to
     `BETWEEN_SESSION_SYSTEMATIC_FRACTION` of the level (the error a night
@@ -827,9 +869,8 @@ def _between_session_change(state: StarRunState) -> tuple[float, float] | None:
     -------
     change : `tuple` [`float`, `float`] or `None`
         The amplitude in magnitudes (2.5 log10 of the highest median over
-        the lowest) and the significance (difference over combined error,
-        unitless). `None` when fewer than two sessions have enough usable
-        points.
+        the lowest) and the significance in sigma. `None` when fewer than two
+        sessions have enough usable points.
     """
     minimum_points_per_session_for_long_term_search = resolve(
         MINIMUM_POINTS_PER_SESSION_FOR_LONG_TERM_SEARCH
@@ -850,10 +891,6 @@ def _between_session_change(state: StarRunState) -> tuple[float, float] | None:
     if len(usable) < minimum_sessions_for_long_term_search:
         return None
 
-    brightest = max(usable, key=lambda summary: summary.median_normalized_flux)
-    faintest = min(usable, key=lambda summary: summary.median_normalized_flux)
-    amplitude_mag = 2.5 * math.log10(brightest.median_normalized_flux / faintest.median_normalized_flux)
-
     def _median_error(summary: Any) -> float:
         """Estimate the error of one session's median normalized flux.
 
@@ -873,13 +910,10 @@ def _between_session_change(state: StarRunState) -> tuple[float, float] | None:
         systematic_error = systematic_fraction * summary.median_normalized_flux
         return math.sqrt(median_error**2 + tie_error**2 + systematic_error**2)
 
-    combined_error = math.hypot(_median_error(brightest), _median_error(faintest))
-    difference = brightest.median_normalized_flux - faintest.median_normalized_flux
-    if combined_error > 0:
-        significance = min(difference / combined_error, _MAXIMUM_REPORTED_SIGNIFICANCE)
-    else:
-        significance = _MAXIMUM_REPORTED_SIGNIFICANCE if difference > 0 else 0.0
-    return amplitude_mag, significance
+    medians = np.array([summary.median_normalized_flux for summary in usable], dtype=float)
+    errors = np.array([_median_error(summary) for summary in usable], dtype=float)
+    amplitude_mag = 2.5 * math.log10(medians.max() / medians.min())
+    return amplitude_mag, _sessions_differ_sigma(medians, errors)
 
 
 def long_term_amplitude_floor_mag(tie_spreads: Sequence[float | None]) -> float:
@@ -931,18 +965,19 @@ def identify_long_term_variable_candidates(
        untied is skipped.
     2. Finds the highest and the lowest of those medians and converts the
        ratio to an amplitude in magnitudes: ``2.5 log10(highest / lowest)``.
-    3. Divides the difference of the two medians by their combined
-       expected error. The error of one median is
+    3. Tests all the medians together for a difference (see
+       `_sessions_differ_sigma`). The error of one median is
        ``1.2533 x scatter / sqrt(points)``, where ``scatter`` is the
        session's within-session scatter (1.4826 x the median absolute
-       deviation of its normalized flux). The result is the significance,
-       in units of that error.
+       deviation of its normalized flux), with the tie's and the night's own
+       errors added. The result is the significance, in sigma.
     4. Flags the star when the significance exceeds `significance_threshold`
-       and the amplitude is at least 0.02 mag.
+       and the amplitude is at least `minimum_amplitude_mag`.
 
-    A star needs at least two sessions with at least three usable points
-    each. Other stars are never flagged, and their between-session fields
-    are cleared.
+    A star needs at least two sessions with at least
+    `MINIMUM_POINTS_PER_SESSION_FOR_LONG_TERM_SEARCH` usable points each.
+    Other stars are never flagged, and their between-session fields are
+    cleared.
 
     The star's `coefficient_of_variation` is not changed. It stays the
     within-session scatter measured per session, so this search compares
@@ -961,8 +996,7 @@ def identify_long_term_variable_candidates(
     states : `~collections.abc.Sequence` [`StarRunState`]
         The stars to check, with light curves merged across sessions.
     significance_threshold : `float`, optional
-        How many times its expected error the difference between the
-        brightest and faintest session medians must be. Unitless.
+        How many sigma the session medians must differ by.
     minimum_amplitude_mag : `float`, optional
         The smallest amplitude to flag, in magnitudes. By default the fixed
         `MINIMUM_LONG_TERM_AMPLITUDE_MAG`; a run passes

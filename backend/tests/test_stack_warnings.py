@@ -34,6 +34,11 @@ def _name(*checks: tuple[str, float | None, str]) -> list[str]:
         ("gate_bias_level", "", "Bias looks wrong"),
         ("gate_calibration_frame_count", "", "Too few calibration frames"),
         ("gate_brightest_star_clipping", "", "Many stars too bright"),
+        (
+            "gate_brightest_star_clipping",
+            "The brightest spectrum is too bright for the camera at every exposure length in the stack.",
+            "Spectrum too bright",
+        ),
         ("gate_stretched_stars", "", "Stars stretched"),
         ("gate_stack_sharpness", "", "Stars wide"),
         ("gate_frame_set_aside", "", "Many pictures of one night left out"),

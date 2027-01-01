@@ -47,7 +47,7 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
    - Star alignment: [Siril registration](https://siril.readthedocs.io/en/stable/preprocessing/registration.html).
    - Combining with pixel rejection: [Siril stacking](https://siril.readthedocs.io/en/stable/preprocessing/stacking.html).
    :::
-6. **Merge the groups.** The group stacks are matched to the largest group, scaled to the same brightness and combined with a weight based on their noise. Their sky backgrounds are matched as well, so that no step shows where one group ends. The sky of the largest group is kept, unless the sky of another group is clearly more even. Only the difference between groups is removed, so a galaxy or nebula that every group shows stays. Edges that fewer frames cover are trimmed.
+6. **Merge the groups.** The group stacks are matched to the largest group, scaled to the same brightness and combined with a weight based on their noise. Their sky backgrounds are matched as well, so that no step shows where one group ends. The sky of the largest group is kept, unless the sky of another group is clearly more even. Only the difference between groups is removed, so a galaxy or nebula that every group shows stays. Edges that fewer frames cover are trimmed. In a spectral stack, the overexposed parts of a spectrum are left out of a group, and the shorter exposures fill them in.
 
    :::{admonition} Tools used
    :class: tip
@@ -94,7 +94,7 @@ Open the Image Processing view, pick a target and click Stack Frames. Check Fram
 
 ## Quality checks
 
-The pipeline checks that enough frames were kept, that each master has enough calibration frames, that the calibration frames fit the light frames, that the brightest star is not too bright for the exposure, that the stars in the frames are not stretched, and that the stars are as sharp as the input frames predict. The checks of darks, temperature and clipping speak of the frames that are in the stack, not of the ones left out. A failed check is kept with the stack and in the job log, and the stack is still built. The stack summary in the app names only what is wrong with the result, such as flats that do not match or stretched stars.
+The pipeline checks that enough frames were kept, that each master has enough calibration frames, that the calibration frames fit the light frames, that the brightest star, or in a spectral stack the brightest spectrum, is not too bright for the exposure, that the stars in the frames are not stretched, and that the stars are as sharp as the input frames predict. The checks of darks, temperature and clipping speak of the frames that are in the stack, not of the ones left out. A failed check is kept with the stack and in the job log, and the stack is still built. The stack summary in the app names only what is wrong with the result, such as flats that do not match or stretched stars.
 
 ## Summary
 

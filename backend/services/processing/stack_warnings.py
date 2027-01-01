@@ -42,6 +42,7 @@ with none between 4.6% and 8.6%."""
 _RAW_CLIPPED = "stacking.gate_raw_frame_clipping"
 _DARK_CLIPPED = "stacking.gate_dark_zero_pixel_fraction"
 _BIAS_CLIPPED = "stacking.gate_bias_zero_pixel_fraction"
+_TOO_BRIGHT = "stacking.gate_brightest_star_clipping"
 
 #: The name of each check that needs no number, by metric name.
 _NAMES: dict[str, str] = {
@@ -51,7 +52,7 @@ _NAMES: dict[str, str] = {
     "stacking.gate_bias_level": "Bias looks wrong",
     "stacking.gate_bias_noise": "Bias looks wrong",
     "stacking.gate_calibration_frame_count": "Too few calibration frames",
-    "stacking.gate_brightest_star_clipping": "Many stars too bright",
+    _TOO_BRIGHT: "Many stars too bright",
     "stacking.gate_stretched_stars": "Stars stretched",
     "stacking.gate_stack_sharpness": "Stars wide",
     "stacking.gate_frame_set_aside": "Many pictures of one night left out",
@@ -100,6 +101,8 @@ def _names_of(metric: str, value: float | None, reason: str, failed: _Failed) ->
         if "bright" in reason:
             return ["Flats too bright"]
         return ["Flats too dim"] if "faint" in reason else []
+    if metric == _TOO_BRIGHT and "spectrum" in reason:
+        return ["Spectrum too bright"]
     if metric == "stacking.notice_stack_cropped":
         limit = float(resolve_parameter(CROP_WARNING_AREA_FRACTION).value)
         return ["Edges cut off"] if value is not None and value >= limit else []

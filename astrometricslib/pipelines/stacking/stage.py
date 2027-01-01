@@ -1689,6 +1689,21 @@ def _check_stack_filter(target_id: str, configuration_id: str | None, filter_nam
         )
 
 
+def _clipped_spectrum_share(frames: list[Any], exposure_s: float) -> float | None:
+    """Count in which share of an exposure's frames the spectrum is too bright.
+
+    Returns
+    -------
+    share : `float` or `None`
+        See `clipped_spectrum_share`.
+    """
+    from astrometricslib.pipelines.stacking.post_processing.exposure_group_report import (
+        clipped_spectrum_share,
+    )
+
+    return clipped_spectrum_share([frame for frame in frames if frame.capture.exposure_s == exposure_s])
+
+
 def _saturated_star_share(frames: list[Any], exposure_s: float) -> float | None:
     """Count which share of the stars is clipped in one frame.
 
@@ -2010,7 +2025,8 @@ def _build_stack_quality_summary(
         raw_frame_clipping_gate(diagnostics),
         brightest_star_clipping_gate(
             summary.stacking_metrics.exposure_groups,
-            partial(_saturated_star_share, [] if is_spectral else combined_frames),
+            partial(_clipped_spectrum_share if is_spectral else _saturated_star_share, combined_frames),
+            is_spectral=is_spectral,
         ),
         stretched_stars_gate(combined_frames, is_spectral=is_spectral),
     ]:

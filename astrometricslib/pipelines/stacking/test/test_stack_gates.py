@@ -553,6 +553,25 @@ def test_two_groups_of_one_length_do_not_hide_each_others_bright_stars() -> None
         assert (gate.status, gate.measured_value) == (GateStatus.FAILED, 0.38)
 
 
+def test_a_star_too_bright_for_an_estimate_of_its_peak_is_still_judged() -> None:
+    """Its frames are known to clip, although they give no peak."""
+    gate = brightest_star_clipping_gate([_peak_group(60.0, None, saturated=True)], lambda _: 0.38)
+    assert (gate.status, gate.measured_value) == (GateStatus.FAILED, 0.38)
+
+
+def test_a_clipped_spectrum_fails_when_no_shorter_exposure_has_it_whole() -> None:
+    """Where a long exposure is clipped, a shorter one fills in."""
+    groups = [_peak_group(0.5, 3.0), _peak_group(5.0, 30.0)]
+
+    only_long = brightest_star_clipping_gate(groups, {0.5: 0.0, 5.0: 1.0}.get, is_spectral=True)
+    assert (only_long.status, only_long.measured_value) == (GateStatus.PASSED, 0.0)
+    both = brightest_star_clipping_gate(groups, {0.5: 0.67, 5.0: 1.0}.get, is_spectral=True)
+    assert (both.status, both.measured_value) == (GateStatus.FAILED, 0.67)
+    assert "spectrum is too bright" in both.detail and "shorter than 0.5 s" in both.detail
+    unseen = brightest_star_clipping_gate(groups, lambda _: None, is_spectral=True)
+    assert unseen.status is GateStatus.NOT_CHECKED
+
+
 def test_the_brightest_star_is_not_checked_without_a_peak_or_a_count() -> None:
     """A group that was left out does not count."""
     groups = [_peak_group(60.0, None), _peak_group(300.0, 5.0, left_out_reason="was left out")]

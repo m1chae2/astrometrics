@@ -84,7 +84,8 @@ __all__ = [
 # Raised to 6 when flat frames clipped in a colour channel began to be left
 # out of the master flat (same flat frames, different master).
 # Raised to 7 when the sky of the exposure groups began to be matched with a
-# smooth map as well as a plane, onto the most even group's sky (2026-12-30).
+# smooth map as well as a plane, onto the most even group's sky (2026-12-30),
+# and when overexposed spectra began to be kept out of a stack (2027-01-01).
 STACKING_ALGORITHM_VERSION = 7
 
 # What follows a stack's own name (without .fits) in the name of its record.

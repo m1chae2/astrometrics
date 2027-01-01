@@ -51,7 +51,7 @@ if TYPE_CHECKING:
     from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import SpectralPlacement
     from astrometricslib.utilities.spectroscopy_models import SpectroscopyConfig
 
-__all__ = ["check_spectral_frame"]
+__all__ = ["check_spectral_frame", "spectrum_peak_fraction"]
 
 _KEPT_FRAMES = 64
 
@@ -186,6 +186,33 @@ def _session_frames(target: Target, frame: FrameRecord) -> list[FrameRecord]:
             break
         session.append(other)
     return session[::-1]
+
+
+def spectrum_peak_fraction(frame: FrameRecord, drivers: Drivers | None = None) -> float | None:
+    """Measure how close a frame's brightest spectrum comes to the limit.
+
+    Parameters
+    ----------
+    frame : `FrameRecord`
+        A spectral frame.
+    drivers : `Drivers`, optional
+        The outside services the caller chose.
+
+    Returns
+    -------
+    fraction : `float` or `None`
+        The brightest part of the spectrum over the camera's clip ceiling.
+        `None` when the file is missing, or the spectrum was not found or runs
+        off the frame.
+    """
+    try:
+        changed_ns = os.stat(frame.path).st_mtime_ns
+    except FileNotFoundError:
+        return None
+    reading = _read(frame.path, changed_ns, configured_camera_name(frame.capture.camera), drivers)
+    if reading is None or reading.peak_adu is None:
+        return None
+    return reading.peak_adu / build_applied_camera_profile(frame.capture.camera).clip_ceiling_adu
 
 
 def check_spectral_frame(target: Target, path: str, drivers: Drivers | None = None) -> SpectralFrameCheck:

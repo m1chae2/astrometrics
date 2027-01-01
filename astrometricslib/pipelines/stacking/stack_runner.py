@@ -719,6 +719,9 @@ class GroupResult:
     put_back_note : `str` or `None`
         What a check found on a group that was kept because it holds a frame a
         person put back, or `None`.
+    overexposed : `bool`
+        Whether the brightest spectrum is too bright for the camera in the
+        group's frames (`False` for an imaging stack).
     label : `str`
         The group's label from `name_exposure_groups` (empty when it was not
         named). Read `name`.
@@ -745,6 +748,7 @@ class GroupResult:
     stack_flux_ratio: float | None = None
     stack_flux_warning: str | None = None
     put_back_note: str | None = None
+    overexposed: bool = False
     label: str = ""
 
     @property
@@ -917,7 +921,7 @@ def _stack_exposure_groups(
     )
     if not results:
         return None, {}
-    measurements = _measure_group_stacks(engine, results, target_id, is_spectral)
+    measurements = _measure_group_stacks(engine, results, target_id, is_spectral, drivers)
     still_used = used_groups(results)
     if still_used:
         # A group the flux check left out is neither lined up nor allowed to
@@ -1108,14 +1112,18 @@ def _stack_each_group(
 
 
 def _measure_group_stacks(
-    engine: StackingDriver, results: list[GroupResult], target_id: str, is_spectral: bool
+    engine: StackingDriver,
+    results: list[GroupResult],
+    target_id: str,
+    is_spectral: bool,
+    drivers: Drivers | None = None,
 ) -> _GroupStackMeasurements:
     """Read the group stacks and measure the raw frames behind them.
 
     Reads each group's registration facts and pixels and measures each
-    group's frame noise and zero clipping. Fills in ``artifacts``,
-    ``image``, ``frame_noise`` and ``frame_zero_fraction`` of every
-    `GroupResult`.
+    group's frame noise, zero clipping and overexposure. Fills in
+    ``artifacts``, ``image``, ``frame_noise``, ``frame_zero_fraction`` and
+    ``overexposed`` of every `GroupResult`.
 
     Parameters
     ----------
@@ -1206,6 +1214,8 @@ def _measure_group_stacks(
             "other group can replace them. Longer exposures or a higher camera offset avoid this.",
             target_id,
         )
+    if is_spectral:
+        _find_overexposed_groups(results, target_id, drivers)
     _screen_stack_flux(results, target_id)
     return _GroupStackMeasurements(
         clip_ceiling_adu=clip_ceiling_adu,
@@ -1213,6 +1223,42 @@ def _measure_group_stacks(
         measured_zero_fractions=measured_zero_fractions,
         frame_noises_read=frame_noises_read,
     )
+
+
+def _find_overexposed_groups(results: list[GroupResult], target_id: str, drivers: Drivers | None) -> None:
+    """Find the groups in which the brightest spectrum is too bright.
+
+    Sets ``overexposed``. It is `True` as well when something is clipped and
+    the spectrum was not found: a heavily clipped one is often not recognized.
+
+    Parameters
+    ----------
+    results : `list` [`GroupResult`]
+        The stacked groups of spectral frames; updated in place.
+    target_id : `str`
+        The target's name, for the log.
+    drivers : `Drivers` or `None`
+        The outside services the caller chose.
+    """
+    from astrometricslib.pipelines.shared.quality.saturation import SATURATED_FRAME_FRACTION
+    from astrometricslib.pipelines.stacking.post_processing.exposure_group_report import (
+        clipped_spectrum_share,
+        measure_group_saturation,
+    )
+    from astrometricslib.pipelines.stacking.post_processing.exposure_saturation import group_is_saturated
+
+    for result in results:
+        try:
+            if not group_is_saturated(measure_group_saturation(result.group.frames)):
+                continue
+            share = clipped_spectrum_share(result.group.frames, drivers)
+        except (*FITS_READ_ERRORS, *DATA_ERRORS) as measurement_error:
+            # A measurement must not cost the stack.
+            logger.warning("Could not measure saturation for '%s': %s", target_id, measurement_error)
+            continue
+        result.overexposed = share is None or share >= resolve(SATURATED_FRAME_FRACTION).value
+        if result.overexposed:
+            logger.info("The %s exposure group of '%s' is overexposed.", result.name, target_id)
 
 
 def _screen_stack_flux(results: list[GroupResult], target_id: str) -> None:
@@ -1824,6 +1870,7 @@ def _align_and_screen_groups(
             clip_ceiling_adu=measurements.clip_ceiling_adu,
             use_star_fluxes=not is_spectral,
             reference_index=_reference_position(used),
+            clipped_scales=[result.stack_flux_ratio if result.overexposed else None for result in used],
         )
         # Groups of different ISO have raw skies that differ by the ISO ratio
         # alone, so the sky is compared per unit ISO.
@@ -1907,6 +1954,7 @@ def _write_combined_stack(
         use_star_fluxes=not is_spectral,
         reference_index=_reference_position(used),
         always_combined=[result.holds_put_back_frames for result in used],
+        clipped_scales=[result.stack_flux_ratio if result.overexposed else None for result in used],
     )
     combined = combination.image
     if any(result.put_back_note for result in used):

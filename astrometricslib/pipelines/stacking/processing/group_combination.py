@@ -125,6 +125,7 @@ def _prepare_group_inputs(
     frame_zero_fractions: list[float] | None,
     covered_masks: list[np.ndarray] | None,
     clip_ceiling_adu: float | None = None,
+    clipped_scales: list[float | None] | None = None,
 ) -> tuple[list[np.ndarray], list[float], list[np.ndarray], list[np.ndarray], list[np.ndarray]]:
     """Check the group inputs and work out what the combination needs.
 
@@ -188,10 +189,16 @@ def _prepare_group_inputs(
 
     # Each group is saturated above its own ceiling, which is not the same
     # for every group (see SATURATION_CEILING_SAMPLE_PIXELS).
-    usable_masks = [
-        np.asarray(raw) < estimate_saturation_mask_level(raw, saturation_level, clip_ceiling_adu)
-        for raw in images
-    ]
+    star_level = star_clip_level(clip_ceiling_adu)
+    levels = [estimate_saturation_mask_level(raw, saturation_level, clip_ceiling_adu) for raw in images]
+    # In an overexposed group the level above is not enough. A few brighter
+    # pixels can hide the pile of clipped ones: the 3 s group of Vega, scaled
+    # by 0.916, was used up to 0.95. And below the pile lie pixels that only
+    # some of the frames clip, whose average reads too low.
+    for index, scale in enumerate(clipped_scales or []):
+        if scale is not None:
+            levels[index] = min(levels[index], star_level * scale)
+    usable_masks = [np.asarray(raw) < level for raw, level in zip(images, levels, strict=True)]
     if covered_masks is not None:
         if len(covered_masks) != len(images):
             raise InvalidArgumentError("Each group needs one covered mask.")
@@ -204,7 +211,6 @@ def _prepare_group_inputs(
             if zero_fraction > clipped_frame_zero_fraction:
                 floor = clipping_floor_sigmas * frame_noises[index] / full_scale_counts
                 trusted_masks[index] = usable_masks[index] & (np.asarray(raw) >= floor)
-    star_level = star_clip_level(clip_ceiling_adu)
     star_masks = [
         usable & (np.asarray(raw) < star_level) for usable, raw in zip(usable_masks, images, strict=True)
     ]
@@ -265,6 +271,7 @@ def measure_exposure_group_gains(
     clip_ceiling_adu: float | None = None,
     use_star_fluxes: bool = True,
     reference_index: int | None = None,
+    clipped_scales: list[float | None] | None = None,
 ) -> tuple[int, list[GroupGainMeasurement]]:
     """Measure the gain of every group exactly as the combination will.
 
@@ -310,6 +317,10 @@ def measure_exposure_group_gains(
     reference_index : `int`, optional
         The group to compare the others with. The one with the most weight
         when left out.
+    clipped_scales : `list` [`float` or `None`], optional
+        For each overexposed group, what the stacker multiplied its frames by,
+        `None` for the others. Such a group is used only below half the
+        camera's ceiling times this (`star_clip_level`).
 
     Returns
     -------
@@ -333,6 +344,7 @@ def measure_exposure_group_gains(
         frame_zero_fractions,
         covered_masks,
         clip_ceiling_adu,
+        clipped_scales,
     )
     if reference_index is None:
         reference_index = int(np.argmax(weights))
@@ -420,6 +432,7 @@ def combine_exposure_group_images(
     use_star_fluxes: bool = True,
     reference_index: int | None = None,
     always_combined: list[bool] | None = None,
+    clipped_scales: list[float | None] | None = None,
 ) -> ExposureGroupCombination:
     """Combine one stacked image per exposure group into a single image.
 
@@ -493,6 +506,8 @@ def combine_exposure_group_images(
         is multiplied by the square of the gain. That is the weight of its
         noise on the reference's scale, so a group that was scaled up a great
         deal, noise and all, counts for little.
+    clipped_scales : `list` [`float` or `None`], optional
+        As for `measure_exposure_group_gains`.
 
     Returns
     -------
@@ -515,6 +530,7 @@ def combine_exposure_group_images(
         frame_zero_fractions,
         covered_masks,
         clip_ceiling_adu,
+        clipped_scales,
     )
     # Put every group on the brightness scale of the group with the most
     # weight. The weights are left as they are: Siril's rescaling multiplies a

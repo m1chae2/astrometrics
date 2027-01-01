@@ -233,6 +233,9 @@ intersphinx_mapping = {
 
 # MyST-NB Execution Configuration
 nb_execution_mode = "off"  # Set to auto for live dynamic generation
+# Results that a notebook writes as Markdown are read like the pages, so that
+# their tables and formulas show.
+nb_render_markdown_format = "myst"
 
 # Tutorial notebooks intentionally carry no `kernelspec` metadata. myst-nb then
 # cannot pick a Pygments lexer for their code cells and emits a "No source code

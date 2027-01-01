@@ -55,7 +55,7 @@ This notebook shows how the sample images of M 13 pass through stacking, plate s
 :link: /notebooks/astrometrics/user_guide/07_pipeline_validation
 :link-type: doc
 
-This notebook asks whether the spectroscopy pipeline gives back the spectrum that went in: it makes pictures from physical equations, runs the pipeline on them and compares the results.
+**Question:** Does the spectroscopy pipeline give back the spectrum that went in?
 :::
 
 ::::
@@ -88,7 +88,6 @@ This notebook shows how to read the state of the mount and how to copy frames fr
 ## Summary
 
 - The Astrometrics library notebooks take the M 13 sample data through stacking, plate solving, photometry and spectroscopy.
-- The pipeline validation notebook judges the spectroscopy pipeline on made-up pictures whose content is known.
 - The Wayfinding library notebooks cover night planning and telescope control.
 - Each notebook runs in VS Code or JupyterLab.
 

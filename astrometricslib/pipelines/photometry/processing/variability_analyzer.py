@@ -431,7 +431,7 @@ def _compute_star_coefficients_of_variation(states: Sequence[StarRunState]) -> l
 # `output_quality` and the `detectable_amplitude` gate's fallback. It was
 # chosen to flag "roughly the top 3%" of stars, and
 # set slightly low on purpose so a new supernova is not missed. Measured on
-# the library on 2026-10-09 (`scripts/measure_variability_cutoff.py`): it
+# the library on 2026-10-09: it
 # flags 5.2% of stars, 3.8% of the stars the catalogs list as variable and
 # 5.2% of the stars they do not list, and the scatter separates the two no
 # better than chance (AUC 0.46 between stars of similar brightness). The
@@ -594,12 +594,6 @@ def _adaptive_cv_cutoff(cv_list: list[float], mad_multiplier: float) -> Adaptive
     # flagging in exceptionally clean data
     cutoff = max(0.02, median_cv + mad_multiplier * max(1e-4, mad_cv))
     return AdaptiveCVCutoff(cutoff=cutoff, median_cv=median_cv, mad_cv=mad_cv)
-
-
-# The public name of `_adaptive_cv_cutoff`, for code outside this module that
-# needs the same cutoff the pipeline uses (for example the script that checks
-# it against the catalogs).
-adaptive_cv_cutoff = _adaptive_cv_cutoff
 
 
 def flag_variable_stars(

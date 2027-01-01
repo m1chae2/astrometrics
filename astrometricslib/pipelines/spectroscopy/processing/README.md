@@ -31,7 +31,6 @@ Dust makes a star look cooler. At this resolution a dusty star and a slightly co
 | `synthetic_colour.py` | Measures the color |
 | `second_order_risk.py` | How much light the other orders of the grating can add |
 | `star_reddening.py`, `interstellar_extinction.py` | Look up the dust in front of a star and model its effect, for the later comparison |
-| `skiff_comparison_type.py` | Gives calibration scripts a catalog type to compare with |
 | `feature_detection_tuning.py`, `detector_tuning_statistics.py` | Work out tuned values from stored spectra |
 | `assess_processing_quality.py` | Records the quality of this stage |
 

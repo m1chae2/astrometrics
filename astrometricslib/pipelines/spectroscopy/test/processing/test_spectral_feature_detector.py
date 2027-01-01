@@ -7,7 +7,7 @@ as having features, noise alone is not called a detection, and features
 the spectrum does not reach say so instead of being silently dropped.
 The statistical calibration (false-positive rate and recovery of
 injected dips over many random spectra) is checked in
-validate_spectral_and_period_analysis.py; these tests only pin the behavior.
+a separate study of synthetic spectra; these tests only pin the behavior.
 """
 
 import json

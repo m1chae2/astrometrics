@@ -540,9 +540,7 @@ worker_niceness = "10"
 # Max concurrent heavy jobs, system-wide. A target batch runs one target at a
 # time whatever this says. Shared by Siril stacking and
 # photometry/spectroscopy analysis -- both draw on this one pool rather
-# than being tuned separately. See
-# astrometricslib/scripts/benchmark_siril_concurrency.py to measure the
-# best value for this machine.
+# than being tuned separately.
 max_concurrent_jobs = "2"
 
 ["Frontend"]

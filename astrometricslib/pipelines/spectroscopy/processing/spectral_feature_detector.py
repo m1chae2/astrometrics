@@ -604,8 +604,8 @@ _MINIMUM_CORE_POINTS = TunedParameter(
 )
 
 # A dip shallower than this fraction of the continuum is never reported,
-# however statistically clean. A 1% dip is below what the standard-star
-# checks in validate_spectral_and_period_analysis.py can tell from small
+# however statistically clean. A 1% dip is below what checks against
+# standard stars can tell from small
 # calibration and response errors.
 MINIMUM_REPORTED_DEPTH = TunedParameter(
     name="spectroscopy.minimum_reported_depth",
@@ -621,8 +621,8 @@ MINIMUM_REPORTED_DEPTH = TunedParameter(
 # p-value cutoffs for the verdicts. 0.01 means noise like this spectrum's
 # gives a dip this significant about 1 time in 100. Eight features are
 # tested per spectrum, so a pure-noise spectrum still gives roughly a 1 in
-# 12 chance of one false "detected". The synthetic pure-noise check in
-# validate_spectral_and_period_analysis.py measures the real rate.
+# 12 chance of one false "detected". A check on synthetic pure noise
+# measured the real rate.
 DETECTED_P_VALUE = TunedParameter(
     name="spectroscopy.detected_p_value",
     default=0.01,
@@ -672,7 +672,7 @@ POSSIBLE_P_VALUE = TunedParameter(
 # only needs to sit near the typical depth. A shallower dip is below what
 # a real star of most types shows.
 #
-# Measured with validate_spectral_and_period_analysis.py's synthetic
+# Measured on synthetic
 # spectra: 0.4% of features are called inconclusive in pure noise of 2%,
 # 15% at 5%, 19% at 10% and 20% at 20% (about the p-value cutoff, reached
 # once the noise is large enough that the depth floor no longer matters).

@@ -917,7 +917,7 @@ class AppConfiguration:
         """Return the configured stack-time pixel rejection sigma mode.
 
         Either "adaptive" (Chauvenet's criterion, scaled to frame count)
-        or "fixed". Adaptive is the default. rejection_threshold_analysis.py
+        or "fixed". Adaptive is the default. Rejection threshold
         sweeps against M 81, M 13, and NGC 2403 (40 or more frames each)
         measured no difference in stacked-image FWHM between sigma=2.5 and
         sigma=3.0, so a lower, frame-count-derived Chauvenet sigma (see
@@ -925,8 +925,8 @@ class AppConfiguration:
         at those frame counts. Those sweeps did not include stacks of 5 to 15
         frames. For those, the floor and the looser low bound
         (get_stack_rejection_sigma_floor() and
-        get_stack_rejection_low_extra_sigma()) rest on the simulation in
-        scripts/rejection_small_n_check.py, not on a sharpness measurement.
+        get_stack_rejection_low_extra_sigma()) rest on a simulation of
+        pure noise, not on a sharpness measurement.
         "fixed" falls back to get_stack_rejection_sigma()'s configured
         constant for callers that want the old fixed-sigma behavior.
 
@@ -965,8 +965,8 @@ class AppConfiguration:
         Adaptive mode (Chauvenet's criterion) gives 1.64 standard deviations
         for 5 frames and 1.86 for 8. The stacker estimates the spread of each
         pixel from those few values, and the estimate is noisy, so limits that
-        tight throw out good values. In a simulation of pure noise
-        (scripts/rejection_small_n_check.py), 7.4% of the samples of 5-frame
+        tight throw out good values. In a simulation of pure noise,
+        7.4% of the samples of 5-frame
         pixels were rejected at 1.64 and 3.0% at 2.5. The floor stops the
         limit from dropping below this value. For 40 frames the Chauvenet
         limit is already 2.5, so the floor changes nothing there.

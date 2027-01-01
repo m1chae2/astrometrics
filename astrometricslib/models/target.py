@@ -734,13 +734,11 @@ class TargetCatalogValues(AstropyRecord):
 
     # SIMBAD's main object type code ("G" galaxy, "GlC" globular cluster, "PN"
     # planetary nebula, "*" star, ...). It is filled in when the position is
-    # looked up in SIMBAD, and by
-    # `astrometricslib.scripts.backfill_target_object_types` for targets saved
-    # before it was recorded. `target_object_category` groups the codes.
+    # looked up in SIMBAD.
+    # `target_object_category` groups the codes.
     object_type: str | None = Field(default=None, alias="objectType")
     # The object's full length on the sky: SIMBAD's ``galdim_majaxis``. `None`
-    # for a point source (`astrometricslib.scripts.backfill_target_sizes` fills
-    # in targets saved before it was recorded). A run records it as the
+    # for a point source. A run records it as the
     # target-size basis (issue #175), so the values sized to the target follow
     # it.
     major_axis: AngleField | None = Field(default=None, alias="majorAxis")

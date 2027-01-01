@@ -111,8 +111,8 @@ _MINIMUM_LINE_SKIP_HALF_WIDTH_ANGSTROM = TunedParameter(
 #   starts at 3800 A, so second-order light from there lands at 7600 A and
 #   pollutes every longer wavelength, most for blue-bright stars.
 #
-# Measured on the stored spectra (September 2026 standards check, see
-# validate_spectral_and_period_analysis.py): extending the range to 10000 A
+# Measured on the stored spectra (September 2026 standards check):
+# extending the range to 10000 A
 # left Vega, HD 151023 and Alcor about as well matched (residual 0.04-0.10),
 # but pushed stars such as HD 150679 (an A2 star, so blue-bright) from
 # 0.19-0.28 to 0.5-1.8, and weighting the comparison by the sensor's

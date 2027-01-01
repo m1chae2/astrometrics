@@ -16,7 +16,7 @@ from astrometricslib.models.tuned_parameter import (
 )
 
 # "80%" then "90%" then unfiltered: the two percentiles
-# rejection_threshold_analysis.py swept, in order from tightest to loosest.
+# a rejection threshold sweep compared, in order from tightest to loosest.
 FILTER_WFWHM_LOOSENING_LADDER: list[str | None] = ["80%", "90%", None]
 
 # Validated with a real small-session sweep (M 13 L-filter, N=5/6/8/10/15/20
